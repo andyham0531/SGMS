@@ -2,7 +2,7 @@
 // 명렬표(학번 → 이름)를 Firestore에서 읽고 쓰는 모듈.
 //
 // 저장 구조
-//   1) app_data/students_roster   { map: { "10101": "강채영", ... }, count, updatedAt }
+//   1) app_data/students_roster   { map: { "10101": "홍길동", ... }, count, updatedAt }
 //      → 431명 전체를 문서 1개에 담는다. 읽기 1회로 끝나서 431개 문서를 읽는 것보다
 //        읽기 횟수·속도 모두 유리하다(약 10KB, Firestore 1MB 제한의 1%).
 //      → 학생회 계정만 읽을 수 있다.
@@ -29,7 +29,7 @@ const LOOKUP_COL = collection(db, "student_lookup");
 // 같은 탭에서 명렬표를 반복해서 읽지 않도록 메모리에 캐시
 let rosterCache = null;
 
-/** 전체 명렬표 (학생회 계정 전용). { "10101": "강채영", ... } */
+/** 전체 명렬표 (학생회 계정 전용). { "10101": "홍길동", ... } */
 export async function loadRoster({ force = false } = {}) {
   if (rosterCache && !force) return rosterCache;
 
@@ -80,10 +80,10 @@ export async function loadRosterMeta() {
 /**
  * 붙여넣기/업로드한 텍스트를 { 학번: 이름 } 으로 변환한다.
  * 아래 형식을 모두 받는다.
- *   - { "10101": "강채영", ... }              (백업 JSON)
+ *   - { "10101": "홍길동", ... }              (백업 JSON)
  *   - { "map": { ... } }                      (Firestore 문서 형태)
- *   - [{ "studentId": "10101", "studentName": "강채영" }, ...]
- *   - "10101,강채영" 줄바꿈 목록 (쉼표/탭/공백 구분, 머리글 줄은 자동 무시)
+ *   - [{ "studentId": "10101", "studentName": "홍길동" }, ...]
+ *   - "10101,홍길동" 줄바꿈 목록 (쉼표/탭/공백 구분, 머리글 줄은 자동 무시)
  */
 export function parseRosterText(text) {
   const raw = String(text || "").trim();
@@ -130,7 +130,7 @@ export function parseRosterText(text) {
   // 2) CSV / TSV / 공백 구분
   const map = {};
   raw.split(/\r?\n/).forEach((line) => {
-    // "10101, 강채영" / "10101\t강채영" / "10101 강채영" 모두 허용
+    // "10101, 홍길동" / "10101\t홍길동" / "10101 홍길동" 모두 허용
     const match = line.trim().match(/^(\d{4,6})[\s,\t]+(.+)$/);
     if (!match) return; // "학번,이름" 같은 머리글 줄은 건너뛴다.
     const id = match[1];

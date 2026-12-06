@@ -26,7 +26,7 @@
 
 ```
 councilMembers/{이메일}          { email, name, role: "admin"|"member", active: true|false }
-app_data/students_roster        { map: { "10101": "강채영", ... }, count, updatedAt, updatedBy }
+app_data/students_roster        { map: { "10101": "홍길동", ... }, count, updatedAt, updatedBy }
 student_lookup/{학번}            { studentId, name }      ← 로그인 없이 "한 명"만 조회하는 사본
 students/{학번}                  { studentId, studentName, count }   ← 급식선도 벌점
 morning_records/{id}            아침선도 기록
