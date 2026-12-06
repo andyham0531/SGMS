@@ -1,6 +1,7 @@
 // lunch.js
 import { db } from "./firebase.js";
-import { studentsData } from "./students-data.js";
+import { requireCouncilMember } from "./auth-guard.js";
+import { loadRoster } from "./students-service.js";
 import {
   collection,
   doc,
@@ -13,6 +14,12 @@ import {
   getDocs,
   serverTimestamp,
 } from "https://www.gstatic.com/firebasejs/11.9.1/firebase-firestore.js";
+
+// 학생회 계정만 사용할 수 있는 페이지 (권한이 없으면 login.html 로 이동)
+await requireCouncilMember();
+
+// 명렬표는 Firestore 문서 1건(app_data/students_roster)에서 한 번만 불러온다.
+const roster = await loadRoster();
 
 const studentIdInput = document.getElementById("studentId");
 const studentNameInput = document.getElementById("studentName");
@@ -185,8 +192,8 @@ studentNameInput.addEventListener("keydown", (e) => {
 
 studentIdInput.addEventListener("input", () => {
   const sid = studentIdInput.value.trim();
-  if (studentsData[sid]) {
-    studentNameInput.value = studentsData[sid];
+  if (roster[sid]) {
+    studentNameInput.value = roster[sid];
   }
 });
 
@@ -222,17 +229,8 @@ studentTable.addEventListener("click", async (e) => {
   alert("벌점이 부여되었습니다.");
 });
 
-// 전체 삭제 (비밀번호 확인 필요)
-const DELETE_PASSWORD = "0531";
-
+// 전체 삭제 (학생회 로그인 + 한 번 더 확인)
 deleteAllBtn.addEventListener("click", async () => {
-  const inputPw = prompt("전체 삭제 비밀번호를 입력하세요.");
-  if (inputPw === null) return;
-  if (inputPw !== DELETE_PASSWORD) {
-    alert("비밀번호가 틀렸습니다.");
-    return;
-  }
-
   const confirmDelete = confirm("전체 학생 목록을 삭제하시겠습니까? 이 작업은 되돌릴 수 없습니다.");
   if (!confirmDelete) return;
 

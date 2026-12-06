@@ -1,15 +1,15 @@
 // umbrella_check.js
+// 학생이 직접 쓰는 공개 페이지(우산 대여 · 반납). 로그인 없이 사용한다.
 import { db } from "./firebase.js";
-import { studentsData } from "./students-data.js";
+import { fetchStudentName } from "./students-service.js";
 import {
   collection,
   doc,
+  getDoc,
   setDoc,
   addDoc,
   updateDoc,
   getDocs,
-  query,
-  where,
   serverTimestamp,
 } from "https://www.gstatic.com/firebasejs/11.9.1/firebase-firestore.js";
 
@@ -60,6 +60,21 @@ async function copyText(text) {
   }
 }
 
+function toDate(value) {
+  if (!value) return null;
+  const date = value.toDate ? value.toDate() : new Date(value);
+  return isNaN(date.getTime()) ? null : date;
+}
+
+// 학번-이름 확인은 공개 조회용 문서(student_lookup/{학번}) 1건만 읽는다.
+const nameCache = new Map();
+async function lookupRosterName(studentId) {
+  if (nameCache.has(studentId)) return nameCache.get(studentId);
+  const name = await fetchStudentName(studentId);
+  nameCache.set(studentId, name);
+  return name;
+}
+
 // ===== 모드 전환 =====
 const modeRentBtn = document.getElementById("modeRentBtn");
 const modeReturnBtn = document.getElementById("modeReturnBtn");
@@ -101,9 +116,9 @@ const rentSigCtx = rentSignaturePad.getContext("2d");
 let hasRentSignature = false;
 let hasCopiedRent = false;
 
-rentStudentIdInput.addEventListener("input", validateRentStep1);
-rentStudentNameInput.addEventListener("input", validateRentStep1);
-rentUmbrellaSelect.addEventListener("change", validateRentStep1);
+rentStudentIdInput.addEventListener("input", scheduleRentValidate);
+rentStudentNameInput.addEventListener("input", scheduleRentValidate);
+rentUmbrellaSelect.addEventListener("change", scheduleRentValidate);
 
 async function loadAvailableUmbrellas() {
   const snapshot = await getDocs(umbrellaCol);
@@ -125,7 +140,15 @@ async function loadAvailableUmbrellas() {
 }
 loadAvailableUmbrellas();
 
-function validateRentStep1() {
+// 입력할 때마다 조회하지 않도록 살짝 늦춰서 확인한다.
+let rentValidateTimer = null;
+let rentValidateToken = 0;
+function scheduleRentValidate() {
+  clearTimeout(rentValidateTimer);
+  rentValidateTimer = setTimeout(() => validateRentStep1(), 250);
+}
+
+async function validateRentStep1() {
   const id = rentStudentIdInput.value.trim();
   const name = rentStudentNameInput.value.trim();
   const number = rentUmbrellaSelect.value;
@@ -140,8 +163,17 @@ function validateRentStep1() {
     return;
   }
 
+  const token = ++rentValidateToken;
+  let rostered = null;
+  try {
+    rostered = await lookupRosterName(id);
+  } catch (err) {
+    console.error("명렬표 조회 실패:", err);
+  }
+  if (token !== rentValidateToken) return;
+
   // 학번+이름이 명렬표와 정확히 일치해야 다음 단계로 진행
-  if (studentsData[id] !== name) {
+  if (!rostered || rostered !== name) {
     rentStep2.classList.add("hidden");
     rentStep3.classList.add("hidden");
     hasCopiedRent = false;
@@ -216,19 +248,16 @@ clearRentSignatureBtn.addEventListener("click", () => {
 });
 
 async function checkBan(studentId) {
-  const snap = await getDocs(query(recordCol, where("studentId", "==", studentId)));
-  const now = Date.now();
-  let banUntilDate = null;
-  snap.forEach((docSnap) => {
-    const d = docSnap.data();
-    if (d.banUntil) {
-      const until = d.banUntil.toDate ? d.banUntil.toDate() : new Date(d.banUntil);
-      if (until.getTime() > now && (!banUntilDate || until > banUntilDate)) {
-        banUntilDate = until;
-      }
-    }
-  });
-  return banUntilDate;
+  // 대여 제한은 umbrella_bans/{학번} 문서 1건으로 확인한다. (대여 이력 목록은 비공개)
+  try {
+    const snap = await getDoc(doc(db, "umbrella_bans", studentId));
+    if (!snap.exists()) return null;
+    const until = toDate(snap.data().banUntil);
+    return until && until.getTime() > Date.now() ? until : null;
+  } catch (err) {
+    console.error("대여 제한 확인 실패:", err);
+    return null;
+  }
 }
 
 confirmRentBtn.addEventListener("click", async () => {
@@ -304,6 +333,13 @@ confirmRentBtn.addEventListener("click", async () => {
     rentStep3.classList.add("hidden");
     hasCopiedRent = false;
     loadAvailableUmbrellas();
+  } catch (err) {
+    console.error(err);
+    if (err?.code === "permission-denied") {
+      alert("대여 처리가 거부되었습니다.\n학번·이름이 명렬표와 같은지, 이미 대여 중인 우산은 없는지 확인해 주세요.");
+    } else {
+      alert("대여 처리 중 오류가 발생했습니다. 담당자에게 알려주세요.");
+    }
   } finally {
     confirmRentBtn.disabled = false;
   }
@@ -348,7 +384,14 @@ findReturnBtn.addEventListener("click", async () => {
     return;
   }
 
-  if (studentsData[id] !== name) {
+  let rostered = null;
+  try {
+    rostered = await lookupRosterName(id);
+  } catch (err) {
+    console.error("명렬표 조회 실패:", err);
+  }
+
+  if (!rostered || rostered !== name) {
     alert("학번과 이름이 명렬표와 일치하지 않습니다. 다시 확인해주세요.");
     return;
   }
@@ -476,6 +519,13 @@ finalReturnBtn.addEventListener("click", async () => {
     currentReturnData = null;
     hasCopiedReturn = false;
     hasSentPhoto = false;
+  } catch (err) {
+    console.error(err);
+    if (err?.code === "permission-denied") {
+      alert("반납 처리가 거부되었습니다. 이미 반납 처리된 우산인지 확인해 주세요.");
+    } else {
+      alert("반납 처리 중 오류가 발생했습니다. 담당자에게 알려주세요.");
+    }
   } finally {
     finalReturnBtn.disabled = false;
   }

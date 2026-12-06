@@ -1,0 +1,233 @@
+rules_version = '2';
+
+// ============================================================
+// SGMS (서울미고 학생회+) Firestore 보안 규칙
+//
+//   · 학생 개인정보(명렬표)는 Firestore에만 저장하고 GitHub에는 올리지 않는다.
+//   · 학생회 계정 = councilMembers/{이메일} 문서가 있고 active == true 인 계정
+//   · 관리자      = 학생회 계정 중 role == "admin"
+//
+//   Firebase Console → Firestore Database → 규칙(Rules)에 이 파일 내용을 붙여넣고 게시.
+// ============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ==========================================================
+    // 공통 도우미
+    // ==========================================================
+
+    function signedIn() {
+      return request.auth != null && request.auth.token.email != null;
+    }
+
+    function myEmail() {
+      return request.auth.token.email.lower();
+    }
+
+    // 로그인한 계정이 학생회 명단에 있고 활성 상태인지 (문서가 없으면 exists()에서 멈춘다)
+    function isCouncilMember() {
+      return signedIn()
+        && exists(/databases/$(database)/documents/councilMembers/$(myEmail()))
+        && get(/databases/$(database)/documents/councilMembers/$(myEmail())).data.active == true;
+    }
+
+    function isAdmin() {
+      return signedIn()
+        && exists(/databases/$(database)/documents/councilMembers/$(myEmail()))
+        && get(/databases/$(database)/documents/councilMembers/$(myEmail())).data.active == true
+        && get(/databases/$(database)/documents/councilMembers/$(myEmail())).data.role == 'admin';
+    }
+
+    // 공개 조회용 명렬표 사본(student_lookup)에서 이름 확인
+    function hasRoster(studentId) {
+      return exists(/databases/$(database)/documents/student_lookup/$(studentId));
+    }
+
+    function rosteredName(studentId) {
+      return get(/databases/$(database)/documents/student_lookup/$(studentId)).data.name;
+    }
+
+    // 현재 우산 대여 제한 중인지
+    function isBanned(studentId) {
+      return exists(/databases/$(database)/documents/umbrella_bans/$(studentId))
+        && get(/databases/$(database)/documents/umbrella_bans/$(studentId)).data.banUntil is timestamp
+        && get(/databases/$(database)/documents/umbrella_bans/$(studentId)).data.banUntil > request.time;
+    }
+
+    // ==========================================================
+    // 공개 대여/반납 검증
+    // 학생이 로그인 없이 쓰는 우산 대여·반납 페이지의 쓰기를 아래 조건으로만 허용한다.
+    // ==========================================================
+
+    function validPublicRent(number) {
+      return request.resource.data.status == '대여중'
+        && request.resource.data.number is int
+        && string(request.resource.data.number) == number
+        && request.resource.data.rentDate == request.time
+        && request.resource.data.keys().hasOnly(
+             ['number', 'status', 'studentId', 'studentName', 'manager', 'rentDate', 'recordId'])
+        && request.resource.data.keys().hasAll(
+             ['number', 'status', 'studentId', 'studentName', 'manager', 'rentDate', 'recordId'])
+        && hasRoster(request.resource.data.studentId)
+        && rosteredName(request.resource.data.studentId) == request.resource.data.studentName
+        && !isBanned(request.resource.data.studentId)
+        && exists(/databases/$(database)/documents/umbrella_records/$(request.resource.data.recordId))
+        && get(/databases/$(database)/documents/umbrella_records/$(request.resource.data.recordId)).data.studentId
+             == request.resource.data.studentId;
+    }
+
+    function validPublicReturn(number) {
+      return resource.data.status == '대여중'
+        && request.resource.data.status == '대여가능'
+        && request.resource.data.number == resource.data.number
+        && request.resource.data.keys().hasOnly(['number', 'status']);
+    }
+
+    function validPublicRentRecord() {
+      return request.resource.data.status == '대여중'
+        && request.resource.data.rentDate == request.time
+        && request.resource.data.returnDate == null
+        && request.resource.data.isOverdue == false
+        && request.resource.data.overdueDays == 0
+        && request.resource.data.banUntil == null
+        && request.resource.data.umbrellaNumber is int
+        && request.resource.data.umbrellaNumber >= 1
+        && request.resource.data.umbrellaNumber <= 15
+        && request.resource.data.signature is string
+        && request.resource.data.signature.size() <= 200000
+        && hasRoster(request.resource.data.studentId)
+        && rosteredName(request.resource.data.studentId) == request.resource.data.studentName
+        && !isBanned(request.resource.data.studentId);
+    }
+
+    function validPublicReturnRecord() {
+      return resource.data.status == '대여중'
+        && request.resource.data.status == '반납완료'
+        && request.resource.data.returnDate == request.time
+        && request.resource.data.studentId == resource.data.studentId
+        && request.resource.data.studentName == resource.data.studentName
+        && request.resource.data.umbrellaNumber == resource.data.umbrellaNumber
+        && request.resource.data.rentDate == resource.data.rentDate
+        && request.resource.data.signature == resource.data.signature
+        && request.resource.data.overdueDays is int
+        && request.resource.data.overdueDays >= 0
+        && request.resource.data.overdueDays <= 90
+        && request.resource.data.isOverdue is bool
+        && (request.resource.data.banUntil == null
+            || (request.resource.data.banUntil is timestamp
+                && request.resource.data.banUntil <= request.time + duration.value(40, 'd')));
+    }
+
+    // ==========================================================
+    // 1. 학생회·교사 계정
+    // ==========================================================
+    match /councilMembers/{email} {
+      // 본인 문서는 로그인 확인을 위해 읽을 수 있고, 관리자는 전체 목록을 볼 수 있다.
+      allow get: if (signedIn() && myEmail() == email) || isAdmin();
+      allow list: if isAdmin();
+      // 계정 추가·수정·삭제는 관리자만. (최초 관리자 1명은 Firebase Console에서 직접 만든다)
+      allow create, update, delete: if isAdmin();
+    }
+
+    // ==========================================================
+    // 2. 명렬표 전체 (app_data/students_roster)
+    //    { map: { "10101": "강채영", ... } } — 읽기 1회로 431명 조회
+    // ==========================================================
+    match /app_data/{docId} {
+      allow read: if isCouncilMember();
+      allow write: if isAdmin();
+    }
+
+    // ==========================================================
+    // 3. 명렬표 개별 조회 사본 (student_lookup/{학번})
+    //    로그인하지 않는 학생 페이지(내 벌점 조회 / 우산 대여)가 "한 명"만 확인할 때 사용.
+    //    문서 1건 get 만 허용하고 목록(list) 조회는 막아 전체 명단을 한 번에 가져갈 수 없게 한다.
+    // ==========================================================
+    match /student_lookup/{studentId} {
+      allow get: if true;
+      allow list: if isCouncilMember();
+      allow create, update, delete: if isAdmin();
+    }
+
+    // ==========================================================
+    // 4. 급식선도 벌점 기록
+    // ==========================================================
+    match /students/{studentId} {
+      // 내 벌점 조회: 학번 1건만 get 허용 (목록 조회는 학생회만)
+      allow get: if true;
+      allow list: if isCouncilMember();
+      allow create, update, delete: if isCouncilMember();
+    }
+
+    // ==========================================================
+    // 5. 아침선도 기록
+    // ==========================================================
+    match /morning_records/{recordId} {
+      allow read, create, update, delete: if isCouncilMember();
+    }
+
+    // ==========================================================
+    // 6. 학생회 일정
+    // ==========================================================
+    match /schedule_events/{eventId} {
+      allow read: if true;                       // index.html "오늘의 일정"은 학생 전체 공개
+      allow create, update, delete: if isCouncilMember();
+    }
+
+    // ==========================================================
+    // 7. 우산 담당자
+    // ==========================================================
+    match /umbrella_managers/{managerId} {
+      // 학생이 직접 쓰는 우산 대여 페이지가 담당자 이름·연락처를 보여줘야 해서 읽기는 공개.
+      allow read: if true;
+      allow create, update, delete: if isAdmin();
+    }
+
+    // ==========================================================
+    // 8. 우산 현재 상태
+    // ==========================================================
+    match /umbrellas/{number} {
+      allow read: if true;                       // 대여 가능 여부 확인(공개)
+      allow create: if isCouncilMember() || validPublicRent(number);
+      allow update: if isCouncilMember()
+        || (validPublicRent(number) && resource.data.status == '대여가능')
+        || validPublicReturn(number);
+      allow delete: if isAdmin();
+    }
+
+    // ==========================================================
+    // 9. 우산 대여 이력
+    // ==========================================================
+    match /umbrella_records/{recordId} {
+      allow read: if isCouncilMember();          // 서명·이름이 들어 있어 학생회만
+      allow create: if isCouncilMember() || validPublicRentRecord();
+      allow update: if isCouncilMember() || validPublicReturnRecord();
+      allow delete: if isCouncilMember();
+    }
+
+    // ==========================================================
+    // 10. 우산 대여 제한
+    // ==========================================================
+    match /umbrella_bans/{studentId} {
+      allow get: if true;                        // 본인 대여 가능 여부 확인(공개, 문서 1건)
+      allow list: if isCouncilMember();
+      allow create, update, delete: if isCouncilMember();
+    }
+
+    // ==========================================================
+    // 11. 관리자 로그
+    // ==========================================================
+    match /admin_logs/{logId} {
+      allow read, create, delete: if isCouncilMember();
+      allow update: if false;
+    }
+
+    // ==========================================================
+    // 그 외 모든 경로는 차단
+    // ==========================================================
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
