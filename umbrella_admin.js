@@ -1,7 +1,6 @@
 // umbrella_admin.js
 import { db } from "./firebase.js";
-import { requireCouncilMember } from "./auth-guard.js";
-import { loadRoster } from "./students-service.js";
+import { studentsData } from "./students-data.js";
 import {
   collection,
   doc,
@@ -14,12 +13,6 @@ import {
   onSnapshot,
   serverTimestamp,
 } from "https://www.gstatic.com/firebasejs/11.9.1/firebase-firestore.js";
-
-// 학생회 계정만 사용할 수 있는 페이지 (권한이 없으면 login.html 로 이동)
-await requireCouncilMember();
-
-// 명렬표는 Firestore 문서 1건(app_data/students_roster)에서 한 번만 불러온다.
-const roster = await loadRoster();
 
 const TOTAL_UMBRELLAS = 15;
 const OVERDUE_DAYS = 3;
@@ -307,7 +300,7 @@ async function submitRent() {
   }
 
   // 학번+이름이 명렬표와 정확히 일치해야 진행 가능
-  if (roster[studentId] !== studentName) {
+  if (studentsData[studentId] !== studentName) {
     alert("학번과 이름이 명렬표와 일치하지 않습니다. 다시 확인해주세요.");
     return;
   }
@@ -386,17 +379,6 @@ async function submitReturn() {
         isOverdue,
         banUntil: isOverdue ? new Date(Date.now() + BAN_DAYS * 86400000) : null,
         status: "반납완료",
-      });
-    }
-
-    // 연체자는 공개 대여 페이지에서도 막히도록 대여 제한 문서를 갱신한다.
-    if (isOverdue && data.studentId) {
-      await setDoc(doc(db, "umbrella_bans", data.studentId), {
-        studentId: data.studentId,
-        studentName: data.studentName || "",
-        banUntil: new Date(Date.now() + BAN_DAYS * 86400000),
-        reason: `연체 ${overdueDays}일`,
-        updatedAt: serverTimestamp(),
       });
     }
 

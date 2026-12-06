@@ -1,6 +1,5 @@
 // umbrella_records.js
 import { db } from "./firebase.js";
-import { requireCouncilMember } from "./auth-guard.js";
 import {
   collection,
   getDocs,
@@ -8,9 +7,6 @@ import {
   query,
   orderBy,
 } from "https://www.gstatic.com/firebasejs/11.9.1/firebase-firestore.js";
-
-// 학생회 계정만 사용할 수 있는 페이지 (권한이 없으면 login.html 로 이동)
-await requireCouncilMember();
 
 const recordsBody = document.getElementById("recordsBody");
 const emptyMsg = document.getElementById("emptyMsg");

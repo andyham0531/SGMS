@@ -1,3 +1,4 @@
+
 <!DOCTYPE html>
 <html lang="ko">
 <head>
@@ -12,8 +13,6 @@
     <p>학생회 계정으로 로그인해 주세요.</p>
     <button id="googleLoginBtn">Google 계정으로 로그인</button>
     <p id="loginMessage" role="status"></p>
-    <p class="loginHelp">계정은 학생회 관리자가 관리자 페이지에서 등록합니다.<br>등록되지 않은 계정은 로그인할 수 없습니다.</p>
-    <a href="index.html" class="backLink">← 처음으로</a>
   </main>
 
   <script type="module">
@@ -39,31 +38,6 @@
     const button = document.getElementById("googleLoginBtn");
     const message = document.getElementById("loginMessage");
 
-    // 로그인 후 돌아갈 페이지 (같은 사이트 안의 주소만 허용)
-    function safeNext(raw) {
-      if (!raw) return "index.html";
-      const value = String(raw).trim();
-      if (!value) return "index.html";
-      if (value.startsWith("//") || /^[a-z][a-z0-9+.-]*:/i.test(value)) return "index.html";
-      if (value.includes("\\") || value.includes("..")) return "index.html";
-      if (!/^[\w.\-/?=&%]+$/.test(value)) return "index.html";
-      return value;
-    }
-
-    const params = new URLSearchParams(location.search);
-    const nextPage = safeNext(params.get("next"));
-    const reason = params.get("reason");
-
-    const REASON_MESSAGES = {
-      login: "학생회 페이지는 로그인이 필요합니다.",
-      "not-member":
-        "등록된 학생회 계정이 아닙니다. 담당자에게 계정 등록을 요청해 주세요.",
-      error: "회원 확인에 실패했습니다. Firestore 규칙 설정을 확인해 주세요."
-    };
-    if (reason && REASON_MESSAGES[reason]) {
-      message.textContent = REASON_MESSAGES[reason];
-    }
-
     async function checkMember(user) {
       const email = user.email?.trim().toLowerCase();
 
@@ -85,7 +59,7 @@
           return false;
         }
 
-        location.replace(nextPage);
+        location.replace("index.html");
         return true;
       } catch (error) {
         message.textContent =

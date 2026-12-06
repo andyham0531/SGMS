@@ -1,6 +1,5 @@
 // schedule.js
 import { db } from "./firebase.js";
-import { getCurrentMember } from "./auth-guard.js";
 import {
   collection,
   addDoc,
@@ -10,10 +9,6 @@ import {
   onSnapshot,
   serverTimestamp,
 } from "https://www.gstatic.com/firebasejs/11.9.1/firebase-firestore.js";
-
-// 일정은 누구나 볼 수 있고, 등록·수정·삭제는 학생회 계정만 할 수 있다.
-const me = await getCurrentMember();
-const canEdit = !!me;
 
 const monthLabel = document.getElementById("monthLabel");
 const calGrid = document.getElementById("calGrid");
@@ -107,14 +102,10 @@ function eventCardHTML(e, { withDateBadge, jumpable } = {}) {
           ${withDateBadge ? `<span class="eventDateBadge">${formatDateLabel(e.date)}</span>` : ""}
           <div class="eventTitle">${escapeHtml(e.title)}</div>
         </div>
-        ${
-          canEdit
-            ? `<div class="eventBtns">
+        <div class="eventBtns">
           <button class="editOneBtn" data-id="${e.id}">수정</button>
           <button class="deleteOneBtn" data-id="${e.id}">삭제</button>
-        </div>`
-            : ""
-        }
+        </div>
       </div>
       ${e.place ? `<div class="eventMeta">📍 ${escapeHtml(e.place)}</div>` : ""}
       ${e.owner ? `<div class="eventMeta">담당: ${escapeHtml(e.owner)}</div>` : ""}
@@ -260,25 +251,15 @@ onSnapshot(scheduleCol, (snapshot) => {
 });
 
 // 수정/삭제 버튼 (이벤트 위임 - 모달 안 + 다가오는 일정 목록 둘 다 처리)
-// 등록·수정 폼은 학생회 계정에게만 보여준다.
-if (!canEdit) {
-  document.querySelectorAll(".editOnly").forEach((el) => el.classList.add("hidden"));
-  document.getElementById("readOnlyNotice")?.classList.remove("hidden");
-}
-
 document.addEventListener("click", async (e) => {
   if (e.target.classList.contains("deleteOneBtn")) {
-    if (!canEdit) return;
     const id = e.target.dataset.id;
     if (!id) return;
-    const ok = confirm("이 일정을 삭제하시겠습니까?");
-    if (!ok) return;
     await deleteDoc(doc(db, "schedule_events", id));
     if (editingId === id) resetForm();
     return;
   }
   if (e.target.classList.contains("editOneBtn")) {
-    if (!canEdit) return;
     const id = e.target.dataset.id;
     const ev = allEvents.find((e2) => e2.id === id);
     if (!ev) return;
@@ -319,10 +300,6 @@ function jumpToDate(key) {
 
 // 등록 / 수정 저장
 saveBtn.addEventListener("click", async () => {
-  if (!canEdit) {
-    alert("일정 등록은 학생회 계정으로 로그인해야 할 수 있습니다.");
-    return;
-  }
   const title = eventTitleInput.value.trim();
   const place = eventPlaceInput.value.trim();
   const owner = eventOwnerInput.value.trim();

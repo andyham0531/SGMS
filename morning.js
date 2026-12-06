@@ -1,7 +1,6 @@
 // morning.js
 import { db } from "./firebase.js";
-import { requireCouncilMember } from "./auth-guard.js";
-import { loadRoster } from "./students-service.js";
+import { studentsData } from "./students-data.js";
 import {
   collection,
   addDoc,
@@ -10,12 +9,6 @@ import {
   getDocs,
   serverTimestamp,
 } from "https://www.gstatic.com/firebasejs/11.9.1/firebase-firestore.js";
-
-// 학생회 계정만 사용할 수 있는 페이지 (권한이 없으면 login.html 로 이동)
-await requireCouncilMember();
-
-// 명렬표는 Firestore 문서 1건(app_data/students_roster)에서 한 번만 불러온다.
-const roster = await loadRoster();
 
 const studentIdInput = document.getElementById("studentId");
 const studentNameInput = document.getElementById("studentName");
@@ -122,8 +115,8 @@ studentNameInput.addEventListener("keydown", (e) => {
 // 학번 입력 시 명렬표에서 이름 자동완성
 studentIdInput.addEventListener("input", () => {
   const sid = studentIdInput.value.trim();
-  if (roster[sid]) {
-    studentNameInput.value = roster[sid];
+  if (studentsData[sid]) {
+    studentNameInput.value = studentsData[sid];
   }
 });
 

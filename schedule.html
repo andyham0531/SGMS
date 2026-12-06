@@ -197,7 +197,6 @@
 
 <h1>학생회 일정</h1>
 <p>날짜를 눌러 일정을 등록하거나 확인하세요</p>
-<p id="readOnlyNotice" class="readOnlyNotice hidden">일정은 누구나 볼 수 있습니다. 등록·수정은 학생회 계정으로 <a href="login.html">로그인</a> 후 이용할 수 있어요.</p>
 
 <div class="calCard">
   <div class="calNav">
@@ -233,22 +232,22 @@
 
     <div id="modalEventList"></div>
 
-    <label class="smallLabel editOnly" id="formLabel">새 일정 등록</label>
+    <label class="smallLabel" id="formLabel">새 일정 등록</label>
 
-    <button id="cancelEditBtn" class="hidden editOnly">수정 취소</button>
+    <button id="cancelEditBtn" class="hidden">수정 취소</button>
 
-    <div class="typeSwitch editOnly">
+    <div class="typeSwitch">
       <button type="button" id="typeCouncilBtn" class="typeBtn council active">학생회 일정</button>
       <button type="button" id="typeSchoolBtn" class="typeBtn school">전체 일정</button>
     </div>
 
-    <input id="eventTitle" class="editOnly" placeholder="일정 제목 (예: 정기 회의)">
-    <input id="eventPlace" class="editOnly" placeholder="장소 (선택)">
-    <input id="eventOwner" class="editOnly" placeholder="담당 (선택)">
-    <input id="eventMemo" class="editOnly" placeholder="메모 (선택)">
+    <input id="eventTitle" placeholder="일정 제목 (예: 정기 회의)">
+    <input id="eventPlace" placeholder="장소 (선택)">
+    <input id="eventOwner" placeholder="담당 (선택)">
+    <input id="eventMemo" placeholder="메모 (선택)">
 
     <div class="modalButtons">
-      <button id="saveBtn" class="editOnly">등록</button>
+      <button id="saveBtn">등록</button>
       <button id="closeModalBtn" style="background:var(--navy-soft2); color:var(--ink);">닫기</button>
     </div>
   </div>
