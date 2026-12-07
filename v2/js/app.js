@@ -92,6 +92,11 @@
     const scrollY = window.scrollY;
     const sameRoute = lastRouteRaw === route.raw;
 
+    /* 모바일 드로어(사이드바)에서 다른 메뉴를 골랐으면 드로어를 닫는다.
+       열어 둔 채로 다음 화면을 그리면 어두운 스크림이 화면을 덮고 메뉴가 그대로 보여
+       “눌러도 안 들어가진다”고 느낀다(새로고침해야 들어가던 원인). */
+    if (S.ui.drawerOpen && !sameRoute) S.ui.drawerOpen = false;
+
     /* 학생회 전용 화면 진입: 로그인 + 승인 + 학생회 소속 필요 */
     if (COUNCIL_ROUTES.includes(route.name) && (!me || me.status !== "approved" || !store.isCouncilMember())) {
       /* 앱을 켠 직후(인증 상태 확인 전)에는 로그인으로 밀어내지 않고 잠깐 기다린다. */
@@ -110,7 +115,16 @@
       return;
     }
 
-    let content = viewFor(route);
+    /* 화면 하나가 예외로 죽어도 이전 화면에 멈춰 있지 않게 — 새 화면으로 넘어가고,
+       그 자리에 안내 카드와 「다시 불러오기」를 보여 준다. */
+    let content;
+    try {
+      content = viewFor(route);
+    } catch (err) {
+      console.error(err);
+      content = h`${UI.pageHead({ title: "화면을 여는 중 문제가 생겼어요", sub: "잠시 후 다시 불러와 주세요." })}
+        <div class="card card-pad">${UI.empty("alert", "불러오지 못했어요", "이 화면을 그리는 중 오류가 났어요. 다시 불러오면 대부분 해결됩니다.", `<button class="btn btn-secondary" data-action="reload-data">다시 불러오기</button>`)}</div>`;
+    }
     if (content == null) return;
 
     if (isAuthScreen) {
@@ -2594,6 +2608,18 @@
   }
 
   document.addEventListener("click", (e) => {
+    /* 드로어 안 메뉴를 누르면 드로어를 바로 닫는다.
+       이미 그 화면이라 hash가 바뀌지 않는 경우에도 메뉴가 열린 채 남지 않게 다시 그린다. */
+    const drawerLink = e.target.closest?.(".sidebar a[href]");
+    if (drawerLink && S.ui.drawerOpen) {
+      S.ui.drawerOpen = false;
+      const href = drawerLink.getAttribute("href") || "";
+      if (href.charAt(0) === "#" && location.hash === href) {
+        e.preventDefault();
+        S.app.refresh();
+        return;
+      }
+    }
     const actionEl = closestAction(e.target);
     if (actionEl) {
       const name = actionEl.getAttribute("data-action");
