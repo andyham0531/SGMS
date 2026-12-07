@@ -15,7 +15,7 @@
     return h`
       <section class="guide-hero">
         <div class="guide-hero-main">
-          <span class="badge badge-info">서미고+ v2 · 로컬 프로토타입</span>
+          <span class="badge badge-ok">서미고+ v2 · 실서비스</span>
           <h1>학생의 하루부터<br>학생회 8개 부서의 운영까지</h1>
           <p>서울미술고등학교 학생회가 만든 통합 앱입니다. 급식·시간표·학사일정은 전교생이 로그인 없이 보고, 부서 운영은 권한이 있는 임원만 사용합니다.</p>
           <div class="row gap-8 mt-16" style="flex-wrap:wrap">
@@ -127,7 +127,7 @@
             <div class="arch-meta">manifest + service worker</div>
           </div>
         </div>
-        <div class="callout mt-12">${icon("info")}<div>무료 한도는 <b>2026년 기준 Firebase Spark 정책</b>이며, 사용량이 늘면 Blaze 전환 또는 캐시·페이지네이션으로 조정합니다. 지금은 로컬 데모라 실제 과금이 발생하지 않습니다.</div></div>
+        <div class="callout mt-12">${icon("info")}<div>무료 한도는 <b>2026년 기준 Firebase Spark 정책</b>이며, 사용량이 늘면 Blaze 전환 또는 캐시·페이지네이션으로 조정합니다. 현재 구조(Storage 미사용 · 이미지 압축 저장)는 Spark 한도 안에서 동작합니다.</div></div>
 
         <div class="sec-head mt-24">
           <div>
@@ -190,7 +190,7 @@
         <div class="roadmap">
           ${[
             ["01", "웹 배포", "GitHub Pages · Firebase 연결", "완료 후 적용", "done"],
-            ["02", "PWA 설치", "홈 화면 추가 · 오프라인 캐시", "이번 프로토타입에 포함", "now"],
+            ["02", "PWA 설치", "홈 화면 추가 · 오프라인 캐시", "적용 완료", "now"],
             ["03", "Capacitor 래핑", "Android · iOS 네이티브 껍데기", "학생회 요청 시", ""],
             ["04", "스토어 출시", "Play Store · App Store 심사", "장기 계획", ""],
           ].map(([n, t, d, s, cls]) => h`
@@ -228,19 +228,19 @@
               <p class="muted" style="font-size:12px;line-height:1.65;margin-top:4px">${d}</p>
             </div>`)}
         </div>
-        <div class="callout mt-12">${icon("info")}<div>이 화면은 <b>로컬 프로토타입</b>입니다. 실제 Firebase·명렬표는 연결하지 않았고, 모든 이름·학번·급식·시간표는 가상 데이터입니다. 다만 <b>학교 소식의 제목·날짜와 학교 주소·전화</b>는 2026년 12월 7일에 학교 공식 홈페이지에서 확인한 실제 정보입니다.</div></div>
+        <div class="callout mt-12">${icon("info")}<div>이 앱은 <b>Firebase(sgms-cdd40) 실서비스</b>로 동작합니다. 공지·게시글·제출물·기록은 실제 사용자가 만든 것만 쌓이며, <b>처음 상태는 0건</b>입니다. 학교 주소·전화는 학교 공식 홈페이지에서 확인한 정보입니다.</div></div>
       </section>
 
       <section class="guide-sec">
-        <div class="sec-head"><div><h2>지금 확인할 수 있는 것</h2><div class="sec-sub">데모 계정으로 역할별 화면을 바로 볼 수 있어요.</div></div></div>
+        <div class="sec-head"><div><h2>계정과 권한</h2><div class="sec-sub">계정은 학번과 비밀번호로 만들고, 재학생 인증 후 승인됩니다.</div></div></div>
         <div class="grid grid-2">
           <div class="card card-pad">
-            <div class="kicker">데모 계정</div>
+            <div class="kicker">가입과 승인</div>
             <div class="stack-16 mt-8">
-              ${[["함석민", "선도부장 · 승인"], ["박소윤", "전교회장 · 공동 승인"], ["김가현", "기획부장 · 부서 워크스페이스"], ["김태린", "인권부장 · Ask 운영"], ["김민수", "교사 · 결재함"], ["서지호", "승인 대기 상태"]].map(([n, r]) => h`
-                <div class="row gap-10">${UI.avatar(n, "avatar-sm")}<div class="grow"><div style="font-size:12.5px;font-weight:600">${n}</div><div class="faint" style="font-size:10.5px">${r}</div></div></div>`)}
+              ${[["1. 회원가입 신청", "학번·이름·비밀번호 + 학생증(리로스쿨) 사진"], ["2. 재학생 인증", "부장단·선생님이 사진과 학번 확인"], ["3. 승인", "일반 학생은 앱 전체, 학생회는 부서 워크스페이스"], ["4. 최초 관리자", "20328 함석민 · 승인 없이 최고 관리자로 시작"]].map(([t, d]) => h`
+                <div><div style="font-size:12.5px;font-weight:600">${t}</div><div class="faint" style="font-size:10.5px;line-height:1.5">${d}</div></div>`)}
             </div>
-            <a class="btn btn-secondary btn-sm btn-block mt-12" href="#/login">로그인 화면에서 선택하기</a>
+            <a class="btn btn-secondary btn-sm btn-block mt-12" href="#/login">로그인 · 회원가입 화면</a>
           </div>
           <div class="card card-pad">
             <div class="kicker">디자인 기준</div>

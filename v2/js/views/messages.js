@@ -155,7 +155,7 @@
                 <button class="composer-send" data-action="msg-send" data-arg="${ch.id}" aria-label="보내기">${icon("send")}</button>
               </div>
             </div>
-            <div class="composer-hint">Enter로 전송 · Shift+Enter로 줄바꿈 · 첨부는 데모에서 동작하지 않습니다</div>
+            <div class="composer-hint">Enter로 전송 · Shift+Enter로 줄바꿈</div>
           </div>
         </section>
       </div>

@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>서울미술고등학교+</title>
-  <!-- build: v13.3 · 2026-12-07 회장단 전 부서 제출물 열람 · 전 화면 뒤로가기 서브 헤더 통일 -->
+  <!-- build: v14.0 · 2026-12-07 Firebase 실연동 · 학번 로그인 · 실서비스 초기 상태 -->
   <meta name="description" content="서울미술고등학교+ — 서울미술고등학교 학생회가 만든 전교생·학생회 통합 앱. 오늘의 급식, 시간표, 학사일정, 우산 대여, 인권 Ask와 8개 부서 워크스페이스.">
   <meta name="theme-color" content="#32387A">
   <meta name="color-scheme" content="light">
@@ -34,6 +34,9 @@
     <p style="padding:24px;font-family:sans-serif">서울미술고등학교+를 사용하려면 JavaScript를 켜 주세요.</p>
   </noscript>
 
+  <!-- firebase (학번 로그인 · Firestore v2_* 실시간 동기화) -->
+  <script src="js/db.js"></script>
+
   <!-- lib -->
   <script src="js/lib/util.js"></script>
   <script src="js/lib/icons.js"></script>
@@ -43,6 +46,7 @@
   <script src="js/data/council-schedule.js"></script>
   <script src="js/data/seed.js"></script>
   <script src="js/store.js"></script>
+  <script src="js/integrations/neis.js"></script>
   <script src="js/duty.js"></script>
   <script src="js/metrics.js"></script>
 

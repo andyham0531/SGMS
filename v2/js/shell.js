@@ -122,8 +122,8 @@
             <span class="user-meta"><span class="user-name">게스트</span><span class="user-role">로그인 전 · 학생 화면 이용 중</span></span>
           </div>
           <div class="mode-chip">
-            <span class="left"><span class="mode-dot"></span>데모 데이터</span>
-            <button type="button" data-action="mode-info">Firebase</button>
+            <span class="left"><span class="mode-dot"></span>Firebase 실시간</span>
+            <button type="button" data-action="mode-info">상태</button>
           </div>
         </div>`;
     }
@@ -141,8 +141,8 @@
           ${icon("chevronUp")}
         </button>
         <div class="mode-chip">
-          <span class="left"><span class="mode-dot"></span>데모 데이터</span>
-          <button type="button" data-action="mode-info">Firebase</button>
+          <span class="left"><span class="mode-dot"></span>Firebase 실시간</span>
+          <button type="button" data-action="mode-info">상태</button>
         </div>
       </div>`;
   }
@@ -336,7 +336,7 @@
         <div class="footer-bottom">
           <div class="copy">
             <span>© 2026 서울미술고등학교 학생회 · 서울미술고등학교+</span><span class="sep">·</span><span>Since 1972</span>
-            <span class="footer-badge"><span class="dot"></span>로컬 프로토타입 v2.0</span>
+            <span class="footer-badge"><span class="dot"></span>서울미술고등학교+ v2.0</span>
           </div>
           <div class="footer-credit">Designed &amp; Developed by <b>함석민</b></div>
         </div>
@@ -492,19 +492,13 @@
             { label: me.name + " · " + (me.position || store.roleLabel(me.role)) },
             { text: "프로필 보기", action: "profile", icon: "user" },
             { text: store.messageAlerts() ? "메시지 알림 끄기" : "메시지 알림 켜기", action: "toggle-message-alerts", icon: "bell" },
-            { text: "새 메시지 알림 테스트", action: "message-alert-test", icon: "chat" },
-            { text: "계정 전환 (데모)", action: "switch-account", icon: "refresh" },
-            { text: "로그인 · 가입 화면", action: "goto-login", icon: "key" },
             { sep: true },
-            { text: "데모 데이터 초기화", action: "reset-demo", icon: "trash" },
             { text: "로그아웃", action: "logout", icon: "logout" },
           ]
         : [
             { label: "게스트 · 학생 모드" },
             { text: "로그인 · 회원가입", action: "goto-login", icon: "key" },
             { text: "학생 정보 변경", action: "student-profile", icon: "user" },
-            { sep: true },
-            { text: "데모 데이터 초기화", action: "reset-demo", icon: "trash" },
           ];
       return UI.menu(anchor, items, { align: "right", width: "240px" });
     },

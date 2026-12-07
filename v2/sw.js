@@ -6,7 +6,7 @@
    v7 (2026-12-07): 로그인·가입 문구 · 새 대화(1:1·그룹방) · 급식선도 버튼 → 캐시 이름 교체
    v8 (2026-12-07): 회장단 부서 · 서브 헤더 · FAQ · 예산 합산 · 체육 보고서 · 메시지 알림 → 캐시 이름 교체
    ============================================================ */
-const CACHE = "smhs-plus-shell-v8";
+const CACHE = "smhs-plus-shell-v9";
 const ASSETS = [
   "./",
   "./index.html",
@@ -17,11 +17,13 @@ const ASSETS = [
   "./css/layout.css",
   "./css/views.css",
   "./css/app-screens.css",
+  "./js/db.js",
   "./js/lib/util.js",
   "./js/lib/icons.js",
   "./js/lib/ui.js",
   "./js/data/seed.js",
   "./js/store.js",
+  "./js/integrations/neis.js",
   "./js/duty.js",
   "./js/metrics.js",
   "./js/router.js",
@@ -81,6 +83,22 @@ self.addEventListener("fetch", (event) => {
           return res;
         })
         .catch(() => caches.match("./index.html"))
+    );
+    return;
+  }
+
+  /* 코드(JS·CSS)는 최신 배포를 먼저 보고, 실패하면 캐시로 대체한다. */
+  if (/\.(js|mjs|css|json)$/.test(url.pathname)) {
+    event.respondWith(
+      fetch(req)
+        .then((res) => {
+          if (res.ok) {
+            const copy = res.clone();
+            caches.open(CACHE).then((c) => c.put(req, copy));
+          }
+          return res;
+        })
+        .catch(() => caches.match(req))
     );
     return;
   }

@@ -1,13 +1,15 @@
 /* ============================================================
    SGMS v2 — store
-   브라우저 localStorage에 저장되는 데모 상태.
-   Firebase 연동 시 js/integrations/firebase-adapter.js 의 같은 이름
-   함수들로 교체할 수 있도록 화면은 이 모듈만 바라본다.
+   앱의 모든 화면은 이 모듈만 바라본다.
+
+   · 상태는 메모리(state)에 두고, 저장은 js/db.js가 Firestore `v2_*`
+     컬렉션과 실시간(onSnapshot)으로 맞춘다. store.save() → S.db.save()
+   · 초기 상태는 js/data/seed.js(실서비스용 빈 상태)에서 온다.
+     실제 데이터는 Google 로그인 후 Firestore에서 채워진다.
    ============================================================ */
 (function () {
   const S = (window.SGMS = window.SGMS || {});
   const U = S.util;
-  const KEY = "sgms.v2.prototype";
 
   /* 급식선도 조 편성 — A~H 8개 조, 2주 단위 고정.
      · 1주차(홀수 주) 월~목 = A·B·C·D / 2주차(짝수 주) 월~목 = E·F·G·H
@@ -41,179 +43,7 @@
     return teams[base + (((block % half) + half) % half)] || null;
   }
 
-  let memoryFallback = null;
-
-  function readSaved() {
-    try {
-      const raw = localStorage.getItem(KEY);
-      return raw ? JSON.parse(raw) : null;
-    } catch (e) {
-      return memoryFallback;
-    }
-  }
-  function writeSaved(obj) {
-    memoryFallback = obj;
-    try {
-      localStorage.setItem(KEY, JSON.stringify(obj));
-    } catch (e) {
-      /* file:// 등 저장이 막힌 환경에서는 메모리에만 유지 */
-    }
-  }
-
-  const state = (function () {
-    const saved = readSaved();
-    if (saved && saved.version === S.seed().version && saved.users && saved.departments) {
-      /* 이전 버전에서 저장된 데모 상태에 없는 새 항목만 채워 넣는다.
-         로그인·기록 같은 기존 저장값은 건드리지 않는다. */
-      const needsOrders = !saved.budget || !Array.isArray(saved.budget.orderReports);
-      /* 학생회 일정: 기존 SGMS에서 옮긴 실제 일정으로 한 번 갱신한다.
-         (이미 저장된 로그인·기록·학급 선택은 그대로 둔다.) */
-      const freshMeta = S.seed().meta;
-      const needsSchedule = !saved.meta || saved.meta.scheduleImport !== freshMeta.scheduleImport;
-      /* 역할 표기 변경: 저장된 데모 상태의 '창립자'를 선도부장으로 한 번 바꾼다. */
-      const needsLeader = !saved.meta || saved.meta.leaderRoles !== "2026-12-07";
-      /* 부서 도구 개편(2026-12-07b): 회의록·준비물 체크·주문 보고서↔기획안 연결 */
-      const needsFeaturePack = !saved.meta || saved.meta.featurePack !== "2026-12-07b";
-      /* 급식선도 A~H조 2주 단위 고정 편성(2026-12-07d): 조 8개 + 선도 기록 화면 데이터 */
-      const needsDutyTeams = !saved.meta || saved.meta.dutyTeams !== "2026-12-07d";
-      /* 회장단 부서 신설(2026-12-07e): 전교회장·전교부회장 소속 + #회장단 채널 + 회장단 회의록 */
-      const needsExec = !saved.meta || saved.meta.execDept !== "2026-12-07e";
-      /* 인권부 FAQ 개편(2026-12-07f): 질문·답변·분류·수정일을 갖춘 FAQ */
-      const needsFaq = !saved.meta || saved.meta.faqPack !== "2026-12-07f";
-      /* 체육부 진행 보고서(2026-12-07g) */
-      const needsSportsReport = !saved.meta || saved.meta.sportsReport !== "2026-12-07g";
-      if (!Array.isArray(saved.schoolFeed) || !saved.schoolSite || needsOrders || needsSchedule || needsLeader || needsFeaturePack || needsDutyTeams || needsExec || needsFaq || needsSportsReport) {
-        const fresh = S.seed();
-        if (!Array.isArray(saved.schoolFeed)) saved.schoolFeed = fresh.schoolFeed;
-        if (!saved.schoolSite) saved.schoolSite = fresh.schoolSite;
-        if (needsOrders) {
-          saved.budget = saved.budget || fresh.budget;
-          saved.budget.orderReports = fresh.budget.orderReports;
-        }
-        if (needsSchedule) {
-          saved.events = fresh.events;
-          saved.meta = { ...(saved.meta || {}), scheduleImport: fresh.meta.scheduleImport };
-        }
-        if (needsLeader) {
-          saved.users = (saved.users || []).map((u) => {
-            if (u.role !== "founder") return u;
-            const position = String(u.position || "").replace(/^창립자\s*·\s*/, "") || "선도부장";
-            return { ...u, role: "member", position };
-          });
-          saved.meta = { ...(saved.meta || {}), leaderRoles: "2026-12-07" };
-        }
-        if (needsFeaturePack) {
-          const freshPack = S.seed();
-          saved.arts = saved.arts || freshPack.arts;
-          if (!Array.isArray(saved.arts.minutes)) saved.arts.minutes = freshPack.arts.minutes;
-          saved.sports = saved.sports || freshPack.sports;
-          if (!Array.isArray(saved.sports.checklist)) saved.sports.checklist = freshPack.sports.checklist;
-          saved.budget = saved.budget || freshPack.budget;
-          if (Array.isArray(saved.budget.orderReports)) {
-            saved.budget.orderReports = saved.budget.orderReports.map((r) => ({
-              ...r,
-              proposalId:
-                r.proposalId !== undefined
-                  ? r.proposalId
-                  : (freshPack.budget.orderReports.find((x) => x.id === r.id) || {}).proposalId || null,
-            }));
-          }
-          if (saved.planning && Array.isArray(saved.planning.proposals)) {
-            if (!saved.planning.proposals.some((p) => p.id === "pl6")) {
-              saved.planning.proposals = [
-                ...saved.planning.proposals,
-                ...freshPack.planning.proposals.filter((p) => p.id === "pl6"),
-              ];
-            }
-          }
-          saved.meta = { ...(saved.meta || {}), featurePack: "2026-12-07b" };
-        }
-        if (needsDutyTeams) {
-          /* 이전 조 편성(A~D 4개)은 그대로 살리고, 새로 생긴 조(E~H)와 선도 기록만 채운다. */
-          const freshSeondo = S.seed().seondo;
-          const freshDuty = freshSeondo.duty;
-          const prev = (saved.seondo && saved.seondo.duty) || {};
-          const prevLunch = prev.lunch || {};
-          const oldMembers = prevLunch.members || {};
-          const rosters = {};
-          freshDuty.lunch.teams.forEach((team) => {
-            rosters[team] = Array.isArray(prevLunch.rosters && prevLunch.rosters[team]) ? prevLunch.rosters[team] : [];
-          });
-          const empty = !Object.keys(rosters).some((team) => rosters[team].length);
-          if (empty) {
-            Object.keys(oldMembers).forEach((ymd) => {
-              const team = lunchTeamFor(ymd, freshDuty.lunch);
-              if (team && !rosters[team].length && Array.isArray(oldMembers[ymd])) rosters[team] = oldMembers[ymd];
-            });
-          }
-          saved.seondo = saved.seondo || {};
-          saved.seondo.duty = {
-            ...freshDuty,
-            ...prev,
-            lunch: { ...freshDuty.lunch, ...prevLunch, rosters, rostersSavedAt: prevLunch.rostersSavedAt || null },
-          };
-          delete saved.seondo.duty.lunch.members;
-          if (!saved.seondo.lunchCounts) saved.seondo.lunchCounts = freshSeondo.lunchCounts;
-          if (!Array.isArray(saved.seondo.morningRecords)) saved.seondo.morningRecords = freshSeondo.morningRecords;
-          saved.meta = { ...(saved.meta || {}), dutyTeams: "2026-12-07d" };
-        }
-        if (needsExec) {
-          const freshExec = S.seed();
-          const execDept = freshExec.departments.find((d) => d.id === "exec");
-          saved.departments = saved.departments || [];
-          if (execDept && !saved.departments.some((d) => d.id === "exec")) {
-            saved.departments = [execDept, ...saved.departments];
-          }
-          /* 전교회장·전교부회장은 회장단 부서로 옮긴다(전출자 포함 — 명단에는 남아 있다). */
-          saved.users = (saved.users || []).map((u) =>
-            ["president", "vice"].includes(u.role) ? { ...u, deptId: "exec" } : u
-          );
-          saved.channels = saved.channels || [];
-          if (!saved.channels.some((c) => c.id === "dept-exec")) {
-            saved.channels.push({ id: "dept-exec", name: "회장단", type: "dept", deptId: "exec", desc: "회장단 업무 채널" });
-          }
-          saved.messages = saved.messages || {};
-          if (!Array.isArray(saved.messages["dept-exec"])) {
-            saved.messages["dept-exec"] = (freshExec.messages || {})["dept-exec"] || [];
-          }
-          if (!saved.exec || !Array.isArray(saved.exec.minutes)) {
-            saved.exec = { ...(saved.exec || {}), minutes: (freshExec.exec && freshExec.exec.minutes) || [] };
-          }
-          saved.meta = { ...(saved.meta || {}), execDept: "2026-12-07e" };
-        }
-        if (needsFaq) {
-          const freshFaq = S.seed();
-          saved.rights = saved.rights || {};
-          /* 이전 FAQ는 질문만 있었으므로 답변·분류가 있는 새 목록으로 한 번 바꿗다. */
-          saved.rights.faqs = (freshFaq.rights && freshFaq.rights.faqs) || [];
-          saved.meta = { ...(saved.meta || {}), faqPack: "2026-12-07f" };
-        }
-        if (needsSportsReport) {
-          const freshSports = S.seed();
-          saved.sports = saved.sports || {};
-          if (!Array.isArray(saved.sports.reports)) {
-            saved.sports.reports = (freshSports.sports && freshSports.sports.reports) || [];
-          }
-          saved.meta = { ...(saved.meta || {}), sportsReport: "2026-12-07g" };
-        }
-        writeSaved(saved);
-      }
-      return saved;
-    }
-    return S.seed();
-  })();
-
-  /* 예전 1:1 채널(dm-u2 등)에는 상대 id만 적혀 있다. 참여자 배열을 채워
-     당사자에게만 보이고, 화면에서 상대 이름을 찾을 수 있게 한다. */
-  state.channels.forEach((c) => {
-    if (c.type === "dm" && !Array.isArray(c.participantIds)) {
-      c.participantIds = ["u1", c.userId].filter(Boolean);
-    }
-  });
-
-  /* ── 시간표 학급 선택 (이 기기에 저장) ─────────────────
-     데모 상태(sgms.v2.prototype)와 따로 저장해, 학급을 바꿔도
-     저장된 기록·로그인 상태를 다시 쓰지 않는다. */
+  /* ── 시간표 학급 선택 (이 기기에만 저장) ───────────────── */
   const TT_KEY = "smhs-plus.tt-class";
   const CLASS_LIMITS = { grades: [1, 2, 3], classes: [1, 2, 3, 4, 5, 6] };
 
@@ -238,55 +68,42 @@
     return null;
   }
 
+  /* ── 상태 ─────────────────────────────────────────────
+     실서비스 초기 상태(빈 상태)로 시작하고, 로그인 후 Firestore에서 채운다. */
+  const state = S.seed();
+
+  /* 세션에서 쓰는 비밀번호·토큰은 저장하지 않는다. 계정은 Firebase Auth가 관리한다. */
   S.store = {
     state,
+    /* 저장은 Firestore로 — db.js가 바뀐 항목만 골라 쓴다. */
     save() {
-      writeSaved(state);
+      if (S.db) S.db.save(state);
     },
     reset() {
       const fresh = S.seed();
       Object.keys(state).forEach((k) => delete state[k]);
       Object.assign(state, fresh);
-      writeSaved(state);
     },
 
-    /* ── 세션 ─────────────────────────────────────────── */
+    /* ── 세션 ───────────────────────────────────────────
+       로그인 상태는 Firebase Auth가 정한다(db.js). 여기서는 그 uid로
+       v2_users 문서를 찾기만 한다. */
     me() {
       const id = state.session?.userId;
       return id ? state.users.find((u) => u.id === id) || null : null;
     },
-    login(userId) {
-      state.session = state.session || {};
-      state.session.userId = userId;
-      this.save();
+    login() {
+      /* 실서비스에서는 Google 로그인만 쓴다 — 계정 전환 UI 없음 */
     },
     logout() {
       state.session = state.session || {};
       state.session.userId = null;
-      this.save();
+      if (S.db) S.db.signOut();
     },
-    apply(payload) {
-      const id = "u-" + U.uid("").replace(/^-/, "");
-      const requested = payload.deptId || null;
-      const user = {
-        id,
-        name: payload.name,
-        studentId: payload.studentId,
-        email: payload.email,
-        role: "member",
-        position: "",
-        deptId: null,
-        requestedDept: requested,
-        signupRole: requested ? "council" : "student",
-        status: "pending",
-        verified: false,
-        verification: payload.verification || null,
-        appliedAt: new Date().toISOString(),
-        note: payload.note || "",
-        lastActive: new Date().toISOString(),
-      };
-      state.users.push(user);
-      state.session.userId = id;
+    /* 가입 신청 — 실제 Firestore(v2_users) 문서를 만든다. */
+    async apply(payload) {
+      if (!S.db) throw new Error("Firebase 연결을 기다려 주세요.");
+      const user = await S.db.applyUser(payload);
       this.save();
       return user;
     },
@@ -303,7 +120,7 @@
     canApprove() {
       const me = this.me();
       if (!me || me.status !== "approved" || me.transferred) return false;
-      return me.role === "president" || me.role === "teacher" || this.isDeptHead(me);
+      return ["president", "admin"].includes(me.role) || me.role === "teacher" || this.isDeptHead(me);
     },
     /* 부서장(부장)인지 — 부서의 leadId와 내 id가 같은지로 판단한다. */
     isDeptHead(user) {
@@ -316,13 +133,14 @@
     isLeader(user) {
       const u = user || this.me();
       if (!u) return false;
-      return u.role === "president" || this.isDeptHead(u);
+      return ["president", "admin"].includes(u.role) || this.isDeptHead(u);
     },
     /* 화면에 보여 줄 권한 이름 */
     leaderLabel(user) {
       const u = user || this.me();
       if (!u) return "—";
       if (u.role === "teacher") return "교사";
+      if (u.role === "admin") return "최고 관리자";
       if (u.role === "president") return "전교회장";
       if (this.isDeptHead(u)) return "부장단";
       if (u.role === "vice") return "전교부회장";
@@ -331,14 +149,14 @@
     isCouncilMember() {
       const me = this.me();
       if (!me || me.status !== "approved" || me.verified !== true || me.transferred) return false;
-      return !!me.deptId || ["president", "vice", "teacher"].includes(me.role);
+      return !!me.deptId || ["president", "vice", "teacher", "admin"].includes(me.role);
     },
     /* 회장단(전교회장·전교부회장) — 학생회 최고 관리자.
        부서를 가리지 않고 모든 부서의 화면과 제출물을 본다. */
     isExecOfficer(user) {
       const u = user || this.me();
       if (!u || u.transferred) return false;
-      if (u.role === "president" || u.role === "vice") return true;
+      if (["president", "vice", "admin"].includes(u.role)) return true;
       return u.deptId === "exec" && /회장/.test(String(u.position || ""));
     },
     canViewAll() {
@@ -356,7 +174,7 @@
     canModerate() {
       const me = this.me();
       if (!me || me.transferred) return false;
-      return me.role === "president" || me.role === "teacher" || me.deptId === "rights";
+      return ["president", "admin"].includes(me.role) || me.role === "teacher" || me.deptId === "rights";
     },
     isTeacher() {
       return this.me()?.role === "teacher";
@@ -368,6 +186,7 @@
       return {
         president: "전교회장",
         vice: "전교부회장",
+        admin: "최고 관리자",
         teacher: "교사",
         member: "임원",
       }[role] || "구성원";
@@ -409,7 +228,7 @@
     councilMembers() {
       return state.users.filter(
         (u) => u.status === "approved" && u.role !== "teacher" &&
-          (!!u.deptId || ["president", "vice"].includes(u.role))
+          (!!u.deptId || ["president", "vice", "admin"].includes(u.role))
       );
     },
     /* 구성원 화면용: 승인된 전원(전출자·교사 포함) */
@@ -1435,18 +1254,18 @@
 
     /* ── 회의록 (문예부 · 회장단) ─────────────────────── */
     /* kind: "arts"(문예부) | "exec"(회장단). 회의록은 같은 형식을 쓴다. */
+    /* 회의록은 부서(문예부·회장단) 구분만 다르고 한 목록(v2_minutes)에 모아 둔다. */
     minutesOf(kind) {
-      if (kind === "exec") {
-        state.exec = state.exec || {};
-        if (!Array.isArray(state.exec.minutes)) state.exec.minutes = [];
-        return state.exec.minutes;
-      }
-      if (!Array.isArray(state.arts.minutes)) state.arts.minutes = [];
-      return state.arts.minutes;
+      const k = kind === "exec" ? "exec" : "arts";
+      if (!Array.isArray(state.minutes)) state.minutes = [];
+      return state.minutes.filter((m) => (m.kind || "arts") === k);
     },
     addMinuteOf(kind, payload = {}) {
+      if (!Array.isArray(state.minutes)) state.minutes = [];
+      const k = kind === "exec" ? "exec" : "arts";
       const m = {
-        id: U.uid(kind === "exec" ? "em" : "mn"),
+        id: U.uid(k === "exec" ? "em" : "mn"),
+        kind: k,
         date: payload.date || U.ymd(new Date()),
         attendees: String(payload.attendees || "").trim(),
         agenda: String(payload.agenda || "").trim(),
@@ -1455,7 +1274,7 @@
         authorId: this.me()?.id || null,
         createdAt: new Date().toISOString(),
       };
-      this.minutesOf(kind).unshift(m);
+      state.minutes.unshift(m);
       this.save();
       return m;
     },
@@ -1470,11 +1289,7 @@
       return m;
     },
     removeMinuteOf(kind, id) {
-      if (kind === "exec") {
-        if (state.exec) state.exec.minutes = this.minutesOf("exec").filter((m) => m.id !== id);
-      } else {
-        state.arts.minutes = this.minutesOf("arts").filter((m) => m.id !== id);
-      }
+      state.minutes = (state.minutes || []).filter((m) => m.id !== id);
       this.save();
     },
 
@@ -1842,7 +1657,7 @@
     chatCandidates() {
       const me = this.me();
       return this.approvedUsers().filter(
-        (u) => u.id !== me?.id && (u.role === "teacher" || !!u.deptId || ["president", "vice"].includes(u.role))
+        (u) => u.id !== me?.id && (u.role === "teacher" || !!u.deptId || ["president", "vice", "admin"].includes(u.role))
       );
     },
     dmWith(otherId) {

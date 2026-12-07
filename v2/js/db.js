@@ -1,0 +1,749 @@
+/* ============================================================
+   SGMS v2 — Firebase 연동 계층 (실서비스)
+
+   · Firebase v11 modular SDK (gstatic ESM)를 동적으로 불러온다.
+     → index.html은 일반 script로 이 파일만 먼저 읽으면 된다.
+   · 학번 + 비밀번호 로그인/가입 (Firebase 이메일/비밀번호에 내부 이메일로 매핑)
+   · Firestore `v2_*` 컬렉션과 실시간(onSnapshot) 동기화
+   · 이미지(포스터·학생증 인증)는 Storage 없이 Firestore 문서 안에
+     브라우저에서 350KB 이하 JPEG로 압축해 넣는다(0원 Spark 유지).
+   · Firebase Storage는 쓰지 않는다.
+
+   데이터 매핑(SCHEMA)은 앱 상태(app_state)와 Firestore 문서를 잇는다.
+     list  : [{id, ...}]        → 문서 1개 / 항목
+     map   : {key: 값}          → 키별 문서 1개 ({value})
+     msgs  : {channelId: [msg]} → 메시지 1개 / 문서 (id = 채널__메시지)
+     doc   : 객체 1개           → 고정 문서 1개
+   ============================================================ */
+(function () {
+  const S = (window.SGMS = window.SGMS || {});
+  const VERSION = "11.9.1";
+  const BASE = "https://www.gstatic.com/firebasejs/" + VERSION + "/";
+
+  /* 기존 SGMS와 같은 Firebase 프로젝트(sgms-cdd40)의 웹 설정 */
+  const CONFIG = {
+    apiKey: "AIzaSyAY8lTf9ubAbSzjZ-iqlfFTaC7oAnRv8lg",
+    authDomain: "sgms-cdd40.firebaseapp.com",
+    projectId: "sgms-cdd40",
+    storageBucket: "sgms-cdd40.firebasestorage.app",
+    messagingSenderId: "414165913171",
+    appId: "1:414165913171:web:d8f5e87538f6ab6b49c0a6",
+  };
+
+  /* 계정은 학번 + 비밀번호. Firebase Auth에는 학번을 내부 이메일로 매핑해 넣는다. */
+  const AUTH_DOMAIN = "seoulart.local";
+  const emailForStudentId = (studentId) => String(studentId || "").replace(/\D/g, "").slice(0, 5) + "@" + AUTH_DOMAIN;
+
+  /* 최초 관리자 — 이 학번으로 처음 가입하면 자동으로 최고 관리자로 시작한다. */
+  const FOUNDER_STUDENT_ID = "20328";
+  const FOUNDER_NAME = "함석민";
+
+  /* ── 상태 ───────────────────────────────────────────── */
+  const FB = { app: null, fs: null, auth: null, api: null };
+  let user = null;
+  let appState = null;
+  let refreshFn = () => {};
+  let mirror = {};        /* k → 마지막으로 Firestore와 맞춘 값(JSON) */
+  let raws = {};          /* k → 마지막으로 Firestore와 맞춘 원본 */
+  let lastWrite = {};     /* k → 마지막 쓰기 시각 */
+  let unsubs = [];
+  let saveTimer = null;
+  let saving = false;
+  let dirty = false;
+  let started = false;
+  let readyDone = false;
+  let resolveReady;
+  const readyPromise = new Promise((res) => (resolveReady = res));
+  let changeCbs = [];
+  let deniedOnce = false;
+  let firstAuthDone = false;
+  let firstAuthResolve;
+  const firstAuth = new Promise((res) => (firstAuthResolve = res));
+  let guestWarned = false;
+
+  const nowIso = () => new Date().toISOString();
+  const todayYmd = () => {
+    const d = new Date();
+    const p = (n) => String(n).padStart(2, "0");
+    return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+  };
+
+  /* ── SCHEMA ─────────────────────────────────────────── */
+  const SCHEMA = [
+    /* 전교생 · 공개 */
+    { k: "notices", p: ["studentNotices"], col: "v2_notices", kind: "list", need: "public" },
+    { k: "posts", p: ["community", "posts"], col: "v2_posts", kind: "list", need: "public" },
+    { k: "faqs", p: ["rights", "faqs"], col: "v2_faqs", kind: "list", need: "public" },
+    { k: "events", p: ["events"], col: "v2_schedules", kind: "list", need: "public" },
+    { k: "schoolSchedule", p: ["schoolSchedule"], col: "v2_school_schedule", kind: "list", need: "public" },
+    { k: "posters", p: ["arts", "posters"], col: "v2_posters", kind: "list", need: "public" },
+    { k: "sports", p: ["sports"], col: "v2_sports", docId: "current", kind: "doc", need: "public", boot: true },
+    { k: "channels", p: ["channels"], col: "v2_channels", kind: "list", need: "public", boot: true },
+    { k: "umbrellas", p: ["seondo", "umbrellas"], col: "v2_umbrellas", kind: "list", need: "public", idOf: (x) => String(x.number), boot: true },
+
+    /* 교내 데이터 (로그인 사용자) */
+    { k: "users", p: ["users"], col: "v2_users", kind: "list", need: "signed" },
+    { k: "asks", p: ["rights", "asks"], col: "v2_suggestions", kind: "list", need: "signed" },
+    { k: "penalties", p: ["seondo", "records"], col: "v2_penalties", kind: "list", need: "signed" },
+    { k: "morning", p: ["seondo", "morningRecords"], col: "v2_morning", kind: "list", need: "signed" },
+    { k: "lunchCounts", p: ["seondo", "lunchCounts"], col: "v2_lunch_counts", kind: "map", need: "signed" },
+    { k: "posterFeedback", p: ["arts", "feedback"], col: "v2_poster_feedback", kind: "list", need: "signed" },
+
+    /* 학생회 데이터 */
+    { k: "messages", p: ["messages"], col: "v2_messages", kind: "msgs", need: "council" },
+    { k: "proposals", p: ["planning", "proposals"], col: "v2_proposals", kind: "list", need: "council" },
+    { k: "budgets", p: ["budget", "orderReports"], col: "v2_budgets", kind: "list", need: "council" },
+    { k: "minutes", p: ["minutes"], col: "v2_minutes", kind: "list", need: "council" },
+    { k: "designRequests", p: ["arts", "requests"], col: "v2_design_requests", kind: "list", need: "council" },
+    { k: "promoPosts", p: ["promo", "posts"], col: "v2_promo_posts", kind: "list", need: "council" },
+    { k: "promoRequests", p: ["promo", "requests"], col: "v2_promo_requests", kind: "list", need: "council" },
+    { k: "promoVideos", p: ["promo", "videos"], col: "v2_promo_videos", kind: "list", need: "council" },
+    { k: "archives", p: ["archive"], col: "v2_archives", kind: "list", need: "council" },
+
+    /* 메타 · 설정 (문서 1개) */
+    { k: "meta", p: ["meta"], col: "v2_meta", docId: "main", kind: "doc", need: "public", boot: true },
+    { k: "departments", p: ["departments"], col: "v2_meta", docId: "departments", kind: "doc", need: "public", boot: true },
+    { k: "schoolSite", p: ["schoolSite"], col: "v2_meta", docId: "schoolSite", kind: "doc", need: "public", boot: true },
+    { k: "schoolFeed", p: ["schoolFeed"], col: "v2_meta", docId: "schoolFeed", kind: "doc", need: "public", boot: true },
+    { k: "duty", p: ["seondo", "duty"], col: "v2_meta", docId: "duty", kind: "doc", need: "public", boot: true },
+    { k: "communityMeta", p: ["community"], col: "v2_meta", docId: "community", kind: "doc", omit: ["posts"], need: "public", boot: true },
+    { k: "meals", p: ["meals"], col: "v2_meta", docId: "meals", kind: "doc", need: "public", boot: true },
+    /* 시간표·선택과목은 학급별 개인 화면이라 기기 캐시(localStorage)에만 둔다. */
+
+    { k: "budgetMeta", p: ["budget"], col: "v2_meta", docId: "budget", kind: "doc", omit: ["orderReports"], need: "council", boot: true },
+    { k: "roster", p: ["roster"], col: "v2_roster", docId: "main", kind: "doc", need: "signed", boot: true },
+    { k: "reviewNotes", p: ["reviewNotes"], col: "v2_meta", docId: "reviewNotes", kind: "doc", need: "council", boot: true },
+
+    /* 개인 데이터 (본인 문서) */
+    { k: "profile", col: "v2_profiles", kind: "profile", need: "own" },
+  ];
+
+  const NEED = SCHEMA.reduce((m, e) => ((m[e.k] = e.need), m), {});
+
+  /* ── 값 읽기/쓰기 도우미 ─────────────────────────────── */
+  function getPath(obj, path) {
+    let o = obj;
+    for (let i = 0; i < path.length; i += 1) {
+      if (o == null) return undefined;
+      o = o[path[i]];
+    }
+    return o;
+  }
+  function setPath(obj, path, val) {
+    let o = obj;
+    for (let i = 0; i < path.length - 1; i += 1) {
+      if (o[path[i]] == null || typeof o[path[i]] !== "object") o[path[i]] = {};
+      o = o[path[i]];
+    }
+    o[path[path.length - 1]] = val;
+  }
+
+  /* Firestore는 undefined를 저장하지 못한다 → undefined 키만 제거 */
+  function clean(v) {
+    if (v === undefined) return undefined;
+    if (v === null) return null;
+    if (v instanceof Date) return v.toISOString();
+    if (Array.isArray(v)) return v.map((x) => (x === undefined ? null : clean(x)));
+    if (typeof v === "object") {
+      const out = {};
+      Object.keys(v).forEach((k) => {
+        const c = clean(v[k]);
+        if (c !== undefined) out[k] = c;
+      });
+      return out;
+    }
+    if (typeof v === "number" && !Number.isFinite(v)) return null;
+    return v;
+  }
+  const clone = (v) => (v === undefined ? undefined : JSON.parse(JSON.stringify(v ?? null)));
+  const jstr = (v) => JSON.stringify(v === undefined ? null : v);
+
+  function entryValue(e) {
+    if (e.kind === "profile") {
+      return {
+        student: appState.student,
+        personalEvents: appState.personalEvents,
+        todos: appState.todos,
+        notifications: appState.notifications,
+        readAt: appState.readAt,
+      };
+    }
+    let v = getPath(appState, e.p);
+    if (e.omit && v && typeof v === "object" && !Array.isArray(v)) {
+      const c = Object.assign({}, v);
+      e.omit.forEach((k) => delete c[k]);
+      v = c;
+    }
+    return v;
+  }
+  function applyEntryValue(e, v) {
+    if (e.kind === "profile") {
+      if (v && typeof v === "object") {
+        if (v.student) appState.student = v.student;
+        if (Array.isArray(v.personalEvents)) appState.personalEvents = v.personalEvents;
+        if (Array.isArray(v.todos)) appState.todos = v.todos;
+        if (Array.isArray(v.notifications)) appState.notifications = v.notifications;
+        if (v.readAt && typeof v.readAt === "object") appState.readAt = v.readAt;
+      }
+      return;
+    }
+    setPath(appState, e.p, v);
+  }
+
+  /* ── 권한 확인 (보안 규칙과 같은 기준) ───────────────── */
+  function viewer() {
+    const uid = user ? user.uid : null;
+    const me = uid ? (appState.users || []).find((u) => u.id === uid) || null : null;
+    return {
+      uid,
+      signedIn: !!uid,
+      me,
+      approved: !!(me && me.status === "approved"),
+      role: me ? me.role : null,
+      deptId: me ? me.deptId : null,
+    };
+  }
+  function isCouncil(v) {
+    return !!v.approved && (["president", "vice", "admin", "teacher"].includes(v.role) || !!v.deptId);
+  }
+  function canRead(e) {
+    const v = viewer();
+    if (e.need === "public") return true;
+    if (e.need === "signed") return v.signedIn;
+    if (e.need === "council") return v.signedIn && isCouncil(v);
+    if (e.need === "own") return v.signedIn;
+    return false;
+  }
+
+  /* ── Firebase 초기화 ─────────────────────────────────── */
+  async function init() {
+    const [appMod, fsMod, authMod] = await Promise.all([
+      import(BASE + "firebase-app.js"),
+      import(BASE + "firebase-firestore.js"),
+      import(BASE + "firebase-auth.js"),
+    ]);
+    FB.api = Object.assign({}, appMod, fsMod, authMod);
+    FB.app = appMod.initializeApp(CONFIG);
+    try {
+      FB.fs = fsMod.initializeFirestore(FB.app, {
+        localCache: fsMod.persistentLocalCache({ tabManager: fsMod.persistentMultipleTabManager() }),
+      });
+    } catch (e) {
+      FB.fs = fsMod.getFirestore(FB.app);
+    }
+    FB.auth = authMod.getAuth(FB.app);
+    try { FB.auth.languageCode = "ko"; } catch (e) { /* 언어 설정 실패는 무시 */ }
+    try { await authMod.setPersistence(FB.auth, authMod.browserLocalPersistence); } catch (e) { /* 무시 */ }
+
+    authMod.onAuthStateChanged(FB.auth, (u) => {
+      queue(() => handleAuth(u)).then(() => {
+        if (!firstAuthDone) { firstAuthDone = true; firstAuthResolve(); }
+      });
+    });
+  }
+
+  let chain = Promise.resolve();
+  function queue(fn) {
+    chain = chain.then(fn).catch((err) => {
+      console.warn("[SGMS] sync error", err && err.message ? err.message : err);
+    });
+    return chain;
+  }
+
+  /* ── 데이터 읽기 ─────────────────────────────────────── */
+  function docRef(e) {
+    const id = typeof e.docId === "function" ? e.docId() : e.docId;
+    return FB.api.doc(FB.fs, e.col, id);
+  }
+  function colRef(e) {
+    return FB.api.collection(FB.fs, e.col);
+  }
+  function idOf(e, item) {
+    if (e.idOf) return e.idOf(item);
+    if (item && item.id != null) return String(item.id);
+    return null;
+  }
+
+  function snapshotValue(e, docs) {
+    if (e.kind === "list") {
+      return docs.map((d) => {
+        const v = d.data() || {};
+        if (v.id == null) v.id = d.id;
+        return v;
+      });
+    }
+    if (e.kind === "map") {
+      const out = {};
+      docs.forEach((d) => {
+        const v = d.data() || {};
+        out[d.id] = v.value !== undefined ? v.value : v;
+      });
+      return out;
+    }
+    if (e.kind === "msgs") {
+      const out = {};
+      docs.forEach((d) => {
+        const v = d.data() || {};
+        const ch = v.channelId || String(d.id).split("__")[0];
+        if (!ch) return;
+        (out[ch] = out[ch] || []).push(v);
+      });
+      Object.keys(out).forEach((ch) => {
+        out[ch].sort((a, b) => String(a.at || "").localeCompare(String(b.at || "")));
+      });
+      return out;
+    }
+    return undefined;
+  }
+
+  function docValue(e, data) {
+    if (!data) return undefined;
+    if (Array.isArray(data.items)) return data.items;
+    const c = Object.assign({}, data);
+    delete c._updatedAt;
+    return c;
+  }
+
+  async function loadEntry(e) {
+    if (!canRead(e)) return;
+    try {
+      if (e.kind === "doc" || e.kind === "profile") {
+        const ref = e.kind === "profile"
+          ? FB.api.doc(FB.fs, e.col, user.uid)
+          : docRef(e);
+        const snap = await FB.api.getDoc(ref);
+        if (snap.exists()) {
+          const v = docValue(e, snap.data());
+          applyEntryValue(e, v);
+          mirror[e.k] = jstr(entryValue(e));
+          raws[e.k] = clone(v);
+        }
+        return;
+      }
+      const snap = await FB.api.getDocs(colRef(e));
+      const v = snapshotValue(e, snap.docs);
+      applyEntryValue(e, v);
+      mirror[e.k] = jstr(v);
+      raws[e.k] = clone(v);
+    } catch (err) {
+      noteDenied(e, err);
+    }
+  }
+
+  function subscribeEntry(e) {
+    if (!canRead(e)) return;
+    const onNext = (snap) => {
+      let v;
+      if (e.kind === "doc" || e.kind === "profile") {
+        if (!snap.exists()) return;
+        v = docValue(e, snap.data());
+      } else {
+        v = snapshotValue(e, snap.docs);
+      }
+      const json = jstr(e.kind === "doc" || e.kind === "profile" ? (v === undefined ? null : v) : v);
+      if (lastWrite[e.k] && Date.now() - lastWrite[e.k] < 4000 && json === mirror[e.k]) return;
+      applyEntryValue(e, v);
+      mirror[e.k] = json;
+      raws[e.k] = clone(v);
+      scheduleRefresh();
+    };
+    const onErr = (err) => noteDenied(e, err);
+    const unsub = (e.kind === "doc" || e.kind === "profile")
+      ? FB.api.onSnapshot(e.kind === "profile" ? FB.api.doc(FB.fs, e.col, user.uid) : docRef(e), onNext, onErr)
+      : FB.api.onSnapshot(colRef(e), onNext, onErr);
+    unsubs.push(unsub);
+  }
+
+  function noteDenied(e, err) {
+    if (err && (err.code === "permission-denied" || /permission/i.test(err.message || ""))) {
+      if (!deniedOnce) {
+        deniedOnce = true;
+        console.info("[SGMS] 일부 데이터 열람 권한이 없어 건너뜁니다:", e.col);
+      }
+      return;
+    }
+    console.warn("[SGMS] read failed:", e.col, err && err.message);
+  }
+
+  function scheduleRefresh() {
+    if (scheduleRefresh.timer) clearTimeout(scheduleRefresh.timer);
+    scheduleRefresh.timer = setTimeout(() => {
+      scheduleRefresh.timer = null;
+      try { refreshFn(); } catch (e) { /* 화면 갱신 실패는 무시 */ }
+      changeCbs.forEach((cb) => { try { cb(); } catch (e) { /* 무시 */ } });
+    }, 160);
+  }
+
+  /* ── 데이터 쓰기 ─────────────────────────────────────── */
+  function enqueueSave() {
+    if (saveTimer) clearTimeout(saveTimer);
+    saveTimer = setTimeout(() => { saveTimer = null; flush(); }, 220);
+  }
+
+  async function flush() {
+    if (!FB.fs || !user) {
+      if (!guestWarned && S.ui && S.ui.toast) {
+        guestWarned = true;
+      }
+      return;
+    }
+    if (saving) { dirty = true; return; }
+    saving = true;
+    try {
+      for (const e of SCHEMA) {
+        if (!canRead(e)) continue;
+        const val = entryValue(e);
+        if (val === undefined) continue;
+        const json = jstr(val);
+        if (json === mirror[e.k]) continue;
+        try {
+          await pushEntry(e, val);
+        } catch (err) {
+          if (err && err.code === "permission-denied") {
+            console.info("[SGMS] 쓰기 권한 없음:", e.col);
+          } else {
+            console.warn("[SGMS] write failed:", e.col, err && err.message);
+            if (S.ui && S.ui.toast) S.ui.toast("저장하지 못했어요. 연결을 확인해 주세요.", "warn");
+          }
+        }
+      }
+    } finally {
+      saving = false;
+      if (dirty) { dirty = false; enqueueSave(); }
+    }
+  }
+
+  async function pushEntry(e, val) {
+    const { writeBatch } = FB.api;
+    const ops = [];
+    if (e.kind === "doc") {
+      const data = Array.isArray(val) ? { items: val } : val;
+      ops.push((b) => b.set(FB.api.doc(FB.fs, e.col, e.docId), clean(data), { merge: false }));
+      await commit(ops);
+      mirror[e.k] = jstr(entryValue(e));
+      lastWrite[e.k] = Date.now();
+      return;
+    }
+    if (e.kind === "profile") {
+      await FB.api.setDoc(FB.api.doc(FB.fs, e.col, user.uid), clean(val), { merge: false });
+      mirror[e.k] = jstr(entryValue(e));
+      lastWrite[e.k] = Date.now();
+      return;
+    }
+    if (e.kind === "list") {
+      const list = Array.isArray(val) ? val : [];
+      const prev = Array.isArray(raws[e.k]) ? raws[e.k] : [];
+      const prevMap = {};
+      prev.forEach((x) => { const id = idOf(e, x); if (id) prevMap[id] = x; });
+      const nowMap = {};
+      list.forEach((item) => {
+        const id = idOf(e, item);
+        if (!id) return;
+        nowMap[id] = item;
+        const before = prevMap[id];
+        if (!before || jstr(before) !== jstr(item)) {
+          ops.push((b) => b.set(FB.api.doc(FB.fs, e.col, id), clean(item), { merge: false }));
+        }
+      });
+      Object.keys(prevMap).forEach((id) => {
+        if (!nowMap[id]) ops.push((b) => b.delete(FB.api.doc(FB.fs, e.col, id)));
+      });
+      await commit(ops);
+      mirror[e.k] = jstr(val);
+      raws[e.k] = clone(val);
+      lastWrite[e.k] = Date.now();
+      return;
+    }
+    if (e.kind === "map") {
+      const map = val && typeof val === "object" ? val : {};
+      const prev = raws[e.k] && typeof raws[e.k] === "object" ? raws[e.k] : {};
+      Object.keys(map).forEach((key) => {
+        if (jstr(prev[key]) !== jstr(map[key])) {
+          ops.push((b) => b.set(FB.api.doc(FB.fs, e.col, key), clean({ value: map[key] }), { merge: false }));
+        }
+      });
+      Object.keys(prev).forEach((key) => {
+        if (!(key in map)) ops.push((b) => b.delete(FB.api.doc(FB.fs, e.col, key)));
+      });
+      await commit(ops);
+      mirror[e.k] = jstr(val);
+      raws[e.k] = clone(val);
+      lastWrite[e.k] = Date.now();
+      return;
+    }
+    if (e.kind === "msgs") {
+      const map = val && typeof val === "object" ? val : {};
+      const prev = raws[e.k] && typeof raws[e.k] === "object" ? raws[e.k] : {};
+      const seen = {};
+      Object.keys(map).forEach((ch) => {
+        (map[ch] || []).forEach((m) => {
+          if (!m || !m.id) return;
+          const id = ch + "__" + m.id;
+          seen[id] = true;
+          const before = (prev[ch] || []).find((x) => x && x.id === m.id);
+          if (!before || jstr(before) !== jstr(m)) {
+            ops.push((b) => b.set(FB.api.doc(FB.fs, e.col, id), clean(Object.assign({ channelId: ch }, m)), { merge: false }));
+          }
+        });
+      });
+      Object.keys(prev).forEach((ch) => {
+        (prev[ch] || []).forEach((m) => {
+          if (!m || !m.id) return;
+          const id = ch + "__" + m.id;
+          if (!seen[id]) ops.push((b) => b.delete(FB.api.doc(FB.fs, e.col, id)));
+        });
+      });
+      await commit(ops);
+      mirror[e.k] = jstr(val);
+      raws[e.k] = clone(val);
+      lastWrite[e.k] = Date.now();
+    }
+  }
+
+  async function commit(ops) {
+    if (!ops.length) return;
+    const { writeBatch } = FB.api;
+    for (let i = 0; i < ops.length; i += 400) {
+      const b = writeBatch(FB.fs);
+      ops.slice(i, i + 400).forEach((fn) => fn(b));
+      await b.commit();
+    }
+  }
+
+  /* ── 최초 실행 초기값(학교 메타·부서·채널 틀) ────────── */
+  async function bootstrap() {
+    const v = viewer();
+    if (!v.signedIn) return;
+    for (const e of SCHEMA) {
+      if (!e.boot) continue;
+      if (!canRead(e)) continue;
+      try {
+        if (e.kind === "doc") {
+          const snap = await FB.api.getDoc(docRef(e));
+          if (snap.exists()) continue;
+        } else {
+          const snap = await FB.api.getDocs(colRef(e));
+          if (!snap.empty) continue;
+        }
+        const val = entryValue(e);
+        if (val == null) continue;
+        if (Array.isArray(val) && !val.length) continue;
+        if (typeof val === "object" && !Array.isArray(val) && !Object.keys(val).length) continue;
+        await pushEntry(e, val);
+      } catch (err) {
+        /* 초기값 쓰기는 권한이 없으면 넘어간다(이미 다른 사용자가 만든 경우) */
+      }
+    }
+    /* 최초 관리자: 선도부장 자리를 본인 계정으로 연결 */
+    if (isFounderAuth()) {
+      const depts = appState.departments || [];
+      const seondo = depts.find((d) => d.id === "seondo");
+      if (seondo && seondo.leadId !== user.uid) {
+        seondo.leadId = user.uid;
+        const duty = appState.seondo && appState.seondo.duty && appState.seondo.duty.morning;
+        if (duty && !Array.isArray(duty.leaders)) duty.leaders = [];
+        if (duty && !duty.leaders.length) duty.leaders = [user.uid];
+        enqueueSave();
+      }
+    }
+  }
+
+  /* ── 인증 ───────────────────────────────────────────── */
+  async function handleAuth(u) {
+    user = u;
+    clearSubs();
+    if (!u) {
+      appState.session = { userId: null };
+      mirror = {};
+      raws = {};
+      /* 로그아웃 후에는 빈 초기 상태로 되돌린다 */
+      const blank = S.seed();
+      Object.keys(appState).forEach((k) => delete appState[k]);
+      Object.assign(appState, blank);
+      scheduleRefresh();
+      return;
+    }
+
+    /* 계정 문서 확보(없으면 최초 관리자 자동 생성) */
+    let rec = null;
+    try {
+      rec = await ensureUserDoc();
+    } catch (err) {
+      console.warn("[SGMS] 사용자 문서 확인 실패", err && err.message);
+    }
+
+    appState.session = { userId: rec ? u.uid : null };
+
+    /* 공개 + 권한 있는 데이터 불러오기 */
+    for (const e of SCHEMA) await loadEntry(e);
+    await bootstrap();
+    /* 사용자 문서를 먼저 불러온 뒤라야 권한 판단이 정확하다 → 한 번 더 */
+    const usersEntry = SCHEMA.find((e) => e.k === "users");
+    if (usersEntry && canRead(usersEntry) && !(raws.users || []).length) await loadEntry(usersEntry);
+
+    for (const e of SCHEMA) subscribeEntry(e);
+    scheduleRefresh();
+  }
+
+  async function ensureUserDoc() {
+    const ref = FB.api.doc(FB.fs, "v2_users", user.uid);
+    const snap = await FB.api.getDoc(ref);
+    if (snap.exists()) return snap.data();
+    /* 가입 신청서가 아직 없는 로그인(예: 신청 도중 끊김)은 계정 없음으로 본다. */
+    return null;
+  }
+
+  function isFounderAuth() {
+    if (!user) return false;
+    return String(user.email || "").toLowerCase() === emailForStudentId(FOUNDER_STUDENT_ID);
+  }
+
+  function clearSubs() {
+    unsubs.forEach((fn) => { try { fn(); } catch (e) { /* 무시 */ } });
+    unsubs = [];
+  }
+
+  /* 학번 + 비밀번호 로그인 (내부적으로 Firebase 이메일/비밀번호) */
+  async function signIn(studentId, password) {
+    if (!FB.auth) throw new Error("Firebase 연결을 기다려 주세요.");
+    const email = emailForStudentId(studentId);
+    return FB.api.signInWithEmailAndPassword(FB.auth, email, password);
+  }
+
+  /* 학번 + 비밀번호 회원가입 신청 (Auth 계정 생성) */
+  async function signUp(studentId, password) {
+    if (!FB.auth) throw new Error("Firebase 연결을 기다려 주세요.");
+    const email = emailForStudentId(studentId);
+    return FB.api.createUserWithEmailAndPassword(FB.auth, email, password);
+  }
+
+  async function signOutNow() {
+    try { await FB.api.signOut(FB.auth); } catch (e) { /* 무시 */ }
+  }
+
+  function authErrorMessage(err) {
+    const code = err && err.code;
+    return {
+      "auth/invalid-credential": "학번 또는 비밀번호가 맞지 않아요.",
+      "auth/wrong-password": "비밀번호가 맞지 않아요.",
+      "auth/user-not-found": "이 학번으로 가입된 계정이 없어요. 회원가입 신청을 먼저 해 주세요.",
+      "auth/invalid-login-credentials": "학번 또는 비밀번호가 맞지 않아요.",
+      "auth/email-already-in-use": "이미 가입 신청된 학번이에요. 로그인해 주세요.",
+      "auth/weak-password": "비밀번호는 6자 이상이어야 해요.",
+      "auth/operation-not-allowed": "이메일/비밀번호 로그인이 아직 사용 설정되지 않았습니다. 관리자에게 알려 주세요.",
+      "auth/network-request-failed": "네트워크 연결을 확인해 주세요.",
+      "auth/too-many-requests": "시도가 너무 많아요. 잠시 후 다시 시도해 주세요.",
+      "auth/missing-password": "비밀번호를 입력해 주세요.",
+      "auth/invalid-email": "학번을 다시 확인해 주세요.",
+    }[code] || (err && err.message) || "로그인에 실패했어요.";
+  }
+
+  /* ── 가입 신청 ───────────────────────────────────────── */
+  async function applyUser(payload) {
+    if (!user) throw new Error("계정 연결을 기다려 주세요.");
+    const ref = FB.api.doc(FB.fs, "v2_users", user.uid);
+    const requested = payload.deptId || null;
+    const founder = isFounderAuth();
+    const rec = {
+      id: user.uid,
+      name: String(payload.name || "").trim(),
+      studentId: String(payload.studentId || "").trim(),
+      email: user.email || String(payload.email || "").trim(),
+      role: founder ? "admin" : "member",
+      position: founder ? "선도부장" : "",
+      deptId: founder ? "seondo" : null,
+      requestedDept: requested,
+      signupRole: requested || founder ? "council" : "student",
+      status: founder ? "approved" : "pending",
+      verified: founder,
+      founder: founder || undefined,
+      verification: payload.verification || null,
+      appliedAt: nowIso(),
+      joinedAt: founder ? todayYmd() : undefined,
+      lastActive: nowIso(),
+      note: payload.note || "",
+    };
+    await FB.api.setDoc(ref, clean(rec), { merge: false });
+    const usersEntry = SCHEMA.find((e) => e.k === "users");
+    if (usersEntry) { try { await loadEntry(usersEntry); } catch (e) { /* 무시 */ } }
+    if (!(appState.users || []).some((u) => u.id === user.uid)) {
+      appState.users = [rec, ...(appState.users || [])];
+    }
+    appState.session = { userId: user.uid };
+    mirror.users = jstr(appState.users);
+    raws.users = clone(appState.users);
+    scheduleRefresh();
+    return (appState.users || []).find((u) => u.id === user.uid) || rec;
+  }
+
+  /* ── 공개 API ────────────────────────────────────────── */
+  S.db = {
+    SCHEMA,
+    get user() { return user; },
+    get authUser() { return user; },
+    get ready() { return readyPromise; },
+    get started() { return started; },
+    readiness: readyPromise,
+    errorMessage: authErrorMessage,
+
+    bind(stateObj, refresh) {
+      appState = stateObj;
+      refreshFn = refresh || (() => {});
+    },
+
+    async start() {
+      if (started) return readyPromise;
+      started = true;
+      try {
+        await init();
+      } catch (err) {
+        console.warn("[SGMS] Firebase 초기화 실패", err && err.message);
+        if (!readyDone) { readyDone = true; resolveReady(false); }
+        if (S.ui && S.ui.toast) S.ui.toast("Firebase 연결에 실패했어요. 네트워크를 확인해 주세요.", "warn");
+        return readyPromise;
+      }
+      /* 첫 인증 상태가 결정되고 데이터가 들어올 때까지 기다린다 (최대 10초) */
+      await Promise.race([firstAuth, new Promise((r) => setTimeout(r, 10000))]);
+      await chain;
+      if (!readyDone) { readyDone = true; resolveReady(true); }
+      return readyPromise;
+    },
+
+    save() { enqueueSave(); },
+    flushNow() { return flush(); },
+
+    signIn, signUp,
+    signOut() { return signOutNow(); },
+    applyUser,
+    emailForStudentId,
+    isFounderAuth,
+
+    onChange(cb) { if (typeof cb === "function") changeCbs.push(cb); },
+
+    /* 로그인 상태 표시용 */
+    account() {
+      if (!user) return null;
+      return { uid: user.uid, name: user.displayName || "", email: user.email || "", photo: user.photoURL || "" };
+    },
+
+    isCouncil() { return isCouncil(viewer()); },
+
+    /* 로그인 직후 데이터 로딩이 끝날 때까지 기다린다 */
+    afterAuth() { return chain; },
+
+    async reload() {
+      if (!user) return;
+      for (const e of SCHEMA) await loadEntry(e);
+      scheduleRefresh();
+    },
+  };
+
+  /* 앱 부트에서 인증 상태가 정해지면 ready를 풀어 준다 */
+  if (FB.auth) { /* noop */ }
+
+  /* 페이지를 떠나기 전에 남은 저장을 밀어 넣는다 */
+  window.addEventListener("pagehide", () => { if (user) flush(); });
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden" && user) flush();
+  });
+})();

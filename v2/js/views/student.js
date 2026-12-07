@@ -169,8 +169,8 @@
       ${UI.pageHead({
         eyebrow: "학생 서비스",
         title: "오늘의 급식",
-        sub: "NEIS 교육정보 개방 포털의 급식 정보를 매일 아침 자동으로 가져옵니다.",
-        actions: h`<a class="btn btn-secondary btn-sm" href="#/calendar">${icon("calendar")} 학사일정</a>`,
+        sub: "나이스 교육정보 개방 포털에서 오늘의 급식을 실시간으로 가져옵니다.",
+        actions: h`<button class="btn btn-secondary btn-sm" data-action="meals-sync">${icon("refresh")} 나이스 동기화</button><a class="btn btn-secondary btn-sm" href="#/calendar">${icon("calendar")} 학사일정</a>`,
       })}
       <div class="meal-hero card">
         <div class="meal-hero-head">
@@ -178,7 +178,7 @@
             <div class="kicker">TODAY · ${U.dateFull(now)}</div>
             <h2 class="meal-hero-title">${today ? "오늘은 " + today.lunch[2] + "이 나와요" : "급식 정보가 없습니다"}</h2>
           </div>
-          <span class="badge badge-ok"><span class="dot"></span>NEIS 연동</span>
+          <span class="badge badge-ok"><span class="dot"></span>NEIS 실시간 연동</span>
         </div>
         <div class="meal-three">
           ${[
@@ -235,7 +235,8 @@
     const nowIdx = currentPeriodIndex();
     const pref = store.timetablePref();
     const demoClass = store.timetableDemo();
-    const isDemo = pref.grade === demoClass.grade && pref.cls === demoClass.cls;
+    const hasData = Array.isArray(tt.days) && tt.days.length > 0;
+    const isDemo = hasData && pref.grade === demoClass.grade && pref.cls === demoClass.cls;
     const prefLabel = store.classLabel(pref);
     const demoLabel = store.classLabel(demoClass);
     const gradePills = [1, 2, 3].map((g) => h`
@@ -286,11 +287,11 @@
           </div>` : h`
           <section class="card card-pad">
             ${UI.empty("grid", `${prefLabel} 시간표는 아직 없어요`,
-              `컴시간 알리미 연동이 끝나면 고른 학급 시간표가 자동으로 채워집니다. 지금은 ${demoLabel} 예시로 보여드릴 수 있어요.`,
-              `<button class="btn" data-action="tt-demo">${demoLabel} 예시 보기</button>`)}
+              "나이스에서 받아오지 못했어요. 위의 ‘나이스 동기화’를 눌러 다시 시도해 주세요.",
+              `<button class="btn" data-action="tt-sync">나이스 동기화</button>`)}
           </section>`}
 
-        <p class="app-foot-note">${icon("info")}시간표는 컴시간 알리미에서, 학사일정은 나이스에서 받아와 함께 동기화할 예정이에요. 지금은 ${demoLabel} 예시 데이터입니다.</p>
+        <p class="app-foot-note">${icon("info")}시간표·학사일정은 나이스 교육정보 개방 포털에서 가져옵니다. 급식도 같은 곳에서 매일 자동으로 갱신됩니다.</p>
       </div>`;
   };
 
@@ -352,6 +353,7 @@
                 <button class="${view === "list" ? "is-active" : ""}" data-action="cal-view" data-arg="list">목록</button>
               </div>
               <button class="btn btn-ghost btn-sm" data-action="cal-today">오늘</button>
+              <button class="btn btn-ghost btn-sm" data-action="schedule-sync">${icon("refresh")} 나이스에서 가져오기</button>
             </div>
           </div>
 

@@ -230,7 +230,7 @@
           <div class="yc-y">${st.meta.currentYear}</div>
           <div class="yc-meta">
             <div>현재 학년도 · 운영 중</div>
-            <div class="faint">부서 ${st.departments.length}개 · 명렬표 ${size}명(데모 샘플)</div>
+            <div class="faint">부서 ${st.departments.length}개 · 명렬표 ${size}명</div>
           </div>
           <a class="btn btn-secondary btn-sm" href="#/archive">${icon("archive")} 지난 학년도 기록 보기</a>
         </div>
@@ -266,14 +266,14 @@
             <button class="btn" data-action="new-year-prepare">${icon("refresh")} 새 학년도 준비하기</button>
             <button class="btn btn-secondary" data-action="archive-open">${icon("archive")} 지난 기록 보기</button>
           </div>
-          <div class="callout callout-warn mt-16">${icon("alert")}<div>학년도 전환은 <b>되돌릴 수 없는 작업</b>입니다. 데모에서는 실제로 실행되지 않고 절차만 미리 보여줍니다.</div></div>
+          <div class="callout callout-warn mt-16">${icon("alert")}<div>학년도 전환은 <b>되돌릴 수 없는 작업</b>입니다. 지난 학년도 기록은 아카이브에 보관됩니다.</div></div>
         </section>
 
         <div class="stack-16">
           <section class="card card-pad">
             <div class="kicker">명렬표</div>
             <div class="row" style="justify-content:space-between;margin-top:8px">
-              <div><div class="num-lg">${size}<span style="font-size:13px;color:var(--gray-40)">명</span></div><div class="faint" style="font-size:11px">데모 샘플 · 실제 431명</div></div>
+              <div><div class="num-lg">${size}<span style="font-size:13px;color:var(--gray-40)">명</span></div><div class="faint" style="font-size:11px">명렬표에 등록된 학생</div></div>
               <span class="badge badge-ok">최신</span>
             </div>
             <a class="btn btn-secondary btn-sm btn-block mt-12" href="#/admin/roster">${icon("upload")} 명렬표 관리</a>
@@ -300,7 +300,7 @@
         actions: h`<a class="btn btn-secondary btn-sm" href="#/admin/years">${icon("arrowLeft")} 학년도</a>`,
       })}
       <div class="grid grid-stats">
-        ${UI.stat({ label: "등록된 학생", value: size, unit: "명", sub: "데모 샘플", iconName: "users" })}
+        ${UI.stat({ label: "등록된 학생", value: size, unit: "명", sub: "명렬표 기준", iconName: "users" })}
         ${UI.stat({ label: "마지막 수정", value: "오늘", sub: "함석민", iconName: "clock" })}
         ${UI.stat({ label: "가입 신청 자동완성", value: "정상", sub: "학번 → 이름", iconName: "checkCircle", tone: "soft-ok" })}
         ${UI.stat({ label: "보관 위치", value: "Firestore", sub: "GitHub에 올리지 않음", iconName: "lock" })}
@@ -352,16 +352,16 @@
             <div class="field mt-8">
               <input class="input" id="rosterLookupId" inputmode="numeric" maxlength="5" placeholder="예: 20328" data-lookup="roster">
             </div>
-            <div class="lookup-result" id="rosterLookup">테스트할 학번을 입력하세요.</div>
+            <div class="lookup-result" id="rosterLookup">학번을 입력하면 명렬표에서 이름을 확인합니다.</div>
           </section>
           <section class="card card-pad">
             <div class="kicker">현재 명렬표</div>
             <div class="stack-16 mt-8">
               ${UI.kv("등록 인원", size + "명")}
               ${UI.kv("형식", "학번 5자리")}
-              ${UI.kv("실제 배포", "431명 업로드 예정")}
+              ${UI.kv("저장 위치", "Firestore v2_roster")}
             </div>
-            <div class="callout callout-warn mt-12">${icon("lock")}<div>실제 명렬표는 <b>시험 후</b> Firestore에만 올립니다. 이 프로토타입의 이름은 모두 가상 데이터입니다.</div></div>
+            <div class="callout callout-warn mt-12">${icon("lock")}<div>명렬표는 <b>Firestore v2_roster</b>에만 저장되고, 로그인한 사용자만 조회할 수 있습니다. 공개 저장소에는 올리지 않습니다.</div></div>
           </section>
           <div class="callout">${icon("info")}<div>저장하면 가입 신청 화면의 자동완성과 선도부 기록 조회에 즉시 반영됩니다.</div></div>
         </div>

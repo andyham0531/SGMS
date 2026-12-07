@@ -338,25 +338,6 @@
     S.router.go("home");
     S.app.refresh();
   };
-  A["reset-demo"] = () => {
-    UI.closeMenu();
-    UI.confirm({
-      title: "데모 데이터를 초기화할까요?",
-      desc: "이 브라우저에 저장된 프로토타입 상태만 지웁니다. 실제 Firebase·GitHub에는 아무 영향이 없어요.",
-      confirmLabel: "초기화",
-      danger: true,
-      onConfirm() {
-        store.reset();
-        S.ui.askTicket = null;
-        S.ui.recordResult = null;
-        S.ui.rosterPreview = null;
-        S.ui.authStep = "signin";
-        UI.toast("데모 데이터를 초기화했어요");
-        S.router.go("home");
-        S.app.refresh();
-      },
-    });
-  };
   A.profile = () => {
     UI.closeMenu();
     const me = store.me();
@@ -382,7 +363,7 @@
           ${UI.kv("가입일", me.joinedAt || "—")}
         </div>
         <div class="callout mt-12">${icon("lock")}<div>역할과 부서는 부장단·선생님이 관리자 콘솔에서 변경합니다.</div></div>`,
-      footer: `<button class="btn btn-secondary" data-modal-close="1">닫기</button><button class="btn" data-action="switch-account">계정 전환</button>`,
+      footer: `<button class="btn btn-secondary" data-modal-close="1">닫기</button><button class="btn" data-action="logout">로그아웃</button>`,
     });
   };
   A["student-profile"] = () => { UI.closeMenu(); S.views.studentProfileModal(); };
@@ -396,48 +377,32 @@
     UI.toast("학생 정보를 저장했어요");
     S.app.refresh();
   };
-  A["switch-account"] = () => {
-    UI.closeMenu();
-    const accounts = store.state.users.filter((u) => ["president", "vice", "teacher", "member"].includes(u.role) && !u.transferred).slice(0, 8);
-    UI.modal({
-      title: "계정 전환",
-      desc: "데모에서 역할별 화면을 확인합니다. 실제 서비스에서는 Google 계정으로 로그인합니다.",
-      body: h`<div class="demo-list">
-        ${accounts.map((u) => h`
-          <button class="demo-account" data-action="demo-login" data-arg="${u.id}">
-            ${UI.avatar(u)}
-            <span class="m"><span class="n">${u.name}</span><span class="r">${u.position || store.roleLabel(u.role)}</span></span>
-            ${store.me()?.id === u.id ? `<span class="badge badge-ok">현재</span>` : `<span class="go">${icon("chevronRight")}</span>`}
-          </button>`)}
-        <button class="demo-account" data-action="demo-login" data-arg="p1">
-          ${UI.avatar("서지호")}
-          <span class="m"><span class="n">서지호</span><span class="r">승인 대기 상태 미리보기</span></span>
-          <span class="go">${icon("chevronRight")}</span>
-        </button>
-      </div>`,
-      footer: `<button class="btn btn-secondary" data-modal-close="1">닫기</button>`,
-    });
-  };
   A["mode-info"] = () => {
+    const u = S.db && S.db.account ? S.db.account() : null;
+    const me = store.me();
     UI.modal({
       title: "데이터 연결 상태",
-      desc: "지금은 로컬 데모 데이터로만 동작합니다. 실제 Firebase는 시험 후 연결합니다.",
+      desc: "서울미술고등학교+는 Firebase(sgms-cdd40)와 실시간으로 연결되어 있습니다.",
       body: h`
         <div class="row gap-10" style="justify-content:space-between;padding:10px 0;border-bottom:1px solid var(--line)">
-          <div><div class="strong" style="font-size:13px">데모 데이터</div><div class="faint" style="font-size:11px">브라우저 localStorage</div></div>
-          <span class="switch" aria-checked="true" role="switch"></span>
+          <div><div class="strong" style="font-size:13px">Cloud Firestore</div><div class="faint" style="font-size:11px">v2_* 컬렉션 · 실시간 동기화</div></div>
+          <span class="badge badge-ok">연결됨</span>
+        </div>
+        <div class="row gap-10" style="justify-content:space-between;padding:10px 0;border-bottom:1px solid var(--line)">
+          <div><div class="strong" style="font-size:13px">로그인</div><div class="faint" style="font-size:11px">${me ? me.studentId + " · " + me.name : u ? "가입 신청 필요" : "로그인하지 않음"}</div></div>
+          <span class="badge ${me ? "badge-ok" : "badge-neutral"}">${me ? store.roleLabel(me.role) : "게스트"}</span>
         </div>
         <div class="row gap-10" style="justify-content:space-between;padding:10px 0">
-          <div><div class="strong" style="font-size:13px">Firebase</div><div class="faint" style="font-size:11px">연결되지 않음</div></div>
-          <span class="switch" aria-checked="false" role="switch"></span>
+          <div><div class="strong" style="font-size:13px">이미지 저장</div><div class="faint" style="font-size:11px">브라우저에서 350KB 이하로 압축해 문서에 저장</div></div>
+          <span class="badge badge-info">Storage 미사용</span>
         </div>
-        <div class="callout mt-12">${icon("lock")}<div>실제 배포 시에는 <b>Google 로그인 + Firestore 보안 규칙</b>을 먼저 적용한 뒤 연결합니다. 라이브 데이터는 이 프로토타입에서 건드리지 않습니다.</div></div>
+        <div class="callout mt-12">${icon("lock")}<div>보안 규칙으로 보호되며, 학생 기록·예산·회의록은 학생회 승인 계정만 열람할 수 있습니다.</div></div>
         <div class="stack-16 mt-12">
           ${UI.kv("프로젝트", "sgms-cdd40")}
-          ${UI.kv("호스팅", "GitHub Pages")}
           ${UI.kv("요금제", "Firebase Spark")}
+          ${UI.kv("호스팅", "GitHub Pages")}
         </div>`,
-      footer: `<button class="btn btn-secondary" data-modal-close="1">닫기</button><a class="btn" href="#/guide" data-modal-close="1">구조 보기</a>`,
+      footer: `<button class="btn btn-secondary" data-modal-close="1">닫기</button>`,
     });
   };
   A["year-menu"] = (arg, el) => {
@@ -999,60 +964,37 @@
   };
   A["find-pw"] = () => {
     UI.modal({
-      title: "비밀번호 재설정",
-      desc: "실제 배포에서는 학교 이메일로 재설정 링크를 보냅니다.",
-      body: h`<p style="font-size:13px;line-height:1.7;color:var(--ink-2)">데모에서는 로그인 화면의 <b>데모 계정</b>을 이용해 주세요. 실제 서비스에서는 가입한 이메일로 재설정 링크를 보내고, 선생님·학생회 관리자가 계정을 도와줄 수 있어요.</p>
-        <div class="callout mt-12">${icon("lock")}<div>비밀번호는 Firebase Auth가 관리하며, 앱은 비밀번호를 저장하지 않습니다.</div></div>`,
-      footer: `<button class="btn btn-secondary" data-modal-close="1">닫기</button><button class="btn" data-action="auth-mode" data-arg="signup" data-modal-close="1">회원가입</button>`,
+      title: "비밀번호를 잊었어요",
+      desc: "계정은 학번으로만 관리되어 이메일 재설정 링크를 보낼 수 없습니다.",
+      body: h`<p style="font-size:13px;line-height:1.7;color:var(--ink-2)">담당 선생님 또는 학생회 부장단에게 <b>학번과 이름</b>을 알려 주세요. 확인 후 계정을 정리해 다시 가입 신청할 수 있도록 도와드립니다.</p>
+        <div class="callout mt-12">${icon("lock")}<div>비밀번호는 Firebase Auth가 암호화해 보관하며, 학생회를 포함해 누구도 열람할 수 없습니다.</div></div>`,
+      footer: `<button class="btn btn-block" data-modal-close="1">확인</button>`,
     });
-  };
-  A["verify-type"] = (arg) => {
-    captureSignupDraft();
-    S.ui.signupType = arg;
-    S.app.refresh();
   };
   A["verify-remove"] = () => {
     captureSignupDraft();
     S.ui.signupVerification = null;
     S.app.refresh();
   };
-  A["google-signin"] = () => S.views.googleModal();
-  A["google-pick"] = (arg) => {
-    const [userId] = String(arg).split("|");
-    UI.closeModal();
-    if (userId && store.user(userId)) {
-      enterAs(userId);
+  A["terms-open"] = (arg) => S.views.termsModal(arg);
+  A["agree-toggle"] = (arg, el) => {
+    captureSignupDraft();
+    S.ui.signupAgree = S.ui.signupAgree || {};
+    S.ui.signupAgree[arg] = !S.ui.signupAgree[arg];
+    if (el) {
+      el.classList.toggle("is-on", S.ui.signupAgree[arg]);
+      el.setAttribute("aria-checked", S.ui.signupAgree[arg] ? "true" : "false");
     }
   };
-  A["google-new"] = () => {
-    UI.closeModal();
-    S.ui.googleAccount = { name: "", email: "" };
-    S.ui.authMode = "signup";
-    S.ui.signupDraft = null;
-    S.router.go("welcome");
-    S.app.refresh();
-  };
-  A["demo-login"] = (arg) => {
-    UI.closeModal();
-    UI.closeMenu();
-    enterAs(arg);
-  };
-  function enterAs(userId) {
-    const u = store.user(userId);
-    if (!u) return;
-    store.login(userId);
-    UI.toast(`${u.name} · ${u.status === "pending" ? "재학생 인증 심사 중" : u.position || store.roleLabel(u.role)}`);
-    if (u.status === "pending" || u.status === "rejected") {
-      S.router.go("pending");
-    } else if (store.isCouncilMember()) {
-      const next = S.ui.nextRoute;
-      S.ui.nextRoute = null;
-      S.router.go(next && COUNCIL_ROUTES.includes(next.split("/")[0]) ? next : "council");
-    } else {
-      S.router.go("home");
+  A["signup-council"] = (arg, el) => {
+    captureSignupDraft();
+    S.ui.signupCouncil = !S.ui.signupCouncil;
+    if (!S.ui.signupCouncil) {
+      S.ui.signupDraft = S.ui.signupDraft || {};
+      S.ui.signupDraft.deptId = "";
     }
     S.app.refresh();
-  }
+  };
   A["verify-view"] = (arg) => S.views.verificationModal(arg);
   A["verify-approve"] = (arg) => {
     const target = store.user(arg);
@@ -1087,14 +1029,6 @@
     if (input && !input.value) input.value = name;
     setLookup(U.byId("suLookup"), true, `${name} · 명렬표에서 확인했어요`);
   };
-  A["pending-demo-approve"] = () => {
-    store.login("u1");
-    S.ui.nextRoute = null;
-    UI.toast("부장단 계정으로 전환했어요. 인증 대기 목록을 확인하세요.");
-    S.router.go("admin/approvals");
-    S.app.refresh();
-  };
-
   /* ── 회원가입 · 로그인 제출 ───────────────────────────── */
   function captureSignupDraft() {
     const d = S.ui.signupDraft || {};
@@ -1102,11 +1036,9 @@
     S.ui.signupDraft = {
       name: get("suName") ?? d.name ?? "",
       studentId: get("suId") ?? d.studentId ?? "",
-      email: get("suEmail") ?? d.email ?? "",
       deptId: get("suDept") ?? d.deptId ?? "",
       pw: get("suPw") ?? d.pw ?? "",
       pw2: get("suPw2") ?? d.pw2 ?? "",
-      consent: U.byId("suConsent")?.checked ?? d.consent ?? false,
     };
   }
 
@@ -1117,63 +1049,116 @@
     el.style.display = message ? "flex" : "none";
   }
 
-  function doLogin() {
-    const id = U.byId("loginId")?.value.trim();
+  async function doLogin() {
+    const id = (U.byId("loginId")?.value || "").replace(/\D/g, "").slice(0, 5);
     const pw = U.byId("loginPw")?.value || "";
     setFormError("loginError", "");
-    if (!id) return setFormError("loginError", "학번 또는 이메일을 입력해 주세요.");
-    if (pw.length < 4) return setFormError("loginError", "비밀번호를 4자 이상 입력해 주세요.");
-    const u = store.findByLogin(id);
-    if (!u) return setFormError("loginError", "등록된 계정이 없어요. 회원가입으로 재학생 인증을 먼저 진행해 주세요.");
-    if (u.status === "rejected") return setFormError("loginError", "인증이 승인되지 않은 계정이에요. 관리자에게 문의해 주세요.");
-    enterAs(u.id);
+    if (!/^\d{5}$/.test(id)) return setFormError("loginError", "학번 5자리를 입력해 주세요.");
+    if (!pw) return setFormError("loginError", "비밀번호를 입력해 주세요.");
+    if (!S.db) return setFormError("loginError", "연결을 준비하고 있어요. 잠시 후 다시 시도해 주세요.");
+    const btn = document.querySelector('[data-form="login"] button[type="submit"]');
+    if (btn) { btn.disabled = true; btn.textContent = "로그인 중…"; }
+    try {
+      await S.db.signIn(id, pw);
+      await S.db.afterAuth();
+      S.ui.authMode = "login";
+      UI.toast("로그인했어요");
+      S.app.refresh();
+      const me = store.me();
+      if (me && me.status === "pending") S.router.go("pending");
+      else if (me && store.isCouncilMember()) S.router.go(S.ui.nextRoute || "council");
+      else S.router.go("home");
+    } catch (err) {
+      setFormError("loginError", S.db.errorMessage(err));
+    } finally {
+      const b = document.querySelector('[data-form="login"] button[type="submit"]');
+      if (b) { b.disabled = false; b.textContent = "로그인"; }
+    }
   }
 
-  function doSignup() {
+  function updateLoginIdHint() {
+    const el = U.byId("loginId");
+    if (el) {
+      const digits = el.value.replace(/\D/g, "").slice(0, 5);
+      if (el.value !== digits) el.value = digits;
+    }
+  }
+
+  async function doSignup() {
     captureSignupDraft();
-    const d = S.ui.signupDraft;
-    const pw = U.byId("suPw")?.value || "";
-    const pw2 = U.byId("suPw2")?.value || "";
-    const consent = U.byId("suConsent")?.checked;
+    const d = S.ui.signupDraft || {};
+    const agree = S.ui.signupAgree || {};
     const v = S.ui.signupVerification;
-    const g = S.ui.googleAccount;
+    const council = !!S.ui.signupCouncil;
     setFormError("signupError", "");
 
-    if (!d.name) return setFormError("signupError", "이름을 입력해 주세요.");
     if (!/^\d{5}$/.test(d.studentId || "")) return setFormError("signupError", "학번 5자리를 입력해 주세요.");
-    if (!store.nameOf(d.studentId)) return setFormError("signupError", "명렬표에 없는 학번이에요. 학번을 다시 확인해 주세요.");
-    if (!d.email || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(d.email)) return setFormError("signupError", "이메일 형식을 확인해 주세요.");
-    if (!g) {
-      if (pw.length < 6) return setFormError("signupError", "비밀번호를 6자 이상 입력해 주세요.");
-      if (pw !== pw2) return setFormError("signupError", "비밀번호가 서로 일치하지 않아요.");
+    if (!d.name.trim()) return setFormError("signupError", "이름을 입력해 주세요.");
+    if (!/^(?=.*[A-Za-z])(?=.*\d).{6,}$/.test(d.pw || "")) {
+      return setFormError("signupError", "비밀번호는 영문+숫자를 섞어 6자 이상으로 만들어 주세요.");
     }
-    if (!v) return setFormError("signupError", "재학생 인증 사진을 올려 주세요.");
-    if (!consent) return setFormError("signupError", "개인정보 수집·이용에 동의해 주세요.");
-    if (store.findByLogin(d.studentId) || store.findByLogin(d.email)) {
-      return setFormError("signupError", "이미 가입된 학번 또는 이메일이에요. 로그인해 주세요.");
+    if (d.pw !== d.pw2) return setFormError("signupError", "비밀번호가 서로 일치하지 않아요.");
+    if (!v) return setFormError("signupError", "학생증(리로스쿨) 사진을 촬영하거나 첨부해 주세요.");
+    if (!(agree.service && agree.privacy && agree.eula)) {
+      return setFormError("signupError", "필수 약관 3가지에 모두 동의해 주세요.");
     }
+    if (council && !d.deptId) return setFormError("signupError", "소속 부서를 선택해 주세요.");
+    if (!S.db) return setFormError("signupError", "연결을 준비하고 있어요. 잠시 후 다시 시도해 주세요.");
 
-    const created = store.apply({
-      name: d.name,
-      studentId: d.studentId,
-      email: d.email,
-      deptId: d.deptId || null,
-      verification: {
-        type: S.ui.signupType || "riroschool",
-        photo: v.dataUrl,
-        uploadedAt: new Date().toISOString(),
-        purged: false,
-        fileName: v.name,
-        size: v.bytes,
-      },
-      note: "",
-    });
-    S.ui.signupDraft = null;
-    S.ui.signupVerification = null;
-    S.ui.googleAccount = null;
-    S.router.go("pending");
-    S.app.refresh();
-    UI.toast(`${created.name}님, 재학생 인증을 접수했어요`);
+    const btn = document.querySelector('[data-form="signup"] button[type="submit"]');
+    if (btn) { btn.disabled = true; btn.textContent = "신청 중…"; }
+    try {
+      /* 1) Firebase Auth 계정 생성 (학번 → 내부 이메일)
+            이전에 계정만 만들고 신청서를 못 남긴 경우에는 같은 비밀번호로 로그인해 이어서 진행한다. */
+      try {
+        await S.db.signUp(d.studentId, d.pw);
+      } catch (e) {
+        if (e && e.code === "auth/email-already-in-use") {
+          await S.db.signIn(d.studentId, d.pw);
+          await S.db.afterAuth();
+        } else {
+          throw e;
+        }
+      }
+      /* 2) 가입 신청서(v2_users) 저장 — 학생회면 승인 대기 큐로 */
+      await store.apply({
+        name: d.name,
+        studentId: d.studentId,
+        deptId: council ? d.deptId : null,
+        verification: {
+          type: "idcard",
+          photo: v.dataUrl,
+          uploadedAt: new Date().toISOString(),
+          purged: false,
+          fileName: v.name || "camera.jpg",
+          size: v.bytes,
+        },
+        note: "",
+      });
+      const applied = store.me();
+      S.ui.signupDraft = null;
+      S.ui.signupVerification = null;
+      S.ui.signupAgree = {};
+      S.ui.signupCouncil = false;
+      if (applied && applied.status === "approved") {
+        S.router.go("council");
+        UI.toast("최고 관리자 계정으로 시작합니다");
+      } else {
+        S.router.go("pending");
+        UI.toast(`${applied ? applied.name : d.name}님, 가입 신청을 접수했어요`);
+      }
+      S.app.refresh();
+    } catch (err) {
+      const msg = S.db.errorMessage(err);
+      setFormError("signupError", msg);
+      /* 이미 Auth 계정만 남은 경우 안내 */
+      if (err && err.code === "auth/email-already-in-use") {
+        setFormError("signupError", msg + " 비밀번호를 잊었다면 담당 선생님께 알려 주세요.");
+      }
+    } finally {
+      const b = document.querySelector('[data-form="signup"] button[type="submit"]');
+      if (b) { b.disabled = false; b.textContent = "가입 신청하기"; }
+    }
   }
 
   /* ── 홈 · 학생 기능 ──────────────────────────────────── */
@@ -1253,12 +1238,11 @@
     });
   };
   A["timetable-info"] = () => {
-    const demo = store.classLabel(store.timetableDemo());
     UI.modal({
       title: "시간표 안내",
       desc: "컴시간 알리미 연동 준비 중",
-      body: h`<p style="font-size:13px;line-height:1.7;color:var(--ink-2)">학급 시간표는 선생님들이 쓰는 <b>컴시간 알리미</b>에서 받아오도록 연결할 예정입니다. 지금 프로토타입은 ${demo} 예시 데이터로 화면을 구성했어요.</p>
-        <div class="callout mt-12">${icon("info")}<div>연동이 끝나면 위에서 고른 학년·반이 그대로 적용되어, 학급을 바꿔도 같은 화면에서 자동으로 바뀝니다. 고른 학급은 이 기기에 저장됩니다.</div></div>`,
+      body: h`<p style="font-size:13px;line-height:1.7;color:var(--ink-2)">학급 시간표는 선생님들이 쓰는 <b>컴시간 알리미</b>에서 받아오도록 연결할 예정입니다. 연동이 끝나면 고른 학년·반 시간표가 자동으로 채워집니다.</p>
+        <div class="callout mt-12">${icon("info")}<div>그전까지 시간표 화면은 비어 있고, 급식·학사일정은 NEIS 연동 후 자동으로 채워집니다.</div></div>`,
       footer: `<button class="btn btn-secondary" data-modal-close="1">닫기</button>`,
     });
   };
@@ -1950,20 +1934,6 @@
     S.app.refresh();
     UI.toast(on ? "메시지 알림을 켰어요" : "메시지 알림을 껐어요");
   };
-  /* 데모 — 지금 들어온 새 메시지처럼 배지·알림 기록·인앱 배너를 한 번에 확인한다. */
-  A["message-alert-test"] = () => {
-    UI.closeMenu();
-    const me = store.me();
-    if (!me) return UI.toast("로그인이 필요해요", "warn");
-    const list = store.channelsForMe();
-    const ch = list.find((c) => c.type === "dm") || list.find((c) => c.type === "group")
-      || list.find((c) => c.type === "dept") || list.find((c) => c.type === "all");
-    if (!ch) return UI.toast("알림을 보낼 대화가 없어요", "warn");
-    const others = store.participants(ch).filter((id) => id !== me.id);
-    const sender = store.user(others[0]) || store.approvedUsers().find((u) => u.id !== me.id);
-    const payload = store.incomingMessage(ch.id, sender?.id, "새 메시지 알림 테스트입니다. 위쪽 배너를 눌러 보세요.");
-    if (payload) S.onIncomingMessage(payload);
-  };
   /* 스와이프로 드러난 삭제 버튼 — 확인 창을 한 번 거친 뒤 방과 메시지를 지운다. */
   A["chat-delete"] = (arg) => {
     const ch = store.channel(arg);
@@ -2076,19 +2046,14 @@
     const pref = store.timetablePref();
     store.setTimetablePref(arg, pref.cls);
     S.app.refresh();
+    if (S.neis) S.neis.syncTimetable(Number(arg), pref.cls, { silent: true });
   };
   A["tt-class"] = (arg) => {
     const pref = store.timetablePref();
     store.setTimetablePref(pref.grade, arg);
     S.app.refresh();
+    if (S.neis) S.neis.syncTimetable(pref.grade, Number(arg), { silent: true });
   };
-  A["tt-demo"] = () => {
-    const demo = store.timetableDemo();
-    store.setTimetablePref(demo.grade, demo.cls);
-    S.app.refresh();
-    UI.toast(`${store.classLabel(demo)} 예시 시간표로 돌아왔어요`);
-  };
-
   /* ── 학교 소식 ─────────────────────────────────────────── */
   A["school-news-view"] = (arg) => S.views.schoolNewsModal(arg);
   A["school-info"] = () => {
@@ -2139,7 +2104,22 @@
     S.app.refresh();
     UI.toast(on ? "북마크에 저장했어요" : "북마크를 해제했어요");
   };
-  A["tt-sync"] = () => A["timetable-info"]();
+  A["tt-sync"] = () => {
+    const pref = store.timetablePref();
+    if (!S.neis) return UI.toast("NEIS 연동을 준비하고 있어요", "warn");
+    UI.toast("나이스에서 시간표를 가져오는 중이에요…");
+    S.neis.syncTimetable(pref.grade, pref.cls);
+  };
+  A["meals-sync"] = () => {
+    if (!S.neis) return UI.toast("NEIS 연동을 준비하고 있어요", "warn");
+    UI.toast("나이스에서 급식을 가져오는 중이에요…");
+    S.neis.syncMeals({ force: true });
+  };
+  A["schedule-sync"] = () => {
+    if (!S.neis) return UI.toast("NEIS 연동을 준비하고 있어요", "warn");
+    UI.toast("나이스에서 학사일정을 가져오는 중이에요…");
+    S.neis.syncSchedule();
+  };
 
   /* ── 커뮤니티 ─────────────────────────────────────────── */
   A["community-cat"] = (arg) => { S.ui.communityCat = arg; S.app.refresh(); };
@@ -2413,7 +2393,7 @@
           <div class="timeline-item"><b>3. 기록 넘기기</b><div class="faint">2026 기록은 읽기 전용 아카이브로</div></div>
           <div class="timeline-item"><b>4. 새 학년도 시작</b><div class="faint">선도 기록·예산 집행 초기화</div></div>
         </div>
-        <div class="callout callout-warn mt-16">${icon("alert")}<div>이 작업은 되돌릴 수 없습니다. 데모에서는 실제로 실행되지 않아요.</div></div>`,
+        <div class="callout callout-warn mt-16">${icon("alert")}<div>이 작업은 되돌릴 수 없습니다. 실행 전에 아카이브를 확인해 주세요.</div></div>`,
       footer: `<button class="btn btn-secondary" data-modal-close="1">닫기</button><button class="btn" disabled>준비 완료 (시험 후)</button>`,
     });
   };
@@ -2442,7 +2422,7 @@
   };
   A["roster-download"] = () => {
     const text = JSON.stringify(store.state.roster, null, 2) + "\n";
-    downloadText("sgms-roster-demo.json", text);
+    downloadText("sgms-roster.json", text);
     UI.toast("현재 명렬표를 내려받았어요");
   };
 
@@ -2614,6 +2594,17 @@
 
   document.addEventListener("input", (e) => {
     const el = e.target;
+    if (el.id === "suPw" || el.id === "suPw2") {
+      const pw = U.byId("suPw")?.value || "";
+      const pw2 = U.byId("suPw2")?.value || "";
+      const hint = U.byId("suPwMatch");
+      if (hint) {
+        if (!pw2) { hint.textContent = ""; hint.className = "helper"; }
+        else if (pw === pw2) { hint.textContent = "비밀번호가 일치합니다."; hint.className = "helper ok"; }
+        else { hint.textContent = "비밀번호가 일치하지 않습니다."; hint.className = "helper err"; }
+      }
+      return;
+    }
     const lookup = el.getAttribute?.("data-lookup");
     if (lookup) {
       const id = el.value.replace(/\D/g, "").slice(0, 5);
@@ -2847,21 +2838,39 @@
     if (el.id === "memberRole") { S.ui.memberFilter.role = el.value; S.app.refresh({ focus: "memberSearch" }); }
     if (el.id === "subKind") { (S.ui.submissionFilter = S.ui.submissionFilter || {}).kind = el.value; S.app.refresh(); }
     if (el.id === "subStatus") { (S.ui.submissionFilter = S.ui.submissionFilter || {}).status = el.value; S.app.refresh(); }
-    if (el.id === "signupPhoto") {
+    if (el.id === "signupPhoto" || el.id === "signupPhotoCam" || el.id === "signupPhotoFile") {
       const file = el.files?.[0];
       if (!file) return;
       captureSignupDraft();
-      UI.toast("사진을 압축하는 중이에요…");
-      U.compressImage(file)
+      UI.toast("사진을 준비하는 중이에요…");
+      U.compressImage(file, { max: 1000, quality: 0.62 })
+        .then((v) => {
+          if (v.bytes > 350 * 1024) {
+            return U.shrinkDataUrl(v.dataUrl, { max: 900, targetBytes: 340 * 1024 }).then((small) => ({ ...v, ...small }));
+          }
+          return v;
+        })
         .then((v) => {
           S.ui.signupVerification = v;
           S.app.refresh();
-          UI.toast(`인증 사진을 ${U.bytesLabel(v.bytes)}로 압축했어요`);
+          UI.toast(`학생증 사진을 ${U.bytesLabel(v.bytes)}로 준비했어요`);
         })
         .catch((err) => UI.toast(err.message, "warn"));
+      el.value = "";
       return;
     }
     if (el.id === "suDept") {
+      captureSignupDraft();
+    }
+    if (el.id === "suPw" || el.id === "suPw2") {
+      const pw = U.byId("suPw")?.value || "";
+      const pw2 = U.byId("suPw2")?.value || "";
+      const hint = U.byId("suPwMatch");
+      if (hint) {
+        if (!pw2) { hint.textContent = ""; hint.className = "helper"; }
+        else if (pw === pw2) { hint.textContent = "비밀번호가 일치합니다."; hint.className = "helper ok"; }
+        else { hint.textContent = "비밀번호가 일치하지 않습니다."; hint.className = "helper err"; }
+      }
       captureSignupDraft();
     }
     if (el.id === "rosterFile") {
@@ -2950,17 +2959,42 @@
      ============================================================ */
   S.router.onChange(() => render());
 
+  function splash() {
+    const app = U.byId("app");
+    if (!app) return;
+    app.className = "auth-shell";
+    document.body.classList.add("auth-mode");
+    app.innerHTML = `
+      <div class="boot-splash">
+        <img src="assets/sahs-emblem.png" alt="서울미술고등학교 교표" class="boot-emblem">
+        <div class="boot-title">서울미술고등학교+</div>
+        <div class="boot-sub">학생회 통합 앱을 불러오는 중입니다…</div>
+        <div class="boot-bar"><span></span></div>
+      </div>`;
+  }
+
   function boot() {
     if (!location.hash) {
-      const target = store.me() ? (store.me().status === "approved" ? "#/home" : "#/pending") : "#/welcome";
-      history.replaceState(null, "", target);
+      history.replaceState(null, "", "#/home");
     }
-    render();
-    /* 로그인 상태가 아니면 학생 홈부터 시작 */
-    if (store.me()?.status === "pending" && ["council"].includes(S.router.parse().name)) {
-      S.router.go("pending");
+    if (S.db) {
+      splash();
+      S.db.start().then(() => {
+        document.body.classList.remove("auth-mode");
+        render();
+        if (S.neis) {
+          S.neis.boot();
+          const pref = store.timetablePref();
+          S.neis.syncTimetable(pref.grade, pref.cls, { silent: true });
+        }
+      });
+    } else {
+      render();
     }
   }
+
+  /* Firebase에서 데이터가 바뀌면 화면을 다시 그린다 */
+  if (S.db) S.db.bind(store.state, () => { if (S.app && S.app.refresh) S.app.refresh(); });
 
   if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", boot);

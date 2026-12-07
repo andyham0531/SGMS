@@ -274,6 +274,36 @@
       reader.readAsDataURL(file);
     });
   };
+  /* 이미 dataUrl(촬영/첨부 사진)을 Firestore 1MB 문서 안에 넣기 위해
+     350KB 이하로 다시 줄인다. 품질을 낮춰가며 목표 용량에 맞춘다. */
+  U.shrinkDataUrl = function (dataUrl, { max = 900, targetBytes = 340 * 1024 } = {}) {
+    return new Promise((resolve, reject) => {
+      const img = new Image();
+      img.onerror = () => reject(new Error("사진을 열지 못했어요."));
+      img.onload = () => {
+        let scale = Math.min(1, max / Math.max(img.width, img.height));
+        let quality = 0.66;
+        let out = dataUrl;
+        let bytes = Math.round((String(out).length - 23) * 0.75);
+        for (let i = 0; i < 7 && bytes > targetBytes; i += 1) {
+          const w = Math.max(240, Math.round(img.width * scale));
+          const h = Math.max(240, Math.round(img.height * scale));
+          const canvas = document.createElement("canvas");
+          canvas.width = w;
+          canvas.height = h;
+          canvas.getContext("2d").drawImage(img, 0, 0, w, h);
+          out = canvas.toDataURL("image/jpeg", quality);
+          bytes = Math.round((String(out).length - 23) * 0.75);
+          scale *= 0.82;
+          quality = Math.max(0.34, quality - 0.07);
+        }
+        const size = Math.round((String(out).length - 23) * 0.75);
+        resolve({ dataUrl: out, bytes: size, width: img.width, height: img.height });
+      };
+      img.src = dataUrl;
+    });
+  };
+
   U.bytesLabel = (n) => (n > 1024 * 1024 ? (n / 1024 / 1024).toFixed(1) + "MB" : Math.max(1, Math.round(n / 1024)) + "KB");
 
   /* ── 상태 표기 ────────────────────────────────────────── */

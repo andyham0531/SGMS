@@ -1,0 +1,201 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    /* ============================================================
+       기존 SGMS 운영 중 컬렉션 — 내용 그대로 유지 (2026-10-19 게시본)
+       ============================================================ */
+    match /councilMembers/{email} {
+      allow get: if request.auth != null
+        && request.auth.token.email == email;
+      allow list, create, update, delete: if false;
+    }
+    match /students/{studentId} {
+      allow read, write: if true;
+    }
+    match /morning_records/{recordId} {
+      allow read, write: if true;
+    }
+    match /umbrellas/{umbrellaId} {
+      allow read, write: if true;
+    }
+    match /umbrella_records/{recordId} {
+      allow read, write: if true;
+    }
+    match /schedule_events/{eventId} {
+      allow read, write: if true;
+    }
+    match /umbrella_managers/{id} {
+      allow read, write: if true;
+    }
+    match /admin_logs/{id} {
+      allow read, write: if true;
+    }
+
+    /* ============================================================
+       SGMS v2 — 서울미술고등학교+
+       · 계정: 학번 → 내부 이메일({학번}@seoulart.local) + 비밀번호
+       · 공개 정보(공지·일정·FAQ·메타·채널·포스터·체육·우산)는 읽기 공개
+       · 글쓰기·가입·승인·학생회 데이터는 request.auth 기반
+       ============================================================ */
+    function signedIn() {
+      return request.auth != null;
+    }
+    function hasProfile() {
+      return signedIn() && exists(/databases/$(database)/documents/v2_users/$(request.auth.uid));
+    }
+    function me() {
+      return get(/databases/$(database)/documents/v2_users/$(request.auth.uid)).data;
+    }
+    function approved() {
+      return hasProfile() && me().status == 'approved';
+    }
+    function roleOf() {
+      return me().get('role', 'member');
+    }
+    function deptOf() {
+      return me().get('deptId', '');
+    }
+    function isLeader() {
+      return approved() && (roleOf() in ['president', 'vice', 'admin', 'teacher']
+        || me().get('position', '').matches('.*부장.*'));
+    }
+    function isCouncil() {
+      return approved() && (roleOf() in ['president', 'vice', 'admin', 'teacher'] || deptOf() != '');
+    }
+    function isFounderAccount() {
+      return signedIn() && request.auth.token.email == '20328@seoulart.local';
+    }
+
+    /* ── 계정 ─────────────────────────────────────────────
+       본인 문서는 '가입 신청(대기)' 상태로만 만들 수 있고,
+       승인·부서 배정·직책 변경은 부장단·선생님만 한다.
+       최초 관리자(20328)는 학번 계정으로 가입하면 바로 승인 상태로 시작한다. */
+    match /v2_users/{uid} {
+      allow read: if signedIn();
+      allow create: if signedIn() && request.auth.uid == uid
+        && request.resource.data.email == request.auth.token.email
+        && (
+          (request.resource.data.status == 'pending' && request.resource.data.role == 'member')
+          || (isFounderAccount() && request.resource.data.role == 'admin'
+              && request.resource.data.status == 'approved')
+        );
+      allow update: if isLeader()
+        || (signedIn() && request.auth.uid == uid
+            && request.resource.data.diff(resource.data).affectedKeys()
+                 .hasOnly(['name', 'studentId', 'note', 'lastActive',
+                           'verification', 'requestedDept', 'signupRole', 'appliedAt']));
+      allow delete: if isLeader();
+    }
+
+    /* 개인 화면 데이터(내 일정·할 일·알림·읽음 표시) — 본인만 */
+    match /v2_profiles/{uid} {
+      allow read, write: if signedIn() && request.auth.uid == uid;
+    }
+
+    /* ── 공개 정보 (로그인 없이 학생 화면에서 보인다) ────────── */
+    match /v2_meta/{docId} {
+      allow read: if true;
+      allow create: if signedIn();
+      allow update: if isCouncil();
+      allow delete: if false;
+    }
+    match /v2_channels/{id} {
+      allow read: if true;
+      allow write: if isLeader();
+    }
+    match /v2_notices/{id} {
+      allow read: if true;
+      allow write: if isCouncil();
+    }
+    match /v2_schedules/{id} {
+      allow read: if true;
+      allow write: if isCouncil();
+    }
+    match /v2_school_schedule/{id} {
+      allow read: if true;
+      allow write: if isCouncil();
+    }
+    match /v2_faqs/{id} {
+      allow read: if true;
+      allow write: if isCouncil();
+    }
+    match /v2_sports/{id} {
+      allow read: if true;
+      allow write: if isCouncil();
+    }
+    match /v2_posters/{id} {
+      allow read: if true;
+      allow write: if isCouncil();
+    }
+    match /v2_umbrellas/{id} {
+      allow read: if true;
+      allow write: if isCouncil();
+    }
+
+    /* ── 커뮤니티 ─────────────────────────────────────────
+       로그인한 재학생이 글·댓글을 쓰고, 삭제는 작성자·학생회. */
+    match /v2_posts/{id} {
+      allow read: if true;
+      allow create: if signedIn();
+      allow update: if signedIn();
+      allow delete: if signedIn() && (isCouncil() || resource.data.get('authorId', '') == request.auth.uid);
+    }
+    match /v2_poster_feedback/{id} {
+      allow read: if signedIn();
+      allow create: if signedIn();
+      allow update, delete: if isCouncil();
+    }
+
+    /* ── 교내 기록 (로그인한 재학생 열람, 기록은 학생회가 씀) ──── */
+    match /v2_suggestions/{id} {
+      allow read: if signedIn();
+      allow create: if signedIn();
+      allow update, delete: if isCouncil();
+    }
+    match /v2_roster/{docId} {
+      allow read: if signedIn();
+      allow write: if isCouncil();
+    }
+    match /v2_penalties/{id} {
+      allow read: if signedIn();
+      allow write: if isCouncil();
+    }
+    match /v2_morning/{id} {
+      allow read: if signedIn();
+      allow write: if isCouncil();
+    }
+    match /v2_lunch_counts/{id} {
+      allow read, write: if isCouncil();
+    }
+
+    /* ── 학생회 운영 데이터 (승인된 학생회만) ──────────────── */
+    match /v2_messages/{id} {
+      allow read, write: if isCouncil();
+    }
+    match /v2_proposals/{id} {
+      allow read, write: if isCouncil();
+    }
+    match /v2_budgets/{id} {
+      allow read, write: if isCouncil();
+    }
+    match /v2_minutes/{id} {
+      allow read, write: if isCouncil();
+    }
+    match /v2_design_requests/{id} {
+      allow read, write: if isCouncil();
+    }
+    match /v2_promo_posts/{id} {
+      allow read, write: if isCouncil();
+    }
+    match /v2_promo_requests/{id} {
+      allow read, write: if isCouncil();
+    }
+    match /v2_promo_videos/{id} {
+      allow read, write: if isCouncil();
+    }
+    match /v2_archives/{id} {
+      allow read, write: if isCouncil();
+    }
+  }
+}

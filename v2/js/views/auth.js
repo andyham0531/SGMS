@@ -1,5 +1,11 @@
 /* ============================================================
-   SGMS v2 — 로그인 · 회원가입 · 재학생 인증 · 승인 대기
+   SGMS v2 — 로그인 · 회원가입 신청 · 재학생 인증 · 승인 대기
+
+   · 계정은 학번 + 비밀번호(인앱). Firebase Auth의 이메일/비밀번호 공급업체에
+     학번을 내부 이메일({학번}@seoulart.local)로 매핑해 연결한다.
+     → 사용자에게는 학번만 보이고, request.auth != null 보안 규칙이 그대로 동작한다.
+   · 인증 사진은 카메라 촬영만 받는다(앨범 선택 불가).
+     촬영한 사진은 브라우저에서 350KB 이하 JPEG로 줄여 Firestore에 저장한다.
    ============================================================ */
 (function () {
   const S = (window.SGMS = window.SGMS || {});
@@ -61,27 +67,8 @@
     return h`
       <div class="auth-tabs" role="tablist">
         <button class="${mode === "login" ? "is-active" : ""}" data-action="auth-mode" data-arg="login" role="tab">로그인</button>
-        <button class="${mode === "signup" ? "is-active" : ""}" data-action="auth-mode" data-arg="signup" role="tab">회원가입</button>
+        <button class="${mode === "signup" ? "is-active" : ""}" data-action="auth-mode" data-arg="signup" role="tab">회원가입 신청</button>
       </div>`;
-  }
-
-  function demoAccounts() {
-    const ids = ["u1", "u2", "u5", "u13", "u25", "t1", "p1"];
-    return ids
-      .map((id) => store.user(id))
-      .filter(Boolean)
-      .map((u) => {
-        const dept = store.dept(u.deptId || u.requestedDept);
-        const role = u.status === "pending"
-          ? "재학생 인증 심사 중 · " + (dept?.name || "일반 학생")
-          : u.position || store.roleLabel(u.role);
-        return h`
-          <button class="demo-account" data-action="demo-login" data-arg="${u.id}">
-            ${UI.avatar(u)}
-            <span class="m"><span class="n">${u.name}</span><span class="r">${role}</span></span>
-            <span class="go">${icon("arrowRight")}</span>
-          </button>`;
-      });
   }
 
   /* ============================================================
@@ -98,7 +85,7 @@
           ${UI.avatar(me, "avatar-lg")}
           <div class="grow">
             <div class="strong">${me.name}</div>
-            <div class="faint" style="font-size:11.5px">${me.email || "학교 계정"}</div>
+            <div class="faint" style="font-size:11.5px">${me.studentId || ""}${me.studentId ? " · " : ""}${store.roleLabel(me.role)}</div>
             <div class="row gap-6 mt-8">${UI.badge(me.status)}${me.verified ? U.raw('<span class="badge badge-ok">재학생 인증</span>') : ""}${store.deptOf(me) ? UI.deptChip(store.deptOf(me)) : ""}</div>
           </div>
         </div>
@@ -112,6 +99,9 @@
     if (me && me.status === "pending") return S.views.pendingScreen();
     if (me && me.status === "rejected") return S.views.rejectedScreen();
 
+    /* 로그인은 했지만 가입 신청 문서가 아직 없는 경우 → 가입 신청으로 안내 */
+    if (S.db && S.db.user && !store.me()) S.ui.authMode = "signup";
+
     const mode = S.ui.authMode || "login";
     return authShell(mode === "signup" ? signupBody() : loginBody());
   };
@@ -121,14 +111,14 @@
     return h`
       ${tabs("login")}
       <h2 class="auth-box-title">다시 만나서 반가워요</h2>
-      <p class="auth-box-sub">학번 또는 이메일로 로그인하세요. 일반 학생도 급식·시간표는 로그인 없이 볼 수 있어요.</p>
+      <p class="auth-box-sub">학번과 비밀번호로 로그인하세요. 일반 학생도 급식·시간표는 로그인 없이 볼 수 있어요.</p>
 
-      <form data-form="login" class="mt-20" novalidate>
+      <form data-form="login" class="mt-20" novalidate autocomplete="on">
         <div class="field">
-          <label class="label" for="loginId">학번 또는 이메일</label>
+          <label class="label" for="loginId">학번</label>
           <div class="input-wrap">
             <span class="input-icon">${icon("user")}</span>
-            <input class="input" id="loginId" autocomplete="username" placeholder="예: 20328 또는 name@seoulart.hs.kr">
+            <input class="input" id="loginId" inputmode="numeric" maxlength="5" autocomplete="username" placeholder="학번 5자리 (예: 20328)">
           </div>
         </div>
         <div class="field">
@@ -145,131 +135,157 @@
 
       <div class="auth-links">
         <button type="button" data-action="find-pw">비밀번호를 잊었어요</button>
-        <span>·</span>
-        <button type="button" data-action="auth-mode" data-arg="signup">회원가입</button>
       </div>
 
       <div class="auth-divider">또는</div>
-      <button class="google-btn" data-action="google-signin">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#4285F4" d="M21.6 12.2c0-.7-.1-1.4-.2-2H12v3.9h5.4a4.6 4.6 0 0 1-2 3v2.5h3.2c1.9-1.7 3-4.3 3-7.4z"/><path fill="#34A853" d="M12 22c2.7 0 4.9-.9 6.6-2.4l-3.2-2.5c-.9.6-2 1-3.4 1a5.9 5.9 0 0 1-5.5-4.1H3.2v2.6A10 10 0 0 0 12 22z"/><path fill="#FBBC05" d="M6.5 14a6 6 0 0 1 0-3.8V7.6H3.2a10 10 0 0 0 0 9z"/><path fill="#EA4335" d="M12 6.1c1.5 0 2.8.5 3.9 1.5l2.9-2.9A10 10 0 0 0 3.2 7.6l3.3 2.6A5.9 5.9 0 0 1 12 6.1z"/></svg>
-        Google 계정으로 계속
-      </button>
-
-      <details class="demo-details">
-        <summary>데모 계정으로 바로 보기</summary>
-        <div class="demo-list mt-8">${demoAccounts()}</div>
-      </details>
+      <button class="btn btn-secondary btn-block btn-lg" data-action="auth-mode" data-arg="signup">계정이 없으신가요? 회원가입 신청</button>
 
       <a class="auth-foot-link" href="#/home">로그인 없이 학생 홈 둘러보기 →</a>
-      <p class="auth-legal">데모에서는 비밀번호를 확인하지 않습니다. 실제 배포에서는 Firebase Auth로 인증하고, 가입은 재학생 인증 사진 확인 후 승인됩니다. 학생회 임원 이름·직책은 실제 명단이고, 나머지 학생·학번·기록은 화면 확인용 가상 데이터예요.</p>
+      <p class="auth-legal">계정은 서울미술고등학교 재학생 인증을 거쳐 승인됩니다. 비밀번호는 Firebase Auth가 암호화해 보관하며 앱은 열람할 수 없습니다.</p>
     `;
   }
 
-  /* ── 회원가입 ─────────────────────────────────────────── */
+  /* ── 약관 ─────────────────────────────────────────────── */
+  const TERMS = {
+    service: {
+      title: "서비스 이용약관",
+      items: [
+        "본 서비스는 서울미술고등학교 학생회가 재학생·교직원을 위해 운영하는 교내 통합 서비스입니다.",
+        "계정은 본인만 사용할 수 있고, 타인에게 빌려주거나 학번을 대신 사용하게 할 수 없습니다.",
+        "급식·시간표·공지·커뮤니티·부서 워크스페이스는 학교 교육활동과 학생회 운영을 위해 제공됩니다.",
+        "서비스 운영을 방해하거나 허위 정보를 올리는 경우 이용이 제한될 수 있습니다.",
+        "운영자는 점검·개선을 위해 기능을 바꿀 수 있으며, 중요한 변경은 앱 공지로 안내합니다.",
+        "졸업·전출·퇴학 등 재학 상태가 끝나면 계정 이용이 제한될 수 있습니다.",
+      ],
+    },
+    privacy: {
+      title: "개인정보 처리방침",
+      items: [
+        "수집 항목: 이름, 학번, 비밀번호(암호화 저장, 앱은 열람 불가), 본인 확인용 학생증(리로스쿨) 촬영 사진, 학생회 신청 시 소속 부서.",
+        "수집 목적: 서울미술고등학교 재학생 확인, 학생회 승인, 서비스 부정 이용 방지.",
+        "보유 및 이용 기간: 회원 탈퇴 또는 졸업 시까지 보관하며, 이후 지체 없이 파기합니다.",
+        "인증 사진은 가입 승인 즉시 삭제되고, 승인 전에도 승인 권한이 있는 부장단·선생님만 확인합니다.",
+        "데이터는 Firebase(Google) 클라우드에 암호화되어 저장되며, 학교 밖 제3자에게 제공하지 않습니다.",
+        "이용자는 언제든 자신의 정보 열람·정정·삭제를 학생회 또는 담당 선생님께 요청할 수 있습니다.",
+      ],
+    },
+    eula: {
+      title: "커뮤니티 이용 정책 (EULA)",
+      items: [
+        "익명 게시판이라도 욕설·비방·차별·개인정보 노출·허위 사실 유포는 금지됩니다.",
+        "신고된 글과 댓글은 24시간 이내에 인권부·회장단이 검토하고, 위반 시 숨김·삭제·이용 제한 조치를 합니다.",
+        "모든 글과 댓글에는 신고 기능이 있고, 원하지 않는 작성자는 차단할 수 있습니다.",
+        "학교폭력·성폭력 등 중대한 사안은 담당 선생님과 학교 규정에 따라 처리됩니다.",
+        "게시글과 댓글의 책임은 작성자에게 있으며, 작성 기록은 분쟁 대응을 위해 보관될 수 있습니다.",
+      ],
+    },
+  };
+
+  S.views.termsModal = function (key) {
+    const t = TERMS[key];
+    if (!t) return;
+    UI.modal({
+      title: t.title,
+      body: h`<ol class="terms-list">${t.items.map((x) => h`<li>${x}</li>`)}</ol>`,
+      footer: h`<button class="btn btn-block" data-modal-close="1">확인</button>`,
+    });
+  };
+
+  /* ── 회원가입 신청 ──────────────────────────────────────── */
   function signupBody() {
-    const g = S.ui.googleAccount;
     const d = S.ui.signupDraft || {};
     const v = S.ui.signupVerification;
-    const vType = S.ui.signupType || "riroschool";
-    const depts = store.state.departments;
+    const depts = (store.state.departments || []).slice();
+    const isCouncil = !!S.ui.signupCouncil;
     const val = (key, fallback = "") => (d[key] != null ? d[key] : fallback);
+    const agreed = S.ui.signupAgree || {};
+    const code = S.ui.authCode || "";
 
     return h`
       ${tabs("signup")}
-      <h2 class="auth-box-title">서울미술고등학교+ 시작하기</h2>
-      <p class="auth-box-sub">급식·시간표·커뮤니티는 승인 전에도 쓸 수 있어요. 이미 학생회에서 활동하고 있다면 아래에서 소속 부서를 선택해 주세요. 승인되면 워크스페이스가 함께 열립니다.</p>
+      <h2 class="auth-box-title">회원가입 신청</h2>
+      <p class="auth-box-sub">학생 인증을 위해 학생증(리로스쿨) 사진 촬영이 필요합니다.</p>
 
-      ${g ? h`
-        <div class="signed-card mt-16">
-          ${UI.avatar(g.name || "?")}
-          <div class="grow"><div class="strong">${g.name || "Google 계정"}</div><div class="faint" style="font-size:11.5px">${g.email || ""}</div></div>
-          <span class="badge badge-ok">Google 연결</span>
-        </div>` : ""}
-
-      <form data-form="signup" class="mt-16" novalidate>
-        <div class="field-row">
-          <div class="field">
-            <label class="label" for="suName">이름</label>
-            <input class="input" id="suName" value="${val("name", g?.name || "")}" autocomplete="name" placeholder="이름">
-          </div>
-          <div class="field">
-            <label class="label" for="suId">학번</label>
-            <input class="input" id="suId" inputmode="numeric" maxlength="5" autocomplete="off" placeholder="예: 20101" data-lookup="signup" value="${val("studentId")}">
-          </div>
+      <form data-form="signup" class="mt-16" novalidate autocomplete="off">
+        <div class="field">
+          <label class="label" for="suId">학번</label>
+          <input class="input" id="suId" inputmode="numeric" maxlength="5" autocomplete="off" placeholder="학번 5자리" value="${val("studentId")}">
         </div>
-        <div class="lookup-result ${d.studentId && store.nameOf(d.studentId) ? "ok" : ""}" id="suLookup" style="margin-top:-6px;margin-bottom:12px">
-          ${d.studentId && store.nameOf(d.studentId) ? store.nameOf(d.studentId) + " · 명렬표에서 확인했어요" : "학번을 입력하면 명렬표에서 이름을 확인합니다."}
+        <div class="field">
+          <label class="label" for="suName">이름</label>
+          <input class="input" id="suName" autocomplete="name" placeholder="이름" value="${val("name")}">
+        </div>
+        <div class="field">
+          <label class="label" for="suPw">비밀번호</label>
+          <input class="input" id="suPw" type="password" autocomplete="new-password" placeholder="비밀번호" value="${val("pw")}">
+          <div class="helper">* 영문+숫자로 이루어진 혼합 형태여야 합니다. (6자 이상)</div>
         </div>
 
         <div class="field">
-          <label class="label" for="suEmail">이메일</label>
-          <input class="input" id="suEmail" type="email" value="${val("email", g?.email || "")}" autocomplete="email" placeholder="name@seoulart.hs.kr">
+          <label class="label" for="suPw2">비밀번호 확인</label>
+          <input class="input" id="suPw2" type="password" autocomplete="new-password" placeholder="비밀번호 다시 입력" value="${val("pw2")}">
+          <div class="helper" id="suPwMatch" data-pw-match="${d.pw && d.pw2 ? (d.pw === d.pw2 ? "ok" : "diff") : ""}"></div>
         </div>
 
-        ${g ? "" : h`
-          <div class="field-row">
-            <div class="field">
-              <label class="label" for="suPw">비밀번호</label>
-              <input class="input" id="suPw" type="password" autocomplete="new-password" placeholder="6자 이상" value="${val("pw")}">
-            </div>
-            <div class="field">
-              <label class="label" for="suPw2">비밀번호 확인</label>
-              <input class="input" id="suPw2" type="password" autocomplete="new-password" placeholder="다시 입력" value="${val("pw2")}">
-            </div>
-          </div>`}
-
-        <div class="field">
-          <label class="label" for="suDept">학생회라면 선택 <span class="faint">(선택 사항)</span></label>
-          <select class="select" id="suDept">
-            <option value="">해당 없음 · 일반 학생으로 가입</option>
-            ${depts.map((dept) => h`<option value="${dept.id}" ${val("deptId") === dept.id ? "selected" : ""}>${dept.name} — ${dept.desc}</option>`)}
-          </select>
-          <div class="helper">이미 학생회에서 활동하고 있다면 소속 부서를 골라 주세요. 관리자가 승인할 때 직책을 확인해 배정합니다. 고르지 않으면 일반 학생으로 시작해요.</div>
-        </div>
-
-        <div class="verify-box">
-          <div class="verify-head">
-            <div>
-              <div class="label" style="margin:0">재학생 인증</div>
-              <div class="helper">리로스쿨 내 정보 화면 또는 학생증 사진을 올려 주세요.</div>
-            </div>
-            <span class="badge badge-info">필수</span>
-          </div>
-          <div class="seg mt-12" role="tablist">
-            <button type="button" class="${vType === "riroschool" ? "is-active" : ""}" data-action="verify-type" data-arg="riroschool">리로스쿨 내 정보</button>
-            <button type="button" class="${vType === "idcard" ? "is-active" : ""}" data-action="verify-type" data-arg="idcard">학생증</button>
-          </div>
-
+        <div class="verify-box mt-16">
           ${v ? h`
             <div class="verify-preview">
-              <img src="${v.dataUrl}" alt="재학생 인증 사진 미리보기">
+              <img src="${v.dataUrl}" alt="학생증 사진">
               <div class="vp-meta">
-                <div class="strong" style="font-size:12.5px">${v.name}</div>
-                <div class="faint" style="font-size:11px">${v.width}×${v.height} · ${U.bytesLabel(v.bytes)} (원본 ${U.bytesLabel(v.originalBytes)})</div>
-                <span class="badge badge-ok mt-4">${v.bytes < v.originalBytes ? "압축 완료 · 저장 용량 절약" : "업로드 준비 완료"}</span>
+                <div class="strong" style="font-size:12.5px">학생증 · 리로스쿨</div>
+                <div class="faint" style="font-size:11px">${v.width}×${v.height} · ${U.bytesLabel(v.bytes)}</div>
+                <span class="badge badge-ok mt-4">등록 완료</span>
               </div>
-              <button type="button" class="icon-btn" data-action="verify-remove" aria-label="사진 삭제">${icon("x")}</button>
+              <button type="button" class="icon-btn" data-action="verify-remove" aria-label="사진 다시 등록">${icon("x")}</button>
             </div>` : h`
-            <label class="verify-drop" for="signupPhoto">
-              <span class="ic">${icon("image")}</span>
-              <span class="t">사진 선택 또는 촬영</span>
-              <span class="s">JPG · PNG · 화면 캡처 가능 · 자동으로 압축됩니다</span>
-              <input type="file" id="signupPhoto" accept="image/*" capture="environment" hidden data-action="verify-photo">
-            </label>`}
-          <div class="helper mt-8">${icon("lock")} 인증 사진은 승인 즉시 삭제되며, 승인 전에도 관리자만 확인합니다.</div>
+            <div class="verify-drop">
+              <span class="t">📸 학생증(리로스쿨) 사진 등록</span>
+              <span class="s">카메라 촬영 · 사진 첨부 모두 가능</span>
+              <div class="row gap-8 mt-12" style="justify-content:center;flex-wrap:wrap">
+                <label class="btn btn-secondary btn-sm" for="signupPhotoCam">${icon("camera")} 카메라로 촬영</label>
+                <label class="btn btn-secondary btn-sm" for="signupPhotoFile">${icon("image")} 사진 첨부</label>
+              </div>
+              <input type="file" id="signupPhotoCam" accept="image/*" capture="environment" hidden data-action="verify-photo">
+              <input type="file" id="signupPhotoFile" accept="image/*" hidden data-action="verify-photo">
+            </div>`}
+          <div class="helper mt-8">${icon("lock")} 등록한 사진은 승인 즉시 삭제되며, 승인 전에도 승인 권한이 있는 부장단·선생님만 확인합니다.</div>
         </div>
 
-        <label class="check consent mt-12">
-          <input type="checkbox" id="suConsent" ${d.consent ? "checked" : ""}>
-          <span>개인정보 수집·이용에 동의합니다. (이름·학번·이메일·인증 사진 / 목적: 재학생 확인 / 보관: 승인 즉시 사진 삭제)</span>
-        </label>
+        <div class="agree-box mt-16">
+          ${[
+            ["service", "[필수] 서비스 이용약관 동의"],
+            ["privacy", "[필수] 개인정보 처리방침 동의"],
+            ["eula", "[필수] 커뮤니티 이용 정책 동의 (EULA)"],
+          ].map(([key, label]) => h`
+            <div class="agree-row">
+              <button type="button" class="agree-more" data-action="terms-open" data-arg="${key}">자세히</button>
+              <span class="agree-label">${label}</span>
+              <button type="button" class="switch ${agreed[key] ? "is-on" : ""}" role="switch" aria-checked="${agreed[key] ? "true" : "false"}" data-action="agree-toggle" data-arg="${key}" aria-label="${label}"></button>
+            </div>`)}
+        </div>
+
+        <div class="switch-row mt-16">
+          <span class="switch-copy"><b>학생회이신가요?</b><span>켜면 소속 부서를 고르고, 부장단·선생님 승인을 거쳐 활동을 시작합니다.</span></span>
+          <button type="button" class="switch ${isCouncil ? "is-on" : ""}" role="switch" aria-checked="${isCouncil ? "true" : "false"}" data-action="signup-council" aria-label="학생회 여부"></button>
+        </div>
+
+        ${isCouncil ? h`
+          <div class="field mt-8">
+            <label class="label" for="suDept">소속 부서</label>
+            <select class="select" id="suDept">
+              <option value="">부서를 선택해 주세요</option>
+              ${depts.map((dept) => h`<option value="${dept.id}" ${val("deptId") === dept.id ? "selected" : ""}>${dept.name} — ${dept.desc}</option>`)}
+            </select>
+            <div class="helper">회장단은 전교회장·전교부회장이 소속된 부서입니다. 승인 시 직책을 확인해 배정합니다.</div>
+          </div>` : ""}
 
         <div class="login-error" id="signupError" role="alert"></div>
-        <button class="btn btn-block btn-lg mt-8" type="submit">재학생 인증 요청 보내기</button>
+        <button class="btn btn-block btn-lg mt-8" type="submit">가입 신청하기</button>
       </form>
 
-      <a class="auth-foot-link" href="#/home">로그인 없이 둘러보기</a>
-      <p class="auth-legal">제출 후 부장단·선생님이 인증 사진과 학번을 확인합니다. 보통 하루 안에 승인됩니다.</p>
+      <div class="auth-divider">또는</div>
+      <button class="btn btn-secondary btn-block btn-lg" data-action="auth-mode" data-arg="login">이미 계정이 있으신가요? 로그인하기</button>
+      <p class="auth-legal">제출 후 부장단 또는 선생님이 촬영한 학생증 사진과 학번을 확인합니다. 보통 하루 안에 승인됩니다.</p>
     `;
   }
 
@@ -278,14 +294,8 @@
      ============================================================ */
   S.views.pendingScreen = function () {
     const me = store.me();
-    if (!me) {
-      S.router.go("login", { replace: true });
-      return "";
-    }
-    if (me.status === "approved") {
-      S.router.go("home", { replace: true });
-      return "";
-    }
+    if (!me) return "";
+    if (me.status === "approved") return "";
     const dept = store.dept(me.requestedDept || me.deptId);
     const v = me.verification;
     return authShell(h`
@@ -293,32 +303,30 @@
       <div class="pending-card">
         <div class="pending-icon">${icon("clock")}</div>
         <div class="pending-title">재학생 인증 심사 중이에요</div>
-        <p class="pending-desc">부장단(전교회장 · 부서장) 또는 선생님이 인증 사진과 학번을 확인한 뒤 승인합니다. 보통 하루 안에 처리돼요.</p>
+        <p class="pending-desc">부장단(전교회장 · 부서장) 또는 선생님이 촬영한 학생증 사진과 학번을 확인한 뒤 승인합니다. 보통 하루 안에 처리돼요.</p>
 
         <div class="pending-info">
           <dl>
             <dt>이름</dt><dd>${me.name}</dd>
             <dt>학번</dt><dd>${me.studentId || "—"}</dd>
-            <dt>이메일</dt><dd style="word-break:break-all">${me.email || "—"}</dd>
-            <dt>학생회</dt><dd>${me.signupRole === "council" && dept ? dept.name + " · 심사 중" : "해당 없음 (일반 학생)"}</dd>
+            <dt>학생회</dt><dd>${me.signupRole === "council" && dept ? dept.name + " · 승인 대기" : "해당 없음 (일반 학생)"}</dd>
             <dt>신청 시각</dt><dd>${me.appliedAt ? U.dateLabel(me.appliedAt) + " " + U.timeLabel(me.appliedAt) : "—"}</dd>
-            <dt>인증 사진</dt><dd>${v?.photo ? "제출 완료 (관리자 확인용)" : "확인 후 삭제됨"}</dd>
+            <dt>인증 사진</dt><dd>${v?.photo ? "제출 완료 (심사 중)" : "확인 후 삭제됨"}</dd>
           </dl>
         </div>
 
         ${v?.photo ? h`
           <div class="pending-photo">
-            <img src="${v.photo}" alt="제출한 재학생 인증 사진">
+            <img src="${v.photo}" alt="제출한 학생증 사진">
             <span class="badge badge-warn">심사 중</span>
           </div>` : h`
           <div class="pending-note" style="display:flex;gap:6px;justify-content:center;align-items:center">${icon("checkCircle")} 인증 사진은 승인과 동시에 삭제됩니다.</div>`}
 
-        <div class="pending-note">승인 전에도 급식·시간표·우산 대여·커뮤니티는 그대로 사용할 수 있어요.</div>
+        <div class="pending-note">승인 전에도 급식·시간표·우산 대여는 그대로 사용할 수 있어요.</div>
         <div class="auth-form-actions">
           <a class="btn btn-secondary" href="#/home">학생 홈</a>
-          <button class="btn" data-action="pending-demo-approve">관리자 화면 미리보기</button>
+          <button class="btn" data-action="logout">로그아웃</button>
         </div>
-        <a class="auth-foot-link" href="#/login">다른 계정으로 로그인</a>
       </div>
     `);
   };
@@ -330,80 +338,40 @@
       <div class="pending-card">
         <div class="pending-icon" style="background:var(--danger-soft);color:var(--danger)">${icon("alert")}</div>
         <div class="pending-title">재학생 인증이 승인되지 않았어요</div>
-        <p class="pending-desc">${me?.rejectReason || "인증 사진과 학번을 다시 확인해 주세요."}</p>
+        <p class="pending-desc">${me?.rejectReason || "촬영한 학생증 사진과 학번을 다시 확인해 주세요."}</p>
         <div class="auth-form-actions">
           <a class="btn btn-secondary" href="#/home">학생 홈</a>
-          <button class="btn" data-action="reset-demo">처음부터 다시</button>
+          <button class="btn" data-action="logout">다른 계정으로 로그인</button>
         </div>
       </div>
     `);
   };
 
   /* ============================================================
-     Google 계정 선택 모달
+     학생 정보 · 인증 사진 크게 보기(관리자)
      ============================================================ */
-  S.views.googleModal = function () {
-    const accounts = [
-      { name: "함석민", email: "andyham0531@gmail.com", userId: "u1" },
-      { name: "박소윤", email: "", userId: "u2" },
-      { name: "김도윤", email: "doyun.kim@seoulart.hs.kr", userId: "u25" },
-      { name: "서지호", email: "jiho.seo@seoulart.hs.kr", userId: "p1" },
-    ];
-    UI.modal({
-      title: "Google 계정 선택",
-      desc: "실제 배포에서는 Google 로그인 화면이 열립니다. 지금은 데모 계정으로 흐름을 확인하세요.",
-      size: "modal-lg",
-      body: h`
-        <div class="google-accounts">
-          ${accounts.map((a) => h`
-            <button class="google-account" data-action="google-pick" data-arg="${a.userId || ""}|${a.name}|${a.email}">
-              ${UI.avatar(a.name, "avatar-lg")}
-              <span class="grow" style="text-align:left">
-                <span class="strong" style="display:block">${a.name}</span>
-                <span class="faint" style="font-size:11.5px">${a.email || "학생회 계정"}</span>
-              </span>
-              ${icon("chevronRight")}
-            </button>`)}
-          <button class="google-account" data-action="google-new">
-            <span class="avatar avatar-lg" style="background:var(--surface-3);color:var(--gray-70)">${icon("plus")}</span>
-            <span class="grow" style="text-align:left">
-              <span class="strong" style="display:block">다른 계정으로 계속</span>
-              <span class="faint" style="font-size:11.5px">Google 계정으로 새로 가입</span>
-            </span>
-            ${icon("chevronRight")}
-          </button>
-        </div>
-        <div class="callout mt-16">${icon("lock")}<div>로그인은 <b>이메일 확인</b>에만 쓰입니다. 실제 Firebase Auth 연동은 시험 후 적용됩니다.</div></div>`,
-      footer: `<button class="btn btn-secondary" data-modal-close="1">취소</button>`,
-    });
-  };
-
   S.views.studentProfileModal = function () {
     const st = store.state.student;
     UI.modal({
       title: "학생 정보",
-      desc: "홈 인사와 시간표에 쓰이는 정보입니다. 이 브라우저에만 저장돼요.",
+      desc: "홈 인사와 시간표에 쓰이는 정보입니다.",
       body: h`
-        <div class="field"><label class="label" for="spName">이름</label><input class="input" id="spName" value="${st.name}"></div>
-        <div class="field"><label class="label" for="spId">학번</label><input class="input" id="spId" inputmode="numeric" maxlength="5" value="${st.studentId}" data-lookup="studentProfile"></div>
-        <div class="lookup-result" id="spLookup">학번을 수정하면 명렬표에서 이름을 다시 확인합니다.</div>
-        <div class="field"><label class="label" for="spClass">반</label><input class="input" id="spClass" value="${st.className}" placeholder="예: 2학년 3반"></div>`,
+        <div class="field"><label class="label" for="spName">이름</label><input class="input" id="spName" value="${st.name || ""}"></div>
+        <div class="field"><label class="label" for="spId">학번</label><input class="input" id="spId" inputmode="numeric" maxlength="5" value="${st.studentId || ""}"></div>
+        <div class="field"><label class="label" for="spClass">반</label><input class="input" id="spClass" value="${st.className || ""}" placeholder="예: 2학년 3반"></div>`,
       footer: h`
         <button class="btn btn-secondary" data-modal-close="1">취소</button>
         <button class="btn" data-action="student-profile-save">저장</button>`,
     });
   };
 
-  /* ============================================================
-     인증 사진 크게 보기 (관리자)
-     ============================================================ */
   S.views.verificationModal = function (userId) {
     const u = store.user(userId);
     if (!u) return;
     const v = u.verification;
     UI.modal({
       title: `${u.name} 재학생 인증`,
-      desc: `${u.studentId} · ${u.email} · ${v?.type === "idcard" ? "학생증" : "리로스쿨 내 정보"} · ${v?.uploadedAt ? U.relative(v.uploadedAt) : ""}`,
+      desc: `${u.studentId || "—"} · ${v?.type === "idcard" ? "학생증" : "학생증 · 리로스쿨"} · ${v?.uploadedAt ? U.relative(v.uploadedAt) : ""}`,
       size: "modal-lg",
       body: v?.photo
         ? h`<img src="${v.photo}" alt="재학생 인증 사진" style="width:100%;border-radius:12px;border:1px solid var(--line)">

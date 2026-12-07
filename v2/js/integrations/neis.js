@@ -1,62 +1,89 @@
 /* ============================================================
-   SGMS v2 — NEIS 오픈 API 연동 골격 (아직 앱에 로드하지 않음)
-   실제 배포 시 index.html에서 이 파일을 추가하고 neis.connect() 호출.
+   SGMS v2 — NEIS(나이스 교육정보 개방 포털) 실연동
 
-   문서: docs/neis-integration.md
-   주의: API 키를 이 파일에 하드코딩한 채 공개 저장소에 올리지 말 것.
-         GitHub Actions 캐시를 쓰면 사이트는 정적 JSON만 읽으면 된다.
+   · 학교: 서울미술고등학교 (서울특별시교육청 B10 / 학교코드 7010185)
+   · 급식(mealServiceDietInfo) · 학사일정(SchoolSchedule) · 학급 시간표(hisTimetable)
+   · open.neis.go.kr 은 CORS(Access-Control-Allow-Origin: *)를 허용하므로
+     브라우저에서 바로 호출한다. 인증키 없이도 위 3개 서비스는 조회된다.
+     (키를 발급받으면 CONFIG.key 에 넣기만 하면 자동으로 함께 전송된다.)
+   · 응답은 localStorage에 캐시(급식 6시간 · 학사일정 12시간 · 시간표 12시간)해
+     오프라인·재방문에서도 화면이 비지 않게 한다.
    ============================================================ */
 (function () {
   const S = (window.SGMS = window.SGMS || {});
 
   const CONFIG = {
-    key: "",              // open.neis.go.kr 인증키
-    officeCode: "B10",     // 시도교육청 코드
-    schoolCode: "",        // 학교 코드
-    year: "2026",
-    semester: "2",
     base: "https://open.neis.go.kr/hub",
+    key: "",                 /* 선택: open.neis.go.kr 인증키 (없어도 조회 가능) */
+    office: "B10",           /* 서울특별시교육청 */
+    school: "7010185",       /* 서울미술고등학교 */
+    schoolName: "서울미술고등학교",
+    schoolKind: "고등학교",
+    address: "서울특별시 관악구 남부순환로247길 26",
+    homepage: "https://seoul-art.sen.hs.kr/",
   };
 
-  const cacheKey = (name, params) => "sgms.neis." + name + "." + JSON.stringify(params);
+  const CACHE_PREFIX = "sgms.neis.v2.";
+  const TTL = { meal: 6 * 3600 * 1000, schedule: 12 * 3600 * 1000, timetable: 12 * 3600 * 1000 };
 
-  function cached(name, params, ttl, loader) {
+  const pad = (n) => String(n).padStart(2, "0");
+  const ymdOf = (d) => {
+    const x = d instanceof Date ? d : new Date(d);
+    return `${x.getFullYear()}-${pad(x.getMonth() + 1)}-${pad(x.getDate())}`;
+  };
+  const compact = (ymd) => String(ymd || "").replace(/-/g, "").slice(0, 8);
+  const expand = (ymd) => {
+    const s = String(ymd || "");
+    return s.length === 8 ? `${s.slice(0, 4)}-${s.slice(4, 6)}-${s.slice(6, 8)}` : s;
+  };
+
+  function readCache(name, params) {
     try {
-      const raw = localStorage.getItem(cacheKey(name, params));
-      if (raw) {
-        const saved = JSON.parse(raw);
-        if (Date.now() - saved.at < ttl) return Promise.resolve(saved.data);
-      }
-    } catch (e) {}
-    return loader().then((data) => {
-      try {
-        localStorage.setItem(cacheKey(name, params), JSON.stringify({ at: Date.now(), data }));
-      } catch (e) {}
-      return data;
-    });
+      const raw = localStorage.getItem(CACHE_PREFIX + name + "." + JSON.stringify(params));
+      if (!raw) return null;
+      const saved = JSON.parse(raw);
+      if (!saved || Date.now() - saved.at > (TTL[name] || 3600000)) return null;
+      return saved.data;
+    } catch (e) {
+      return null;
+    }
+  }
+  function writeCache(name, params, data) {
+    try {
+      localStorage.setItem(CACHE_PREFIX + name + "." + JSON.stringify(params), JSON.stringify({ at: Date.now(), data }));
+    } catch (e) {
+      /* 저장 실패는 무시 (시크릿 모드 등) */
+    }
   }
 
   async function request(path, params) {
-    if (!CONFIG.key) throw new Error("NEIS API 키가 설정되지 않았습니다.");
     const qs = new URLSearchParams({
-      KEY: CONFIG.key,
       Type: "json",
       pIndex: "1",
       pSize: "100",
-      ATPT_OFCDC_SC_CODE: CONFIG.officeCode,
-      SD_SCHUL_CODE: CONFIG.schoolCode,
+      ATPT_OFCDC_SC_CODE: CONFIG.office,
+      SD_SCHUL_CODE: CONFIG.school,
       ...params,
     });
-    const res = await fetch(`${CONFIG.base}/${path}?${qs}`);
-    if (!res.ok) throw new Error("NEIS 요청 실패: " + res.status);
+    if (CONFIG.key) qs.set("KEY", CONFIG.key);
+    const res = await fetch(`${CONFIG.base}/${path}?${qs.toString()}`, { cache: "no-store" });
+    if (!res.ok) throw new Error("NEIS 요청 실패 (" + res.status + ")");
     const json = await res.json();
-    return json[path]?.[1]?.row || [];
+    const wrap = json[path];
+    if (!wrap) throw new Error("NEIS 응답 형식 오류");
+    const head = Array.isArray(wrap) ? wrap[0] : null;
+    const code = head && head.RESULT ? head.RESULT.CODE : "INFO-000";
+    if (code && code !== "INFO-000" && code !== "INFO-200") {
+      throw new Error("NEIS: " + (head.RESULT.MESSAGE || code));
+    }
+    const body = Array.isArray(wrap) ? wrap[1] : null;
+    return (body && body.row) || [];
   }
 
+  /* ── 메뉴 파싱: "참치비빔밥/달걀프라이 (1.5.6.13) 건새우아욱국 (5.6.9)" ── */
   function parseDish(str) {
-    if (!str) return { menu: [], allergens: [] };
     const allergens = [];
-    const menu = String(str)
+    const menu = String(str || "")
       .split(/<br\s*\/?>/i)
       .map((line) =>
         line
@@ -74,60 +101,266 @@
     return { menu, allergens: Array.from(new Set(allergens)) };
   }
 
-  S.neis = {
+  const kcalOf = (s) => {
+    const m = String(s || "").match(/[\d.]+/);
+    return m ? Math.round(Number(m[0])) : null;
+  };
+
+  function mealFromRows(ymd, rows) {
+    const out = {
+      date: ymd,
+      breakfast: [], lunch: [], dinner: [],
+      kcal: null, lunchKcal: null, dinnerKcal: null,
+      allergens: { breakfast: [], lunch: [], dinner: [] },
+    };
+    rows.forEach((r) => {
+      const parsed = parseDish(r.DDISH_NM);
+      const kcal = kcalOf(r.CAL_INFO);
+      if (r.MMEAL_SC_CODE === "1") { out.breakfast = parsed.menu; out.kcal = kcal; out.allergens.breakfast = parsed.allergens; }
+      if (r.MMEAL_SC_CODE === "2") { out.lunch = parsed.menu; out.lunchKcal = kcal; out.allergens.lunch = parsed.allergens; }
+      if (r.MMEAL_SC_CODE === "3") { out.dinner = parsed.menu; out.dinnerKcal = kcal; out.allergens.dinner = parsed.allergens; }
+    });
+    return out;
+  }
+
+  function categoryOf(name) {
+    const n = String(name || "");
+    if (/고사|시험|평가/.test(n)) return "시험";
+    if (/휴업|공휴일|재량|방학|개교기념/.test(n)) return "학사";
+    if (/행사|축제|체육|예술제|음악회|캠프|수련/.test(n)) return "행사";
+    return "학사";
+  }
+
+  /* 같은 이름 일정이 붙어 있으면 시작~종료로 묶는다 (예: 기말고사 12/8~12/11) */
+  function groupSchedule(rows) {
+    const sorted = rows
+      .map((r) => ({ date: expand(r.AA_YMD), title: String(r.EVENT_NM || "").trim(), desc: String(r.EVENT_CNTNT || "").trim() }))
+      .filter((r) => r.date && r.title)
+      .sort((a, b) => a.date.localeCompare(b.date));
+    const out = [];
+    sorted.forEach((r) => {
+      const last = out[out.length - 1];
+      if (last && last.title === r.title && last.category === categoryOf(r.title)) {
+        const prev = new Date(last.end + "T00:00:00");
+        const cur = new Date(r.date + "T00:00:00");
+        if (Math.round((cur - prev) / 86400000) === 1) {
+          last.end = r.date;
+          return;
+        }
+      }
+      out.push({
+        id: "neis-" + r.date + "-" + out.length,
+        title: r.title,
+        start: r.date,
+        end: r.date,
+        category: categoryOf(r.title),
+        desc: r.desc,
+        source: "neis",
+        type: "school",
+      });
+    });
+    return out;
+  }
+
+  /* 기존 SGMS 시간표(periodTimes)와 같은 교시 시각 */
+  const PERIOD_TIMES = ["08:40", "09:40", "10:40", "11:40", "13:20", "14:20", "15:20"];
+
+  function timetableDays(rows) {
+    const byDate = {};
+    rows.forEach((r) => {
+      const date = expand(r.ALL_TI_YMD);
+      if (!date) return;
+      (byDate[date] = byDate[date] || []).push({
+        period: Number(r.PERIO) || 0,
+        subject: String(r.ITRT_CNTNT || "").trim() || "—",
+        room: "",
+        teacher: "",
+        moving: false,
+      });
+    });
+    return Object.keys(byDate)
+      .sort()
+      .map((date) => ({
+        date,
+        periods: byDate[date]
+          .sort((a, b) => a.period - b.period)
+          .map((p, i) => ({ ...p, time: PERIOD_TIMES[i] || "" })),
+      }));
+  }
+
+  const api = {
     CONFIG,
-    configured: () => !!CONFIG.key && !!CONFIG.schoolCode,
+    ready: false,
+    lastSync: null,
+    lastError: null,
 
-    /** 하루 급식 (조식·중식·석식) */
-    async meals(ymd) {
-      return cached("meals", { ymd }, 6 * 3600 * 1000, async () => {
-        const rows = await request("mealServiceDietInfo", { MLSV_YMD: ymd.replace(/-/g, "") });
-        const out = { date: ymd, breakfast: [], lunch: [], dinner: [], kcal: null, lunchKcal: null, allergens: {} };
-        rows.forEach((r) => {
-          const parsed = parseDish(r.DDISH_NM);
-          const kcal = Number(String(r.CAL_INFO || "").replace(/[^\d.]/g, "")) || null;
-          if (r.MMEAL_SC_CODE === "1") { out.breakfast = parsed.menu; out.kcal = kcal; out.allergens.breakfast = parsed.allergens; }
-          if (r.MMEAL_SC_CODE === "2") { out.lunch = parsed.menu; out.lunchKcal = kcal; out.allergens.lunch = parsed.allergens; }
-          if (r.MMEAL_SC_CODE === "3") { out.dinner = parsed.menu; out.allergens.dinner = parsed.allergens; }
-        });
-        return out;
-      });
+    /** 하루 급식 */
+    async meal(ymd) {
+      const key = { ymd: compact(ymd) };
+      const cached = readCache("meal", key);
+      if (cached) return cached;
+      const rows = await request("mealServiceDietInfo", { MLSV_YMD: key.ymd });
+      const meal = mealFromRows(expand(key.ymd), rows);
+      writeCache("meal", key, meal);
+      return meal;
     },
 
-    /** 기간 학사일정 */
+    /** 기간 급식 (월~금) */
+    async meals(fromYmd, toYmd) {
+      const key = { from: compact(fromYmd), to: compact(toYmd) };
+      const cached = readCache("meal", key);
+      if (cached) return cached;
+      const rows = await request("mealServiceDietInfo", {
+        MLSV_FROM_YMD: key.from,
+        MLSV_TO_YMD: key.to,
+      });
+      const byDate = {};
+      rows.forEach((r) => {
+        const ymd = expand(r.MLSV_YMD);
+        (byDate[ymd] = byDate[ymd] || []).push(r);
+      });
+      const out = Object.keys(byDate)
+        .sort()
+        .map((ymd) => mealFromRows(ymd, byDate[ymd]));
+      writeCache("meal", key, out);
+      return out;
+    },
+
+    /** 학사일정 (기간) */
     async schedule(fromYmd, toYmd) {
-      return cached("schedule", { fromYmd, toYmd }, 12 * 3600 * 1000, async () => {
-        const rows = await request("SchoolSchedule", {
-          AA_FROM_YMD: fromYmd.replace(/-/g, ""),
-          AA_TO_YMD: toYmd.replace(/-/g, ""),
-        });
-        return rows.map((r, i) => ({
-          id: "neis-" + (r.AA_YMD || "") + "-" + i,
-          title: r.EVENT_NM,
-          desc: r.EVENT_CNTNT,
-          start: `${r.AA_YMD.slice(0, 4)}-${r.AA_YMD.slice(4, 6)}-${r.AA_YMD.slice(6, 8)}`,
-          end: `${r.AA_YMD.slice(0, 4)}-${r.AA_YMD.slice(4, 6)}-${r.AA_YMD.slice(6, 8)}`,
-          category: /고사|시험/.test(r.EVENT_NM) ? "시험" : "학사",
-        }));
+      const key = { from: compact(fromYmd), to: compact(toYmd) };
+      const cached = readCache("schedule", key);
+      if (cached) return cached;
+      const rows = await request("SchoolSchedule", {
+        AA_FROM_YMD: key.from,
+        AA_TO_YMD: key.to,
       });
+      const out = groupSchedule(rows);
+      writeCache("schedule", key, out);
+      return out;
     },
 
-    /** 학급 시간표 (하루) */
-    async timetable(ymd, grade, classNm) {
-      return cached("timetable", { ymd, grade, classNm }, 12 * 3600 * 1000, async () => {
-        const rows = await request("hisTimetable", {
-          ALL_TI_YMD: ymd.replace(/-/g, ""),
-          GRADE: String(grade),
-          CLASS_NM: String(classNm),
-        });
-        return rows
-          .sort((a, b) => Number(a.PERIO) - Number(b.PERIO))
-          .map((r) => ({
-            period: Number(r.PERIO),
-            subject: r.ITRT_CNTNT,
-            room: r.CLASS_NM ? `${r.CLASS_NM}반` : "",
-          }));
+    /** 학급 시간표 (한 주) */
+    async timetable(weekStartYmd, grade, cls) {
+      const start = new Date(weekStartYmd + "T00:00:00");
+      const key = { from: compact(ymdOf(start)), grade: Number(grade), cls: Number(cls) };
+      const cached = readCache("timetable", key);
+      if (cached) return cached;
+      const rows = await request("hisTimetable", {
+        TI_FROM_YMD: key.from,
+        TI_TO_YMD: compact(ymdOf(new Date(start.getTime() + 6 * 86400000))),
+        GRADE: String(grade),
+        CLASS_NM: String(cls),
       });
+      const days = timetableDays(rows);
+      writeCache("timetable", key, days);
+      return days;
     },
   };
+
+  /* ── 앱 상태에 반영 ───────────────────────────────────── */
+  function store() {
+    return S.store;
+  }
+
+  function mondayOf(date) {
+    const d = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+    return new Date(d.getFullYear(), d.getMonth(), d.getDate() - ((d.getDay() + 6) % 7));
+  }
+
+  /** 이번 주(월~금) 급식을 state.meals 에 채운다 */
+  async function syncMeals({ force = false, silent = false } = {}) {
+    const st = store();
+    const monday = mondayOf(new Date());
+    const friday = new Date(monday.getTime() + 4 * 86400000);
+    try {
+      const list = await api.meals(ymdOf(monday), ymdOf(friday));
+      if (!list.length) {
+        if (!silent && S.ui) S.ui.toast("이번 주 급식 정보가 아직 없어요", "warn");
+        return [];
+      }
+      st.state.meals = list;
+      st.save();
+      api.lastSync = new Date().toISOString();
+      api.lastError = null;
+      if (force && S.ui) S.ui.toast(`급식 ${list.length}일치를 나이스에서 가져왔어요`);
+      if (S.app) S.app.refresh();
+      return list;
+    } catch (err) {
+      api.lastError = err.message || String(err);
+      if (force && S.ui) S.ui.toast("급식을 가져오지 못했어요: " + api.lastError, "warn");
+      return [];
+    }
+  }
+
+  /** 학사일정(이번 달 ~ 두 달 뒤)을 state.schoolSchedule 에 채운다 (NEIS 항목만 교체) */
+  async function syncSchedule({ months = 3, silent = false } = {}) {
+    const st = store();
+    const now = new Date();
+    const from = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+    const to = new Date(now.getFullYear(), now.getMonth() + months, 0);
+    try {
+      const list = await api.schedule(ymdOf(from), ymdOf(to));
+      const kept = (st.state.schoolSchedule || []).filter((e) => !String(e.id || "").startsWith("neis-"));
+      st.state.schoolSchedule = [...list, ...kept];
+      st.save();
+      api.lastSync = new Date().toISOString();
+      api.lastError = null;
+      if (!silent && S.ui) S.ui.toast(`학사일정 ${list.length}건을 나이스에서 가져왔어요`);
+      if (S.app) S.app.refresh();
+      return list;
+    } catch (err) {
+      api.lastError = err.message || String(err);
+      if (!silent && S.ui) S.ui.toast("학사일정을 가져오지 못했어요: " + api.lastError, "warn");
+      return [];
+    }
+  }
+
+  /** 선택한 학년·반의 이번 주 시간표를 state.timetable 에 채운다 */
+  async function syncTimetable(grade, cls, { silent = false } = {}) {
+    const st = store();
+    const g = Number(grade) || 2;
+    const c = Number(cls) || 3;
+    try {
+      const days = await api.timetable(ymdOf(mondayOf(new Date())), g, c);
+      st.state.timetable = { className: `${g}학년 ${c}반`, days };
+      if (!silent && S.ui) {
+        S.ui.toast(days.length ? `${g}학년 ${c}반 시간표를 나이스에서 가져왔어요` : "이번 주 시간표가 아직 없어요", days.length ? "ok" : "warn");
+      }
+      api.lastError = null;
+      if (S.app) S.app.refresh();
+      return days;
+    } catch (err) {
+      api.lastError = err.message || String(err);
+      if (!silent && S.ui) S.ui.toast("시간표를 가져오지 못했어요: " + api.lastError, "warn");
+      return [];
+    }
+  }
+
+  /** 부팅 시: 캐시된 급식·학사일정을 먼저 보여 주고, 없으면 조용히 새로 받는다 */
+  async function boot() {
+    const st = store();
+    try {
+      const monday = mondayOf(new Date());
+      const cachedMeals = readCache("meal", { from: compact(ymdOf(monday)), to: compact(ymdOf(new Date(monday.getTime() + 4 * 86400000))) });
+      if (cachedMeals && cachedMeals.length && !(st.state.meals || []).length) st.state.meals = cachedMeals;
+    } catch (e) { /* 무시 */ }
+    api.ready = true;
+    if (!(st.state.meals || []).length) syncMeals({ silent: true });
+    if (!(st.state.schoolSchedule || []).length) syncSchedule({ silent: true });
+  }
+
+  S.neis = Object.assign(api, {
+    schoolCode: CONFIG.school,
+    officeCode: CONFIG.office,
+    syncMeals,
+    syncSchedule,
+    syncTimetable,
+    boot,
+    groupSchedule,
+    mealFromRows,
+    timetableDays,
+    ymdOf,
+    mondayOf,
+  });
 })();
