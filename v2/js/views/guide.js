@@ -189,7 +189,7 @@
         <div class="sec-head"><div><h2>확장 로드맵</h2><div class="sec-sub">웹 → PWA → 앱스토어</div></div></div>
         <div class="roadmap">
           ${[
-            ["01", "웹 배포", "GitHub Pages · Firebase 연결", "완료 후 적용", "done"],
+            ["01", "웹 배포", "GitHub Pages · Firebase 실시간 연동", "적용 완료", "done"],
             ["02", "PWA 설치", "홈 화면 추가 · 오프라인 캐시", "적용 완료", "now"],
             ["03", "Capacitor 래핑", "Android · iOS 네이티브 껍데기", "학생회 요청 시", ""],
             ["04", "스토어 출시", "Play Store · App Store 심사", "장기 계획", ""],
@@ -256,18 +256,18 @@
       </section>
 
       <section class="guide-sec">
-        <div class="sec-head"><div><h2>시험 후 적용 순서</h2><div class="sec-sub">지금은 로컬에서만 확인하고, 실제 배포는 시험 끝난 뒤 진행합니다.</div></div></div>
+        <div class="sec-head"><div><h2>연동 상태</h2><div class="sec-sub">계정·데이터·나이스 연동이 모두 실제 서비스로 연결되어 있습니다.</div></div></div>
         <div class="card card-pad">
           <div class="timeline">
-            <div class="timeline-item ok"><b>1. Firebase 보안 규칙 재적용</b><div class="faint">work/sgms-refactor-2026-12-06/firestore.rules</div></div>
-            <div class="timeline-item"><b>2. v2 컬렉션 · 규칙 추가</b><div class="faint">docs/firestore.rules.v2.draft 참고</div></div>
-            <div class="timeline-item"><b>3. 명렬표 업로드</b><div class="faint">downloads/sgms-students-backup.json (431명)</div></div>
-            <div class="timeline-item"><b>4. NEIS API 키 발급 · 연결</b><div class="faint">급식 · 학사일정</div></div>
-            <div class="timeline-item"><b>5. Worker에 컴시간 · 학교 홈페이지 연결</b><div class="faint">학급 시간표 · 가정통신문 · 수상내역</div></div>
-            <div class="timeline-item"><b>6. GitHub Pages 배포 · PWA 확인</b><div class="faint">홈 화면 추가 · 오프라인 테스트</div></div>
+            <div class="timeline-item ok"><b>1. Firebase 실시간 연동</b><div class="faint">Cloud Firestore v2_* · 실시간 동기화</div></div>
+            <div class="timeline-item ok"><b>2. 계정 · 승인 체계</b><div class="faint">학번 로그인 · 재학생 인증 · 부서 승인</div></div>
+            <div class="timeline-item ok"><b>3. 보안 규칙 게시</b><div class="faint">기존 8개 컬렉션 유지 + v2_* 규칙</div></div>
+            <div class="timeline-item ok"><b>4. 나이스 연동</b><div class="faint">급식 · 학사일정 · 학급 시간표 (B10 / 7010185)</div></div>
+            <div class="timeline-item"><b>5. 명렬표 업로드</b><div class="faint">관리자 콘솔 → 명렬표 (431명)</div></div>
+            <div class="timeline-item"><b>6. GitHub Pages 배포 · PWA</b><div class="faint">홈 화면 추가 · 오프라인 캐시</div></div>
             <div class="timeline-item"><b>7. 주 1회 소식 확인 루틴</b><div class="faint">새 가정통신문·수상이 있으면 목록 교체</div></div>
           </div>
-          <div class="callout mt-16">${icon("clock")}<div>기말고사(12/8~12/11) 이후를 기준으로 잡았습니다. 지금은 아무것도 실제 서비스에 반영되지 않았어요.</div></div>
+          <div class="callout mt-16">${icon("checkCircle")}<div>1~4번은 이미 실제로 동작합니다. 명렬표만 관리자 콘솔에서 한 번 올리면 가입 신청의 이름 확인과 선도부 기록 조회가 켜집니다.</div></div>
         </div>
       </section>
     `;
