@@ -162,6 +162,95 @@
     return out;
   }
 
+  /* ── 월간 급식 유무 색인 ────────────────────────────────
+     급식선도는 그날 "중식이 있는지"만 알면 된다. NEIS는 날짜 범위로
+     조회하면 한 번에 5일치까지만 돌려주므로(인증키 없이 조회할 때),
+     달을 주 단위(월~금 = 최대 5일)로 끊어 불러 합친다.
+     결과는 날짜별 true/false로 localStorage에 6시간 캐시하고,
+     같은 달을 여러 화면에서 물어도 요청은 한 번만 나간다. */
+  const LUNCH_PREFIX = "sgms.lunch.v1.";
+  const lunchIndex = {};   /* 'YYYY-MM-DD' → true | false (모르면 없음) */
+  const lunchMonths = {};  /* 'YYYY-MM' → { at, days } */
+  const lunchLoading = {}; /* 'YYYY-MM' → 진행 중인 요청 */
+
+  const monthOf = (ymd) => String(ymd || "").slice(0, 7);
+
+  function readLunchMonth(ym) {
+    if (lunchMonths[ym]) return lunchMonths[ym];
+    try {
+      const raw = localStorage.getItem(LUNCH_PREFIX + ym);
+      if (!raw) return null;
+      const saved = JSON.parse(raw);
+      if (!saved || !saved.days) return null;
+      lunchMonths[ym] = saved;
+      Object.keys(saved.days).forEach((k) => { lunchIndex[k] = !!saved.days[k]; });
+      return saved;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  async function monthMeals(ym) {
+    const key = monthOf(ym);
+    const m = /^(\d{4})-(\d{2})$/.exec(key);
+    if (!m) return null;
+    const saved = readLunchMonth(key);
+    if (saved && Date.now() - (saved.at || 0) < TTL.meal) return saved;
+    if (lunchLoading[key]) return lunchLoading[key];
+
+    const run = (async () => {
+      const year = Number(m[1]);
+      const month = Number(m[2]) - 1;
+      const first = new Date(year, month, 1);
+      const last = new Date(year, month + 1, 0);
+      const days = Object.assign({}, saved ? saved.days : {});
+      let complete = true;
+      for (let cursor = new Date(first); cursor <= last; ) {
+        const mon = mondayOf(cursor);
+        const from = mon < first ? first : mon;
+        const fri = new Date(mon.getTime() + 4 * 86400000);
+        const to = fri > last ? last : fri;
+        const next = new Date(mon.getTime() + 7 * 86400000);
+        if (from > to) { cursor = next; continue; }
+        try {
+          const rows = await request("mealServiceDietInfo", {
+            MLSV_FROM_YMD: compact(ymdOf(from)),
+            MLSV_TO_YMD: compact(ymdOf(to)),
+          });
+          const lunch = new Set(
+            rows.filter((r) => String(r.MMEAL_SC_CODE) === "2").map((r) => expand(r.MLSV_YMD))
+          );
+          const endKey = ymdOf(to);
+          for (let d = new Date(from); ; d = new Date(d.getTime() + 86400000)) {
+            const k = ymdOf(d);
+            days[k] = lunch.has(k);
+            if (k >= endKey) break;
+          }
+        } catch (e) {
+          /* 그 주는 확인하지 못했다 — 모르는 날로 남겨 두고 다음에 다시 받는다 */
+          complete = false;
+        }
+        cursor = next;
+      }
+      const record = { at: Date.now(), days, complete };
+      lunchMonths[key] = record;
+      Object.keys(days).forEach((k) => { lunchIndex[k] = !!days[k]; });
+      try {
+        localStorage.setItem(LUNCH_PREFIX + key, JSON.stringify(record));
+      } catch (e) {
+        /* 저장 실패는 무시 */
+      }
+      return record;
+    })();
+
+    lunchLoading[key] = run;
+    try {
+      return await run;
+    } finally {
+      delete lunchLoading[key];
+    }
+  }
+
   /* 기존 SGMS 시간표(periodTimes)와 같은 교시 시각 */
   const PERIOD_TIMES = ["08:40", "09:40", "10:40", "11:40", "13:20", "14:20", "15:20"];
 
@@ -188,11 +277,73 @@
       }));
   }
 
+  /* 학사일정 한 구간 — 키 없이 조회하면 5건까지만 오므로, 결과가 5건으로
+     가득 차면 기간을 반으로 나눠 더 받는다(같은 날짜·이름은 한 번만). */
+  async function scheduleRows(fromYmd, toYmd, depth = 0) {
+    const from = ymdOf(fromYmd);
+    const to = ymdOf(toYmd);
+    let rows;
+    try {
+      rows = await request("SchoolSchedule", {
+        AA_FROM_YMD: compact(from),
+        AA_TO_YMD: compact(to),
+        pSize: "1000",
+      });
+    } catch (e) {
+      return [];
+    }
+    if (rows.length >= 5 && depth < 5 && from !== to) {
+      const a = new Date(from + "T00:00:00");
+      const b = new Date(to + "T00:00:00");
+      const mid = new Date((a.getTime() + b.getTime()) / 2);
+      const left = await scheduleRows(a, mid, depth + 1);
+      const right = await scheduleRows(new Date(mid.getTime() + 86400000), b, depth + 1);
+      if (left.length + right.length > rows.length) {
+        const seen = new Set();
+        return [...left, ...right].filter((r) => {
+          const k = r.AA_YMD + "|" + r.EVENT_NM;
+          if (seen.has(k)) return false;
+          seen.add(k);
+          return true;
+        });
+      }
+    }
+    return rows;
+  }
+
   const api = {
     CONFIG,
     ready: false,
     lastSync: null,
     lastError: null,
+
+    /** 그날 중식이 있는지 — true(있음) · false(없음) · null(아직 모름) */
+    hasLunch(ymd) {
+      const k = String(ymd || "").slice(0, 10);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(k)) return null;
+      if (k in lunchIndex) return lunchIndex[k];
+      const saved = readLunchMonth(monthOf(k));
+      if (saved && k in lunchIndex) return lunchIndex[k];
+      return null;
+    },
+
+    /** 한 달 급식 유무를 받아 색인에 채운다 (필요할 때 화면이 부른다) */
+    ensureLunchMonth(ymd) {
+      const key = monthOf(ymd);
+      if (!/^\d{4}-\d{2}$/.test(key)) return null;
+      const saved = readLunchMonth(key);
+      if (saved && Date.now() - (saved.at || 0) < TTL.meal) return null;
+      if (lunchLoading[key]) return lunchLoading[key];
+      return monthMeals(key)
+        .then((record) => {
+          /* 새로 받았으면 화면이 스스로 다시 그려진다 */
+          if (record && S.app && S.app.refresh) S.app.refresh();
+          return record;
+        })
+        .catch(() => null);
+    },
+
+    monthMeals,
 
     /** 하루 급식 */
     async meal(ymd) {
@@ -233,24 +384,16 @@
       if (cached) return cached;
       const from = new Date(String(fromYmd).slice(0, 10) + "T00:00:00");
       const to = new Date(String(toYmd).slice(0, 10) + "T00:00:00");
-      let cursor = new Date(from.getFullYear(), from.getMonth(), 1);
+      /* 주 단위로 나눠 받는다 — 한 번에 5건까지만 오기 때문에 달 단위로
+         받으면 그 달의 앞 5건만 남는다(예: 12월이면 기말고사까지만). */
+      let cursor = mondayOf(from);
       const rows = [];
       while (cursor <= to) {
-        const monthStart = new Date(cursor.getFullYear(), cursor.getMonth(), 1);
-        const monthEnd = new Date(cursor.getFullYear(), cursor.getMonth() + 1, 0);
-        const a = monthStart < from ? from : monthStart;
-        const b = monthEnd > to ? to : monthEnd;
-        try {
-          const part = await request("SchoolSchedule", {
-            AA_FROM_YMD: compact(ymdOf(a)),
-            AA_TO_YMD: compact(ymdOf(b)),
-            pSize: "1000",
-          });
-          rows.push(...part);
-        } catch (e) {
-          /* 해당 달에 일정이 없으면 넘어간다 */
-        }
-        cursor = new Date(cursor.getFullYear(), cursor.getMonth() + 1, 1);
+        const weekEnd = new Date(cursor.getTime() + 6 * 86400000);
+        const a = cursor < from ? from : cursor;
+        const b = weekEnd > to ? to : weekEnd;
+        rows.push(...(await scheduleRows(a, b)));
+        cursor = new Date(cursor.getTime() + 7 * 86400000);
       }
       const out = groupSchedule(rows);
       writeCache("schedule", key, out);
@@ -365,6 +508,10 @@
     api.ready = true;
     if (!(st.state.meals || []).length) syncMeals({ silent: true });
     if (!(st.state.schoolSchedule || []).length) syncSchedule({ silent: true });
+    /* 급식선도는 "급식 있는 날"만 서므로 이번 달·다음 달 급식을 미리 받아 둔다 */
+    const thisMonth = new Date();
+    api.ensureLunchMonth(ymdOf(thisMonth));
+    api.ensureLunchMonth(ymdOf(new Date(thisMonth.getFullYear(), thisMonth.getMonth() + 1, 1)));
   }
 
   S.neis = Object.assign(api, {

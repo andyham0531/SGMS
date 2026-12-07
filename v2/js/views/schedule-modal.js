@@ -25,12 +25,17 @@
   }
 
   function dutyOn(dateKey) {
+    const duty = S.duty.dutyOn(dateKey);
+    return duty && duty.serving ? duty : null;
+  }
+
+  /* 급식이 없는 수업일 — 왜 선도가 없는지 한 줄로 알려 준다. */
+  function mealOff(dateKey) {
     const d = new Date(dateKey + "T00:00:00");
     const dow = d.getDay();
     if (dow < 1 || dow > 5) return null;
-    const team = store.dutyTeamForDate(dateKey);
-    if (!team) return null;
-    return { team, members: store.dutyRoster(team).map((id) => store.user(id)).filter(Boolean), friday: dow === 5 };
+    const meal = S.duty.mealInfo(dateKey);
+    return meal.lunch ? null : meal;
   }
 
   function canEdit() {
@@ -49,6 +54,7 @@
     const school = store.schoolEventsOn(dateKey);
     const council = context === "council" ? store.eventsOn(dateKey) : [];
     const duty = context === "council" ? dutyOn(dateKey) : null;
+    const mealSkipped = context === "council" ? mealOff(dateKey) : null;
     const d = new Date(dateKey + "T00:00:00");
     const label = `${d.getFullYear()}년 ${d.getMonth() + 1}월 ${d.getDate()}일 (${WEEK[d.getDay()]})`;
     const draft = S.ui.schedDraft || {};
@@ -60,7 +66,7 @@
     UI.modal({
       title: label,
       desc: context === "council"
-        ? `학사일정 ${school.length}건 · 학생회 일정 ${council.length}건${duty ? " · 급식선도 " + duty.team : ""}`
+        ? `학사일정 ${school.length}건 · 학생회 일정 ${council.length}건${duty ? " · 급식선도 " + duty.team : mealSkipped ? " · 급식 없음" : ""}`
         : `학사일정 ${school.length}건`,
       size: "modal-lg",
       body: h`
@@ -94,6 +100,17 @@
               <span class="sch-lock">${icon("refresh")} 자동</span>
             </article>` : ""}
 
+          ${mealSkipped ? h`
+            <article class="sch-item is-duty is-off">
+              <div class="sch-main">
+                <div class="sch-title"><span class="sch-type is-duty">급식선도</span>급식 없음</div>
+                <div class="sch-meta">
+                  <span>${icon("info")} ${mealSkipped.note ? mealSkipped.note + "로 " : ""}이 날은 급식이 없어 선도가 없어요.</span>
+                </div>
+              </div>
+              <span class="sch-lock">${icon("refresh")} 자동</span>
+            </article>` : ""}
+
           ${council.map((e) => h`
             <article class="sch-item is-council ${editCouncil && editCouncil.id === e.id ? "is-editing" : ""}">
               <div class="sch-main">
@@ -111,7 +128,7 @@
               </div>` : ""}
             </article>`)}
 
-          ${!school.length && !council.length && !duty ? h`<p class="sch-empty">${icon("calendar")} 이 날짜에 등록된 일정이 없어요.</p>` : ""}
+          ${!school.length && !council.length && !duty && !mealSkipped ? h`<p class="sch-empty">${icon("calendar")} 이 날짜에 등록된 일정이 없어요.</p>` : ""}
         </div>
 
         ${canWrite ? h`

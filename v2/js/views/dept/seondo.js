@@ -20,9 +20,9 @@
           <div class="rot-row">
             <span class="rot-week">${S.duty.weekLabel(w)}</span>
             <span class="rot-grade">${w.grade}학년 주</span>
-            <span class="rot-fri">금요일 ${w.days[4].pair}</span>
+            <span class="rot-fri">금요일 ${w.days[4].serving ? w.days[4].pair : "급식 없음"}</span>
           </div>`)}
-        <div class="helper mt-8">급식선도는 1학년 → 2학년 순서로 격주(12:00–12:25)로 돌아가고, 금요일은 8주 순서(A→E→B→F→C→G→D→H)로 맡습니다. A~H조 편성은 바꾸기 전까지 그대로예요.</div>
+        <div class="helper mt-8">급식선도는 1학년 → 2학년 순서로 격주(12:00–12:25)로 돌아가고, 금요일은 8주 순서(A→E→B→F→C→G→D→H)로 맡습니다. 급식이 없는 날(시험·휴업·공휴일·방학)은 서지 않고 다음 주 순서도 밀리지 않습니다. A~H조 편성은 바꾸기 전까지 그대로예요.</div>
       </section>`;
   }
 
@@ -111,6 +111,7 @@
                 <li><b>2주 단위 8개 조</b>입니다. <b>1주차(홀수 주)</b> 월~목 = A·B·C·D조, <b>2주차(짝수 주)</b> 월~목 = E·F·G·H조 — 각 <b>2명</b>이라 서로 겹치지 않습니다.</li>
                 <li><b>A~H조 편성은 한 번 정하면 바꾸기 전까지 그대로</b>입니다. 날짜마다 다시 정하지 않습니다.</li>
                 <li>금요일은 <b>8주 순환</b> — 1주 A → 2주 E → 3주 B → 4주 F → 5주 C → 6주 G → 7주 D → 8주 H.</li>
+                <li><b>급식이 있는 날만</b> 섭니다. 기말고사·휴업일·공휴일·방학처럼 급식이 없는 날은 빠지고, <b>그 조가 다음 주로 밀리지 않아요</b> — 다음 주는 원래 순서 그대로 이어집니다.</li>
                 <li>시간은 ${store.state.seondo.duty.lunch.start} – ${store.state.seondo.duty.lunch.end}, 장소는 ${store.state.seondo.duty.lunch.place}입니다.</li>
               </ul>
             </section>
@@ -131,22 +132,26 @@
                 <thead><tr><th>날짜</th><th>아침선도 (07:30–08:55)</th><th>급식선도 (${store.state.seondo.duty.lunch.start})</th><th>조원</th></tr></thead>
                 <tbody>
                   ${week.days.map((d) => h`
-                    <tr class="${d.isToday ? "is-today" : ""}">
+                    <tr class="${d.isToday ? "is-today" : ""} ${d.serving ? "" : "is-off"}">
                       <td class="t-strong">${d.label} ${d.day.getMonth() + 1}/${d.day.getDate()}${d.isToday ? U.raw(' <span class="badge badge-info">오늘</span>') : ""}</td>
                       <td>${d.dow === 1 ? "함석민 · 백승주" : h`<span class="faint">—</span>`}</td>
-                      <td>${d.pair}${d.friday ? h` <span class="faint">순환</span>` : ""}</td>
-                      <td>${d.members.length ? d.members.map((u) => u.name).join(" · ") : h`<span class="faint">미배정</span>`}</td>
+                      <td>${d.serving
+                        ? h`${d.pair}${d.friday ? h` <span class="faint">순환</span>` : ""}`
+                        : h`<span class="faint">급식 없음${d.mealNote ? " · " + d.mealNote : ""}</span>`}</td>
+                      <td>${d.serving
+                        ? (d.members.length ? d.members.map((u) => u.name).join(" · ") : h`<span class="faint">미배정</span>`)
+                        : h`<span class="faint">—</span>`}</td>
                     </tr>`)}
                 </tbody>
               </table>
               </div>
               <div class="duty-list">
                 ${week.days.map((d) => h`
-                  <div class="dl-row ${d.isToday ? "is-today" : ""}">
+                  <div class="dl-row ${d.isToday ? "is-today" : ""} ${d.serving ? "" : "is-off"}">
                     <span class="dl-day">${d.label}<b>${d.day.getMonth() + 1}/${d.day.getDate()}</b></span>
                     <span class="dl-info">
-                      <b>${d.pair}</b>${d.friday ? " · 월~목 순환" : ""}
-                      <span>${d.members.length ? d.members.map((u) => u.name).join(" · ") : "미배정"}</span>
+                      ${d.serving ? h`<b>${d.pair}</b>${d.friday ? " · 월~목 순환" : ""}` : h`<b class="is-off">급식 없음</b>${d.mealNote ? " · " + d.mealNote : ""}`}
+                      <span>${d.serving ? (d.members.length ? d.members.map((u) => u.name).join(" · ") : "미배정") : "이 날은 서지 않아요"}</span>
                     </span>
                     <span class="dl-morning">${d.dow === 1 ? "아침선도" : ""}</span>
                   </div>`)}

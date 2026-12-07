@@ -1501,8 +1501,14 @@
   }
 
   A["duty-assign"] = (arg) => {
-    /* 날짜를 눌러도 그 요일의 조(팀) 편성을 연다 — 조원은 날짜가 아니라 조에 붙어 있다. */
-    const team = store.dutyTeamForDate(String(arg || ""));
+    /* 날짜를 눌러도 그 요일의 조(팀) 편성을 연다 — 조원은 날짜가 아니라 조에 붙어 있다.
+       급식이 없는 날(시험·휴업·공휴일·방학)은 그날 선도가 없으므로 열지 않는다. */
+    const ymd = String(arg || "");
+    const meal = S.duty.mealInfo(ymd);
+    if (!meal.lunch) {
+      return UI.toast(meal.note ? `${ymd.slice(5, 7)}/${ymd.slice(8, 10)}은 ${meal.note}로 급식이 없어요` : "급식이 없는 날에는 급식선도가 없어요", "warn");
+    }
+    const team = store.dutyTeamForDate(ymd);
     if (!team) return UI.toast("주말에는 급식선도가 없어요", "warn");
     dutyRosterModal(team);
   };

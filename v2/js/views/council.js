@@ -41,15 +41,10 @@
     return a === b ? "" : `${Number(a.slice(5, 7))}/${Number(a.slice(8, 10))}–${Number(b.slice(5, 7))}/${Number(b.slice(8, 10))}`;
   };
 
-  /* 급식선도 당번 — 근무 일정의 A~H조 편성에서 그대로 가져온다(달력 자동 레이어). */
+  /* 급식선도 당번 — 근무 일정의 A~H조 편성에서 가져오되, 급식이 없는 날은 비운다(duty.js 규칙). */
   function dutyOn(dateKey) {
-    const d = new Date(dateKey + "T00:00:00");
-    const dow = d.getDay();
-    if (dow < 1 || dow > 5) return null;
-    const team = store.dutyTeamForDate(dateKey);
-    if (!team) return null;
-    const members = store.dutyRoster(team).map((id) => store.user(id)).filter(Boolean);
-    return { team, members, friday: dow === 5 };
+    const duty = S.duty.dutyOn(dateKey);
+    return duty && duty.serving ? duty : null;
   }
 
   function monthCursor() {
@@ -287,6 +282,7 @@
     const lunchWho = lunch.members.length
       ? lunch.members.map((m) => m.name).join(" · ")
       : lunch.grade + "학년 · 2명";
+    const nextLunch = dutyPlan.nextServing;
     const canAll = store.canViewAll();
 
     return h`
@@ -298,11 +294,11 @@
             <img class="cq-watermark" src="assets/sahs-emblem.png" alt="" aria-hidden="true" draggable="false">
             <span class="cq-ic">${icon("meal")}</span>
             <span class="cq-text">
-              <span class="cq-today">${lunch.off ? "주말 · 다음 수업일" : "오늘 " + lunch.pair}</span>
+              <span class="cq-today">${lunch.serving ? "오늘 " + lunch.pair : lunch.weekend ? "주말 · 다음 수업일" : "급식 없음"}</span>
               <b>급식선도</b>
-              <em>${lunch.off
-                ? "오늘은 급식선도가 없어요. 다음 수업일에 다시 열립니다."
-                : `${lunch.start} – ${lunch.end} · ${lunchWho}`}</em>
+              <em>${lunch.serving
+                ? `${lunch.start} – ${lunch.end} · ${lunchWho}`
+                : `${lunch.mealNote ? lunch.mealNote + " · " : ""}오늘은 급식선도가 없어요.${nextLunch ? ` 다음은 ${Number(nextLunch.date.slice(5, 7))}/${Number(nextLunch.date.slice(8, 10))} ${nextLunch.pair}` : " 다음 수업일에 다시 열립니다."}`}</em>
             </span>
             <span class="cq-go"><span>기록하기</span>${icon("arrowRight")}</span>
           </a>

@@ -4920,6 +4920,95 @@
     return out;
   }
 
+  /* ── 월간 급식 유무 색인 ────────────────────────────────
+     급식선도는 그날 "중식이 있는지"만 알면 된다. NEIS는 날짜 범위로
+     조회하면 한 번에 5일치까지만 돌려주므로(인증키 없이 조회할 때),
+     달을 주 단위(월~금 = 최대 5일)로 끊어 불러 합친다.
+     결과는 날짜별 true/false로 localStorage에 6시간 캐시하고,
+     같은 달을 여러 화면에서 물어도 요청은 한 번만 나간다. */
+  const LUNCH_PREFIX = "sgms.lunch.v1.";
+  const lunchIndex = {};   /* 'YYYY-MM-DD' → true | false (모르면 없음) */
+  const lunchMonths = {};  /* 'YYYY-MM' → { at, days } */
+  const lunchLoading = {}; /* 'YYYY-MM' → 진행 중인 요청 */
+
+  const monthOf = (ymd) => String(ymd || "").slice(0, 7);
+
+  function readLunchMonth(ym) {
+    if (lunchMonths[ym]) return lunchMonths[ym];
+    try {
+      const raw = localStorage.getItem(LUNCH_PREFIX + ym);
+      if (!raw) return null;
+      const saved = JSON.parse(raw);
+      if (!saved || !saved.days) return null;
+      lunchMonths[ym] = saved;
+      Object.keys(saved.days).forEach((k) => { lunchIndex[k] = !!saved.days[k]; });
+      return saved;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  async function monthMeals(ym) {
+    const key = monthOf(ym);
+    const m = /^(\d{4})-(\d{2})$/.exec(key);
+    if (!m) return null;
+    const saved = readLunchMonth(key);
+    if (saved && Date.now() - (saved.at || 0) < TTL.meal) return saved;
+    if (lunchLoading[key]) return lunchLoading[key];
+
+    const run = (async () => {
+      const year = Number(m[1]);
+      const month = Number(m[2]) - 1;
+      const first = new Date(year, month, 1);
+      const last = new Date(year, month + 1, 0);
+      const days = Object.assign({}, saved ? saved.days : {});
+      let complete = true;
+      for (let cursor = new Date(first); cursor <= last; ) {
+        const mon = mondayOf(cursor);
+        const from = mon < first ? first : mon;
+        const fri = new Date(mon.getTime() + 4 * 86400000);
+        const to = fri > last ? last : fri;
+        const next = new Date(mon.getTime() + 7 * 86400000);
+        if (from > to) { cursor = next; continue; }
+        try {
+          const rows = await request("mealServiceDietInfo", {
+            MLSV_FROM_YMD: compact(ymdOf(from)),
+            MLSV_TO_YMD: compact(ymdOf(to)),
+          });
+          const lunch = new Set(
+            rows.filter((r) => String(r.MMEAL_SC_CODE) === "2").map((r) => expand(r.MLSV_YMD))
+          );
+          const endKey = ymdOf(to);
+          for (let d = new Date(from); ; d = new Date(d.getTime() + 86400000)) {
+            const k = ymdOf(d);
+            days[k] = lunch.has(k);
+            if (k >= endKey) break;
+          }
+        } catch (e) {
+          /* 그 주는 확인하지 못했다 — 모르는 날로 남겨 두고 다음에 다시 받는다 */
+          complete = false;
+        }
+        cursor = next;
+      }
+      const record = { at: Date.now(), days, complete };
+      lunchMonths[key] = record;
+      Object.keys(days).forEach((k) => { lunchIndex[k] = !!days[k]; });
+      try {
+        localStorage.setItem(LUNCH_PREFIX + key, JSON.stringify(record));
+      } catch (e) {
+        /* 저장 실패는 무시 */
+      }
+      return record;
+    })();
+
+    lunchLoading[key] = run;
+    try {
+      return await run;
+    } finally {
+      delete lunchLoading[key];
+    }
+  }
+
   /* 기존 SGMS 시간표(periodTimes)와 같은 교시 시각 */
   const PERIOD_TIMES = ["08:40", "09:40", "10:40", "11:40", "13:20", "14:20", "15:20"];
 
@@ -4946,11 +5035,73 @@
       }));
   }
 
+  /* 학사일정 한 구간 — 키 없이 조회하면 5건까지만 오므로, 결과가 5건으로
+     가득 차면 기간을 반으로 나눠 더 받는다(같은 날짜·이름은 한 번만). */
+  async function scheduleRows(fromYmd, toYmd, depth = 0) {
+    const from = ymdOf(fromYmd);
+    const to = ymdOf(toYmd);
+    let rows;
+    try {
+      rows = await request("SchoolSchedule", {
+        AA_FROM_YMD: compact(from),
+        AA_TO_YMD: compact(to),
+        pSize: "1000",
+      });
+    } catch (e) {
+      return [];
+    }
+    if (rows.length >= 5 && depth < 5 && from !== to) {
+      const a = new Date(from + "T00:00:00");
+      const b = new Date(to + "T00:00:00");
+      const mid = new Date((a.getTime() + b.getTime()) / 2);
+      const left = await scheduleRows(a, mid, depth + 1);
+      const right = await scheduleRows(new Date(mid.getTime() + 86400000), b, depth + 1);
+      if (left.length + right.length > rows.length) {
+        const seen = new Set();
+        return [...left, ...right].filter((r) => {
+          const k = r.AA_YMD + "|" + r.EVENT_NM;
+          if (seen.has(k)) return false;
+          seen.add(k);
+          return true;
+        });
+      }
+    }
+    return rows;
+  }
+
   const api = {
     CONFIG,
     ready: false,
     lastSync: null,
     lastError: null,
+
+    /** 그날 중식이 있는지 — true(있음) · false(없음) · null(아직 모름) */
+    hasLunch(ymd) {
+      const k = String(ymd || "").slice(0, 10);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(k)) return null;
+      if (k in lunchIndex) return lunchIndex[k];
+      const saved = readLunchMonth(monthOf(k));
+      if (saved && k in lunchIndex) return lunchIndex[k];
+      return null;
+    },
+
+    /** 한 달 급식 유무를 받아 색인에 채운다 (필요할 때 화면이 부른다) */
+    ensureLunchMonth(ymd) {
+      const key = monthOf(ymd);
+      if (!/^\d{4}-\d{2}$/.test(key)) return null;
+      const saved = readLunchMonth(key);
+      if (saved && Date.now() - (saved.at || 0) < TTL.meal) return null;
+      if (lunchLoading[key]) return lunchLoading[key];
+      return monthMeals(key)
+        .then((record) => {
+          /* 새로 받았으면 화면이 스스로 다시 그려진다 */
+          if (record && S.app && S.app.refresh) S.app.refresh();
+          return record;
+        })
+        .catch(() => null);
+    },
+
+    monthMeals,
 
     /** 하루 급식 */
     async meal(ymd) {
@@ -4991,24 +5142,16 @@
       if (cached) return cached;
       const from = new Date(String(fromYmd).slice(0, 10) + "T00:00:00");
       const to = new Date(String(toYmd).slice(0, 10) + "T00:00:00");
-      let cursor = new Date(from.getFullYear(), from.getMonth(), 1);
+      /* 주 단위로 나눠 받는다 — 한 번에 5건까지만 오기 때문에 달 단위로
+         받으면 그 달의 앞 5건만 남는다(예: 12월이면 기말고사까지만). */
+      let cursor = mondayOf(from);
       const rows = [];
       while (cursor <= to) {
-        const monthStart = new Date(cursor.getFullYear(), cursor.getMonth(), 1);
-        const monthEnd = new Date(cursor.getFullYear(), cursor.getMonth() + 1, 0);
-        const a = monthStart < from ? from : monthStart;
-        const b = monthEnd > to ? to : monthEnd;
-        try {
-          const part = await request("SchoolSchedule", {
-            AA_FROM_YMD: compact(ymdOf(a)),
-            AA_TO_YMD: compact(ymdOf(b)),
-            pSize: "1000",
-          });
-          rows.push(...part);
-        } catch (e) {
-          /* 해당 달에 일정이 없으면 넘어간다 */
-        }
-        cursor = new Date(cursor.getFullYear(), cursor.getMonth() + 1, 1);
+        const weekEnd = new Date(cursor.getTime() + 6 * 86400000);
+        const a = cursor < from ? from : cursor;
+        const b = weekEnd > to ? to : weekEnd;
+        rows.push(...(await scheduleRows(a, b)));
+        cursor = new Date(cursor.getTime() + 7 * 86400000);
       }
       const out = groupSchedule(rows);
       writeCache("schedule", key, out);
@@ -5123,6 +5266,10 @@
     api.ready = true;
     if (!(st.state.meals || []).length) syncMeals({ silent: true });
     if (!(st.state.schoolSchedule || []).length) syncSchedule({ silent: true });
+    /* 급식선도는 "급식 있는 날"만 서므로 이번 달·다음 달 급식을 미리 받아 둔다 */
+    const thisMonth = new Date();
+    api.ensureLunchMonth(ymdOf(thisMonth));
+    api.ensureLunchMonth(ymdOf(new Date(thisMonth.getFullYear(), thisMonth.getMonth() + 1, 1)));
   }
 
   S.neis = Object.assign(api, {
@@ -5183,6 +5330,60 @@
     return team ? S.store.dutyRoster(team).map((id) => S.store.user(id)).filter(Boolean) : [];
   }
 
+  /* ── 그날 급식(중식)이 있는지 ──────────────────────────
+     급식선도는 급식이 있는 날에만 선다.
+     · NEIS 월간 급식을 먼저 믿는다(neis.hasLunch → true/false).
+     · 아직 안 받은 달(로딩 중·먼 달)은 학사일정으로 걸러 낸다 —
+       고사·시험·방학·휴업·공휴일·재량휴업일이 있는 날은 급식이 없다고 본다.
+     · NEIS 응답이 도착하면 neis.ensureLunchMonth가 화면을 다시 그려 준다. */
+  const CLOSED_DAY = /고사|시험|평가|방학|휴업|공휴일|재량|개교기념|성탄|신정|설날|추석|어린이날|현충일|광복절|개천절|한글날|삼일절|석가탄신일|근로자의날/;
+
+  function mealInfo(dateYmd) {
+    const ymd = String(dateYmd || "").slice(0, 10);
+    const d = new Date(ymd + "T00:00:00");
+    const dow = d.getDay();
+    if (dow === 0 || dow === 6) return { lunch: false, known: true, note: "주말" };
+    const neis = S.neis;
+    if (neis && neis.ensureLunchMonth) neis.ensureLunchMonth(ymd);
+    const known = neis && neis.hasLunch ? neis.hasLunch(ymd) : null;
+    const events = S.store && S.store.schoolEventsOn ? S.store.schoolEventsOn(ymd) : [];
+    const blocking = events.find((e) => CLOSED_DAY.test(String(e.title || "")));
+    if (known === true) return { lunch: true, known: true, note: "" };
+    /* NEIS가 없음으로 확인된 날도 왜 없는지(기말고사 등)는 학사일정에서 가져온다 */
+    if (known === false) return { lunch: false, known: true, note: blocking ? blocking.title : "" };
+    if (blocking) return { lunch: false, known: false, note: blocking.title };
+    return { lunch: true, known: false, note: "" };
+  }
+
+  /* 달력·날짜 창에서 쓰는 당번 — 급식이 없는 날은 serving: false로 돌려준다. */
+  function dutyOn(dateKey) {
+    const ymd = String(dateKey || "").slice(0, 10);
+    const d = new Date(ymd + "T00:00:00");
+    const dow = d.getDay();
+    if (dow < 1 || dow > 5) return null;
+    const meal = mealInfo(ymd);
+    if (!meal.lunch) return { team: null, members: [], friday: dow === 5, serving: false, mealNote: meal.note, mealKnown: meal.known };
+    const team = teamFor(d);
+    if (!team) return null;
+    const members = S.store.dutyRoster(team).map((id) => S.store.user(id)).filter(Boolean);
+    return { team, members, friday: dow === 5, serving: true, mealNote: "", mealKnown: meal.known };
+  }
+
+  /* 다음에 실제로 서는 날 — 급식이 없는 날은 건너뛴다. */
+  function nextServing(date = new Date(), max = 21) {
+    const base = U.startOfDay(date);
+    for (let i = 1; i <= max; i += 1) {
+      const d = U.addDays(base, i);
+      if (d.getDay() === 0 || d.getDay() === 6) continue;
+      const ymd = U.ymd(d);
+      if (!mealInfo(ymd).lunch) continue;
+      const team = teamFor(d);
+      if (!team) continue;
+      return { date: ymd, day: d, pair: team };
+    }
+    return null;
+  }
+
   /* 한 주의 급식선도 계획 */
   function week(date = new Date()) {
     const c = config();
@@ -5202,6 +5403,7 @@
       const ymd = U.ymd(d);
       const pair = teamFor(d);
       const ids = pair ? S.store.dutyRoster(pair) : [];
+      const meal = mealInfo(ymd);
       return {
         date: ymd,
         day: d,
@@ -5211,7 +5413,10 @@
         friday: i === 4,
         isToday: ymd === todayYmd,
         isPast: ymd < todayYmd,
-        members: ids.map((id) => S.store.user(id)).filter(Boolean),
+        serving: meal.lunch,
+        mealKnown: meal.known,
+        mealNote: meal.note,
+        members: meal.lunch ? ids.map((id) => S.store.user(id)).filter(Boolean) : [],
       };
     });
     return { monday, weeks, grade, fridayIdx, days, cycle, teams, cycleWeek, group };
@@ -5236,12 +5441,16 @@
     const lunch = {
       ...c.lunch,
       grade: w.grade,
-      pair: cell ? cell.pair : null,
+      pair: cell && cell.serving ? cell.pair : null,
       friday: cell ? cell.friday : false,
       members: cell ? cell.members : [],
-      off: !cell,
+      off: !cell || !cell.serving,
+      weekend: !cell,
+      serving: cell ? cell.serving : false,
+      mealKnown: cell ? cell.mealKnown : true,
+      mealNote: cell ? cell.mealNote : "",
     };
-    return { week: w, morning, lunch, nextMonday: nextMonday(d) };
+    return { week: w, morning, lunch, nextMonday: nextMonday(d), nextServing: nextServing(d) };
   }
 
   /* 앞으로 n주 순환 */
@@ -5275,6 +5484,14 @@
     const w = opts.week || week();
     const editable = opts.editable !== false;
     const c = config();
+    const offDays = w.days.filter((d) => !d.serving);
+    const servingCount = w.days.length - offDays.length;
+    const offByNote = {};
+    offDays.forEach((d) => {
+      const k = d.mealNote || "급식 없음";
+      (offByNote[k] = offByNote[k] || []).push(d.label);
+    });
+    const offText = Object.keys(offByNote).map((k) => `${offByNote[k].join("·")} ${k}`).join(", ");
     return h`
       <section class="card duty-week-card">
         <div class="card-head">
@@ -5287,22 +5504,29 @@
         <div class="card-body">
           <div class="dw-grid">
             ${w.days.map((cell) => h`
-              <button class="dw-day ${cell.isToday ? "is-today" : ""} ${cell.friday ? "is-fri" : ""} ${cell.isPast ? "is-past" : ""}"
+              <button class="dw-day ${cell.isToday ? "is-today" : ""} ${cell.friday ? "is-fri" : ""} ${cell.isPast ? "is-past" : ""} ${cell.serving ? "" : "is-off"}"
                 data-action="${editable ? "duty-assign" : "duty-day"}" data-arg="${cell.date}"
                 ${editable ? "" : "disabled"}
-                aria-label="${cell.label}요일 ${cell.pair || ""} 선도 ${cell.members.map((m) => m.name).join(" ")}">
+                aria-label="${cell.label}요일 ${cell.serving ? cell.pair || "" : "급식 없음"} ${cell.serving ? cell.members.map((m) => m.name).join(" ") : cell.mealNote}">
                 <span class="dw-dow">${cell.label}</span>
                 <span class="dw-date">${cell.day.getMonth() + 1}/${cell.day.getDate()}</span>
-                <span class="dw-pair">${cell.pair}</span>
+                <span class="dw-pair ${cell.serving ? "" : "is-off"}">${cell.serving ? cell.pair : "급식 없음"}</span>
                 <span class="dw-people">
-                  ${cell.members.length
-                    ? cell.members.map((m) => h`<span class="dw-name">${m.name}</span>`)
-                    : h`<span class="dw-empty">미배정</span>`}
+                  ${!cell.serving
+                    ? h`<span class="dw-empty">${cell.mealNote || "—"}</span>`
+                    : cell.members.length
+                      ? cell.members.map((m) => h`<span class="dw-name">${m.name}</span>`)
+                      : h`<span class="dw-empty">미배정</span>`}
                 </span>
-                ${cell.friday ? h`<span class="dw-flag">8주 순환</span>` : ""}
+                ${cell.friday && cell.serving ? h`<span class="dw-flag">8주 순환</span>` : ""}
                 ${cell.isToday ? h`<span class="dw-now">오늘</span>` : ""}
               </button>`)}
           </div>
+          ${offDays.length ? h`
+            <div class="dw-off-note">
+              ${icon("info")}
+              <span>이 주는 <b>${servingCount}일만 급식</b>이 있어요${offText ? ` · ${offText}` : ""}. 급식이 없는 날은 서지 않고, <b>그 조가 다음 주로 밀리지 않아요</b> — 다음 주는 원래 순서 그대로예요.</span>
+            </div>` : ""}
           <div class="dw-rule">
             <span>${icon("users")}이번 주는 <b>${w.grade}학년 주</b> · <b>${w.cycleWeek}주차</b> — 월~목은 <b>${w.days.slice(0, 4).map((d) => d.pair).join(" · ")}</b>가 2명씩 서고, 금요일은 <b>A → E → B → F → C → G → D → H</b> 8주 순서로 돌아가며 맡아요. 학년은 <b>${w.cycle.map((g) => g + "학년").join(" → ")}</b> 순서로 격주이고, 조 편성은 바꿀 때까지 그대로예요.</span>
           </div>
@@ -5325,7 +5549,7 @@
       { key: 1, label: "1주차", teams: c.lunch.teams.slice(0, half) },
       { key: 2, label: "2주차", teams: c.lunch.teams.slice(half) },
     ];
-    const todayTeam = w.days.find((d) => d.isToday && d.pair)?.pair;
+    const todayTeam = w.days.find((d) => d.isToday && d.serving && d.pair)?.pair;
     return h`
       <section class="card duty-roster-card">
         <div class="card-head">
@@ -5366,7 +5590,7 @@
           <div class="dt-fri">
             <div class="dt-fri-head">
               <span class="dt-fri-title">${icon("refresh")} 금요일 8주 순환</span>
-              <span class="dt-now">이번 주 <b>${w.days[4].pair}</b></span>
+              <span class="dt-now">이번 주 <b>${w.days[4].serving ? w.days[4].pair : "급식 없음"}</b></span>
             </div>
             <div class="dt-fri-track">
               ${c.lunch.teams.map((_, i) => {
@@ -5420,6 +5644,10 @@
     const l = plan.lunch;
     const m = plan.morning;
     const today = new Date();
+    const next = plan.nextServing;
+    const nextLabel = next
+      ? `${Number(next.date.slice(5, 7))}/${Number(next.date.slice(8, 10))}(${DOW[next.day.getDay()]}) ${next.pair}`
+      : "다음 수업일";
     return h`
       <section class="card duty-today-card">
         <div class="card-head">
@@ -5438,18 +5666,20 @@
             </span>
             <span class="dr-who">${m.leaders.map((u) => u.name).join(" · ")}<em>+ ${m.teacher}</em></span>
           </div>
-          <div class="duty-row ${!l.off ? "is-now" : ""}">
+          <div class="duty-row ${!l.off ? "is-now" : "is-off"}">
             <span class="dr-ic meal">${icon("meal")}</span>
             <span class="dr-body">
-              <span class="dr-t">급식선도 ${l.pair ? "· " + l.pair : "· 주말"}</span>
-              <span class="dr-m">${l.start} – ${l.end} · ${l.place}</span>
+              <span class="dr-t">급식선도 ${l.pair ? "· " + l.pair : l.serving ? "" : "· 급식 없음"}</span>
+              <span class="dr-m">${l.serving ? `${l.start} – ${l.end} · ${l.place}` : `${l.mealNote ? l.mealNote + " · " : l.weekend ? "주말 · " : ""}오늘은 급식선도가 없어요`}</span>
             </span>
-            <span class="dr-who">${l.off ? "다음 수업일" : l.members.length ? names(l.members.map((u) => u.id)).join(" · ") : l.grade + "학년 · 2명"}${l.friday ? "<em>금요일 순환</em>" : ""}</span>
+            <span class="dr-who">${l.serving
+              ? (l.members.length ? names(l.members.map((u) => u.id)).join(" · ") : l.grade + "학년 · 2명") + (l.friday ? "<em>금요일 순환</em>" : "")
+              : `다음 ${nextLabel}`}</span>
           </div>
         </div>
         <div class="duty-next">
           ${icon("refresh")}
-          <span>다음 주 <b>${upcoming(1)[0].grade}학년 주</b> · 금요일은 <b>${config().lunch.teams[upcoming(1)[0].fridayIdx]}</b> 차례</span>
+          <span>다음 주 <b>${upcoming(1)[0].grade}학년 주</b> · 금요일은 <b>${config().lunch.teams[upcoming(1)[0].fridayIdx]}</b> 차례 · 급식 없는 날은 다음 주로 밀리지 않아요</span>
         </div>
       </section>`;
   }
@@ -5460,6 +5690,10 @@
     todayPlan,
     upcoming,
     nextMonday,
+    nextServing,
+    mealInfo,
+    dutyOn,
+    hasLunch: (ymd) => mealInfo(ymd).lunch,
     names,
     teamFor,
     rosterOf,
@@ -8169,15 +8403,10 @@
     return a === b ? "" : `${Number(a.slice(5, 7))}/${Number(a.slice(8, 10))}–${Number(b.slice(5, 7))}/${Number(b.slice(8, 10))}`;
   };
 
-  /* 급식선도 당번 — 근무 일정의 A~H조 편성에서 그대로 가져온다(달력 자동 레이어). */
+  /* 급식선도 당번 — 근무 일정의 A~H조 편성에서 가져오되, 급식이 없는 날은 비운다(duty.js 규칙). */
   function dutyOn(dateKey) {
-    const d = new Date(dateKey + "T00:00:00");
-    const dow = d.getDay();
-    if (dow < 1 || dow > 5) return null;
-    const team = store.dutyTeamForDate(dateKey);
-    if (!team) return null;
-    const members = store.dutyRoster(team).map((id) => store.user(id)).filter(Boolean);
-    return { team, members, friday: dow === 5 };
+    const duty = S.duty.dutyOn(dateKey);
+    return duty && duty.serving ? duty : null;
   }
 
   function monthCursor() {
@@ -8415,6 +8644,7 @@
     const lunchWho = lunch.members.length
       ? lunch.members.map((m) => m.name).join(" · ")
       : lunch.grade + "학년 · 2명";
+    const nextLunch = dutyPlan.nextServing;
     const canAll = store.canViewAll();
 
     return h`
@@ -8426,11 +8656,11 @@
             <img class="cq-watermark" src="assets/sahs-emblem.png" alt="" aria-hidden="true" draggable="false">
             <span class="cq-ic">${icon("meal")}</span>
             <span class="cq-text">
-              <span class="cq-today">${lunch.off ? "주말 · 다음 수업일" : "오늘 " + lunch.pair}</span>
+              <span class="cq-today">${lunch.serving ? "오늘 " + lunch.pair : lunch.weekend ? "주말 · 다음 수업일" : "급식 없음"}</span>
               <b>급식선도</b>
-              <em>${lunch.off
-                ? "오늘은 급식선도가 없어요. 다음 수업일에 다시 열립니다."
-                : `${lunch.start} – ${lunch.end} · ${lunchWho}`}</em>
+              <em>${lunch.serving
+                ? `${lunch.start} – ${lunch.end} · ${lunchWho}`
+                : `${lunch.mealNote ? lunch.mealNote + " · " : ""}오늘은 급식선도가 없어요.${nextLunch ? ` 다음은 ${Number(nextLunch.date.slice(5, 7))}/${Number(nextLunch.date.slice(8, 10))} ${nextLunch.pair}` : " 다음 수업일에 다시 열립니다."}`}</em>
             </span>
             <span class="cq-go"><span>기록하기</span>${icon("arrowRight")}</span>
           </a>
@@ -8638,12 +8868,17 @@
   }
 
   function dutyOn(dateKey) {
+    const duty = S.duty.dutyOn(dateKey);
+    return duty && duty.serving ? duty : null;
+  }
+
+  /* 급식이 없는 수업일 — 왜 선도가 없는지 한 줄로 알려 준다. */
+  function mealOff(dateKey) {
     const d = new Date(dateKey + "T00:00:00");
     const dow = d.getDay();
     if (dow < 1 || dow > 5) return null;
-    const team = store.dutyTeamForDate(dateKey);
-    if (!team) return null;
-    return { team, members: store.dutyRoster(team).map((id) => store.user(id)).filter(Boolean), friday: dow === 5 };
+    const meal = S.duty.mealInfo(dateKey);
+    return meal.lunch ? null : meal;
   }
 
   function canEdit() {
@@ -8662,6 +8897,7 @@
     const school = store.schoolEventsOn(dateKey);
     const council = context === "council" ? store.eventsOn(dateKey) : [];
     const duty = context === "council" ? dutyOn(dateKey) : null;
+    const mealSkipped = context === "council" ? mealOff(dateKey) : null;
     const d = new Date(dateKey + "T00:00:00");
     const label = `${d.getFullYear()}년 ${d.getMonth() + 1}월 ${d.getDate()}일 (${WEEK[d.getDay()]})`;
     const draft = S.ui.schedDraft || {};
@@ -8673,7 +8909,7 @@
     UI.modal({
       title: label,
       desc: context === "council"
-        ? `학사일정 ${school.length}건 · 학생회 일정 ${council.length}건${duty ? " · 급식선도 " + duty.team : ""}`
+        ? `학사일정 ${school.length}건 · 학생회 일정 ${council.length}건${duty ? " · 급식선도 " + duty.team : mealSkipped ? " · 급식 없음" : ""}`
         : `학사일정 ${school.length}건`,
       size: "modal-lg",
       body: h`
@@ -8707,6 +8943,17 @@
               <span class="sch-lock">${icon("refresh")} 자동</span>
             </article>` : ""}
 
+          ${mealSkipped ? h`
+            <article class="sch-item is-duty is-off">
+              <div class="sch-main">
+                <div class="sch-title"><span class="sch-type is-duty">급식선도</span>급식 없음</div>
+                <div class="sch-meta">
+                  <span>${icon("info")} ${mealSkipped.note ? mealSkipped.note + "로 " : ""}이 날은 급식이 없어 선도가 없어요.</span>
+                </div>
+              </div>
+              <span class="sch-lock">${icon("refresh")} 자동</span>
+            </article>` : ""}
+
           ${council.map((e) => h`
             <article class="sch-item is-council ${editCouncil && editCouncil.id === e.id ? "is-editing" : ""}">
               <div class="sch-main">
@@ -8724,7 +8971,7 @@
               </div>` : ""}
             </article>`)}
 
-          ${!school.length && !council.length && !duty ? h`<p class="sch-empty">${icon("calendar")} 이 날짜에 등록된 일정이 없어요.</p>` : ""}
+          ${!school.length && !council.length && !duty && !mealSkipped ? h`<p class="sch-empty">${icon("calendar")} 이 날짜에 등록된 일정이 없어요.</p>` : ""}
         </div>
 
         ${canWrite ? h`
@@ -10523,9 +10770,9 @@
           <div class="rot-row">
             <span class="rot-week">${S.duty.weekLabel(w)}</span>
             <span class="rot-grade">${w.grade}학년 주</span>
-            <span class="rot-fri">금요일 ${w.days[4].pair}</span>
+            <span class="rot-fri">금요일 ${w.days[4].serving ? w.days[4].pair : "급식 없음"}</span>
           </div>`)}
-        <div class="helper mt-8">급식선도는 1학년 → 2학년 순서로 격주(12:00–12:25)로 돌아가고, 금요일은 8주 순서(A→E→B→F→C→G→D→H)로 맡습니다. A~H조 편성은 바꾸기 전까지 그대로예요.</div>
+        <div class="helper mt-8">급식선도는 1학년 → 2학년 순서로 격주(12:00–12:25)로 돌아가고, 금요일은 8주 순서(A→E→B→F→C→G→D→H)로 맡습니다. 급식이 없는 날(시험·휴업·공휴일·방학)은 서지 않고 다음 주 순서도 밀리지 않습니다. A~H조 편성은 바꾸기 전까지 그대로예요.</div>
       </section>`;
   }
 
@@ -10614,6 +10861,7 @@
                 <li><b>2주 단위 8개 조</b>입니다. <b>1주차(홀수 주)</b> 월~목 = A·B·C·D조, <b>2주차(짝수 주)</b> 월~목 = E·F·G·H조 — 각 <b>2명</b>이라 서로 겹치지 않습니다.</li>
                 <li><b>A~H조 편성은 한 번 정하면 바꾸기 전까지 그대로</b>입니다. 날짜마다 다시 정하지 않습니다.</li>
                 <li>금요일은 <b>8주 순환</b> — 1주 A → 2주 E → 3주 B → 4주 F → 5주 C → 6주 G → 7주 D → 8주 H.</li>
+                <li><b>급식이 있는 날만</b> 섭니다. 기말고사·휴업일·공휴일·방학처럼 급식이 없는 날은 빠지고, <b>그 조가 다음 주로 밀리지 않아요</b> — 다음 주는 원래 순서 그대로 이어집니다.</li>
                 <li>시간은 ${store.state.seondo.duty.lunch.start} – ${store.state.seondo.duty.lunch.end}, 장소는 ${store.state.seondo.duty.lunch.place}입니다.</li>
               </ul>
             </section>
@@ -10634,22 +10882,26 @@
                 <thead><tr><th>날짜</th><th>아침선도 (07:30–08:55)</th><th>급식선도 (${store.state.seondo.duty.lunch.start})</th><th>조원</th></tr></thead>
                 <tbody>
                   ${week.days.map((d) => h`
-                    <tr class="${d.isToday ? "is-today" : ""}">
+                    <tr class="${d.isToday ? "is-today" : ""} ${d.serving ? "" : "is-off"}">
                       <td class="t-strong">${d.label} ${d.day.getMonth() + 1}/${d.day.getDate()}${d.isToday ? U.raw(' <span class="badge badge-info">오늘</span>') : ""}</td>
                       <td>${d.dow === 1 ? "함석민 · 백승주" : h`<span class="faint">—</span>`}</td>
-                      <td>${d.pair}${d.friday ? h` <span class="faint">순환</span>` : ""}</td>
-                      <td>${d.members.length ? d.members.map((u) => u.name).join(" · ") : h`<span class="faint">미배정</span>`}</td>
+                      <td>${d.serving
+                        ? h`${d.pair}${d.friday ? h` <span class="faint">순환</span>` : ""}`
+                        : h`<span class="faint">급식 없음${d.mealNote ? " · " + d.mealNote : ""}</span>`}</td>
+                      <td>${d.serving
+                        ? (d.members.length ? d.members.map((u) => u.name).join(" · ") : h`<span class="faint">미배정</span>`)
+                        : h`<span class="faint">—</span>`}</td>
                     </tr>`)}
                 </tbody>
               </table>
               </div>
               <div class="duty-list">
                 ${week.days.map((d) => h`
-                  <div class="dl-row ${d.isToday ? "is-today" : ""}">
+                  <div class="dl-row ${d.isToday ? "is-today" : ""} ${d.serving ? "" : "is-off"}">
                     <span class="dl-day">${d.label}<b>${d.day.getMonth() + 1}/${d.day.getDate()}</b></span>
                     <span class="dl-info">
-                      <b>${d.pair}</b>${d.friday ? " · 월~목 순환" : ""}
-                      <span>${d.members.length ? d.members.map((u) => u.name).join(" · ") : "미배정"}</span>
+                      ${d.serving ? h`<b>${d.pair}</b>${d.friday ? " · 월~목 순환" : ""}` : h`<b class="is-off">급식 없음</b>${d.mealNote ? " · " + d.mealNote : ""}`}
+                      <span>${d.serving ? (d.members.length ? d.members.map((u) => u.name).join(" · ") : "미배정") : "이 날은 서지 않아요"}</span>
                     </span>
                     <span class="dl-morning">${d.dow === 1 ? "아침선도" : ""}</span>
                   </div>`)}
@@ -15289,8 +15541,14 @@
   }
 
   A["duty-assign"] = (arg) => {
-    /* 날짜를 눌러도 그 요일의 조(팀) 편성을 연다 — 조원은 날짜가 아니라 조에 붙어 있다. */
-    const team = store.dutyTeamForDate(String(arg || ""));
+    /* 날짜를 눌러도 그 요일의 조(팀) 편성을 연다 — 조원은 날짜가 아니라 조에 붙어 있다.
+       급식이 없는 날(시험·휴업·공휴일·방학)은 그날 선도가 없으므로 열지 않는다. */
+    const ymd = String(arg || "");
+    const meal = S.duty.mealInfo(ymd);
+    if (!meal.lunch) {
+      return UI.toast(meal.note ? `${ymd.slice(5, 7)}/${ymd.slice(8, 10)}은 ${meal.note}로 급식이 없어요` : "급식이 없는 날에는 급식선도가 없어요", "warn");
+    }
+    const team = store.dutyTeamForDate(ymd);
     if (!team) return UI.toast("주말에는 급식선도가 없어요", "warn");
     dutyRosterModal(team);
   };
