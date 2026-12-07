@@ -522,3 +522,24 @@
 .switch-copy span { font-size: 11px; line-height: 1.45; color: var(--gray-40); }
 button.switch { border: 0; padding: 0; cursor: pointer; }
 button.switch:focus-visible { outline: 2px solid var(--brand-400); outline-offset: 2px; }
+
+/* 홈 — 오늘의 급식 · 다가오는 일정 (나이스 실데이터) */
+.home-today { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 4px 0 18px; }
+.home-today:empty { display: none; }
+.ht-card {
+  display: flex; flex-direction: column; gap: 3px;
+  padding: 13px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  background: var(--surface);
+  min-width: 0;
+  text-decoration: none;
+  color: inherit;
+}
+.ht-card:active { transform: scale(.995); }
+.ht-kicker { display: flex; align-items: center; gap: 4px; font-size: 10.5px; font-weight: 700; color: var(--brand-700); letter-spacing: -0.01em; }
+.ht-kicker svg { width: 12px; height: 12px; }
+.ht-main { font-size: 13px; font-weight: 650; color: var(--ink); letter-spacing: -0.02em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ht-main em { font-style: normal; font-weight: 500; color: var(--gray-40); }
+.ht-sub { font-size: 10.5px; color: var(--gray-40); }
+@media (max-width: 380px) { .home-today { grid-template-columns: 1fr; } }

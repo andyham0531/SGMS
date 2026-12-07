@@ -111,6 +111,32 @@
     slot.innerHTML = items.length ? String(S.views.heroCard(items, S.ui.heroIndex, pinned)) : "";
   };
 
+  /* 오늘의 급식 · 다가오는 학사일정 — 나이스에서 받은 실제 데이터로 채운다 */
+  function homeTodayCard() {
+    const meal = store.mealToday(0);
+    const today = U.ymd(new Date());
+    const next = (store.schoolSchedule() || [])
+      .filter((e) => String(e.end || e.start).slice(0, 10) >= today)
+      .sort((a, b) => String(a.start).localeCompare(String(b.start)))[0];
+    if (!meal && !next) return "";
+    const menu = (meal && (meal.lunch || []).length ? meal.lunch : []).filter(Boolean);
+    return h`
+      <div class="home-today">
+        ${meal ? h`
+          <a class="ht-card" href="#/meals">
+            <span class="ht-kicker">${icon("meal")} 오늘의 중식</span>
+            <span class="ht-main">${menu[0] || "급식 정보 없음"}${menu.length > 1 ? h`<em> 외 ${menu.length - 1}가지</em>` : ""}</span>
+            <span class="ht-sub">${meal.lunchKcal ? meal.lunchKcal + " kcal" : "나이스 급식"}</span>
+          </a>` : ""}
+        ${next ? h`
+          <a class="ht-card" href="#/calendar">
+            <span class="ht-kicker">${icon("calendar")} 다가오는 일정</span>
+            <span class="ht-main">${next.title}</span>
+            <span class="ht-sub">${U.dateLabel(next.start, true)} · ${U.dday(next.start)}</span>
+          </a>` : ""}
+      </div>`;
+  }
+
   S.views.home = function () {
     const me = store.me();
     const guest = !me;
@@ -146,6 +172,8 @@
         </header>
 
         <div class="hero-slot">${heroItems.length ? S.views.heroCard(heroItems, heroIndex, heroPinned) : ""}</div>
+
+        ${homeTodayCard()}
 
         <h2 class="home-sec">학교 생활</h2>
         <div class="tile-grid">
