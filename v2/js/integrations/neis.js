@@ -23,7 +23,7 @@
     homepage: "https://seoul-art.sen.hs.kr/",
   };
 
-  const CACHE_PREFIX = "sgms.neis.v2.";
+  const CACHE_PREFIX = "sgms.neis.v3.";
   const TTL = { meal: 6 * 3600 * 1000, schedule: 12 * 3600 * 1000, timetable: 12 * 3600 * 1000 };
 
   const pad = (n) => String(n).padStart(2, "0");
