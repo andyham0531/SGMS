@@ -202,6 +202,9 @@
       }
     }
     setPath(appState, e.p, v);
+    /* 급식선도 설정은 코드가 정한 운영 기준(12:00–12:25 · 1→2학년)으로 맞춘다.
+       Firestore 에 예전 값(12:20–13:20 · [2,3,1])이 남아 있어도 화면에는 새 기준이 보인다. */
+    if (e.k === "duty" && S.store && S.store.fixDutyConfig) S.store.fixDutyConfig();
   }
 
   /* ── 권한 확인 (보안 규칙과 같은 기준) ───────────────── */
@@ -592,6 +595,38 @@
     }
   }
 
+  /* ── 급식선도 설정 문서 한 번 고치기 ─────────────────
+     `v2_meta/duty` 에 예전 기준(12:20–13:20 · [2,3,1])이 저장되어 있으면,
+     학생회 권한이 있는 사용자가 앱을 열었을 때 운영 기준 항목만 골라 새 기준으로
+     덮어쓴다(merge). 조원 편성(rosters)처럼 사람이 남긴 값은 그대로 두고,
+     한 번의 접속에 한 번만 시도한다. */
+  let dutyUpped = false;
+  async function upgradeDutyDoc() {
+    if (dutyUpped || !user) return;
+    dutyUpped = true;
+    const e = SCHEMA.find((x) => x.k === "duty");
+    const std = S.lunchStandard;
+    const raw = e ? raws[e.k] : null;
+    if (!e || !std || !raw || typeof raw !== "object") return;
+    if (!isCouncil(viewer())) return;
+    const cur = raw.lunch && typeof raw.lunch === "object" ? raw.lunch : {};
+    const patch = {};
+    ["cfgVersion", "start", "end", "place", "anchor", "perDay"].forEach((k) => {
+      if (std[k] !== undefined && cur[k] !== std[k]) patch[k] = std[k];
+    });
+    if (std.gradeCycle && jstr(cur.gradeCycle || null) !== jstr(std.gradeCycle)) patch.gradeCycle = std.gradeCycle.slice();
+    if (std.teams && jstr(cur.teams || null) !== jstr(std.teams)) patch.teams = std.teams.slice();
+    if (!Object.keys(patch).length) return;
+    try {
+      await FB.api.setDoc(FB.api.doc(FB.fs, e.col, e.docId), { lunch: clean(patch) }, { merge: true });
+      lastWrite[e.k] = Date.now();
+      console.info("[SGMS] 급식선도 설정을 새 기준으로 맞춤:", Object.keys(patch).join(", "));
+    } catch (err) {
+      /* 권한이 없거나 연결이 끊겼어도 화면은 이미 새 기준이라 넘어간다. */
+      console.info("[SGMS] 급식선도 설정 정리를 건너뜁니다:", err && err.message);
+    }
+  }
+
   /* ── 인증 ───────────────────────────────────────────── */
   async function handleAuth(u) {
     user = u;
@@ -634,6 +669,8 @@
     }
 
     await bootstrap();
+    /* 예전 급식선도 기준(12:20–13:20 · [2,3,1])이 저장된 문서를 새 기준으로 한 번 맞춘다. */
+    await upgradeDutyDoc();
     /* 사용자 문서를 먼저 불러온 뒤라야 권한 판단이 정확하다 → 한 번 더 */
     if (usersEntry && canRead(usersEntry) && !(raws.users || []).length) await loadEntry(usersEntry);
 

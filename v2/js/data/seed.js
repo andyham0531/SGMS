@@ -12,6 +12,25 @@
 (function () {
   const S = (window.SGMS = window.SGMS || {});
 
+  /* ── 급식선도 운영 기준 (2026-12-07 학생회 확정) ────────────
+     · 학생회는 1·2학년이 각 8명씩 — 8개 조(A~H조)에 2명씩 들어간다.
+     · 시간은 12:00 – 12:25 (급식실 입구).
+     · 학년은 1학년 → 2학년 순서로 주 단위 격주 (3학년은 서지 않는다).
+     이 값은 화면에서 바꾸는 설정이 아니라 학생회가 정한 운영 기준이라 코드에 둔다.
+     Firestore `v2_meta/duty` 에 예전 값(12:20–13:20 · [2,3,1])이 저장돼 있어도
+     store.js(불러올 때 맞추기)와 db.js(문서 한 번 고치기)가 이 기준으로 맞춘다. */
+  const LUNCH_STANDARD = {
+    cfgVersion: 2,
+    start: "12:00",
+    end: "12:25",
+    place: "급식실 입구",
+    anchor: "2026-12-07",
+    gradeCycle: [1, 2],
+    teams: ["A조", "B조", "C조", "D조", "E조", "F조", "G조", "H조"],
+    perDay: 2,
+  };
+  S.lunchStandard = LUNCH_STANDARD;
+
   const now = () => new Date();
   const ymd = (d) => {
     const x = d || now();
@@ -81,16 +100,13 @@
           teacher: "학생부 선생님",
           note: "선도부장과 차장이 함께 서고, 학생부 선생님이 지도합니다.",
         },
-        lunch: {
-          start: "12:20", end: "13:20",
-          place: "급식실 입구",
-          anchor: "2026-12-07",
-          gradeCycle: [2, 3, 1],
-          teams: ["A조", "B조", "C조", "D조", "E조", "F조", "G조", "H조"],
-          perDay: 2,
+        lunch: Object.assign({}, LUNCH_STANDARD, {
+          gradeCycle: LUNCH_STANDARD.gradeCycle.slice(),
+          teams: LUNCH_STANDARD.teams.slice(),
+          /* 조원은 개인정보라 비워 둔다 — 선도부가 화면에서 정한다. */
           rosters: { "A조": [], "B조": [], "C조": [], "D조": [], "E조": [], "F조": [], "G조": [], "H조": [] },
           rostersSavedAt: null,
-        },
+        }),
       },
       records: [],
       lunchCounts: {},

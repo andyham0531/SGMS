@@ -1,6 +1,6 @@
 /* ============================================================
    SGMS v2 — 선도부
-   아침선도(매주 월요일) · 급식선도(학년별 격주, 월~목 2명) · 우산 대여
+   아침선도(매주 월요일) · 급식선도(1·2학년 격주, 월~목 2명씩) · 우산 대여
    ============================================================ */
 (function () {
   const S = (window.SGMS = window.SGMS || {});
@@ -22,7 +22,7 @@
             <span class="rot-grade">${w.grade}학년 주</span>
             <span class="rot-fri">금요일 ${w.days[4].pair}</span>
           </div>`)}
-        <div class="helper mt-8">급식선도는 학년별 격주로 돌아가고, 금요일은 8주 순서(A→E→B→F→C→G→D→H)로 맡습니다. A~H조 편성은 바꾸기 전까지 그대로예요.</div>
+        <div class="helper mt-8">급식선도는 1학년 → 2학년 순서로 격주(12:00–12:25)로 돌아가고, 금요일은 8주 순서(A→E→B→F→C→G→D→H)로 맡습니다. A~H조 편성은 바꾸기 전까지 그대로예요.</div>
       </section>`;
   }
 
@@ -104,9 +104,10 @@
           <div class="grid grid-2 duty-rule-grid">
             ${S.duty.widgets.morningCard({ todayPlan: plan })}
             <section class="card card-pad">
-              <div class="sec-head"><h2>급식선도 규칙</h2><span class="badge badge-info">학년별 격주</span></div>
+              <div class="sec-head"><h2>급식선도 규칙</h2><span class="badge badge-info">1→2학년 격주</span></div>
               <ul class="rule-list">
-                <li>한 주는 <b>한 학년</b>이 맡고, 다음 주에 다음 학년으로 넘어갑니다.</li>
+                <li>학생회는 <b>1·2학년이 각 8명</b>이라, <b>A~H조 8개 조에 2명씩</b> 들어갑니다.</li>
+                <li>한 주는 <b>한 학년</b>이 맡고, 다음 주에 다음 학년으로 넘어갑니다 — <b>1학년 → 2학년</b> 순서입니다(3학년은 서지 않습니다).</li>
                 <li><b>2주 단위 8개 조</b>입니다. <b>1주차(홀수 주)</b> 월~목 = A·B·C·D조, <b>2주차(짝수 주)</b> 월~목 = E·F·G·H조 — 각 <b>2명</b>이라 서로 겹치지 않습니다.</li>
                 <li><b>A~H조 편성은 한 번 정하면 바꾸기 전까지 그대로</b>입니다. 날짜마다 다시 정하지 않습니다.</li>
                 <li>금요일은 <b>8주 순환</b> — 1주 A → 2주 E → 3주 B → 4주 F → 5주 C → 6주 G → 7주 D → 8주 H.</li>

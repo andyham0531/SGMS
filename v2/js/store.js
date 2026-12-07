@@ -78,6 +78,32 @@
   const BASE_SEED = S.seed();
   const BASE = { departments: BASE_SEED.departments, channels: BASE_SEED.channels };
 
+  /* ── 급식선도 운영 기준 맞추기 ────────────
+     기준은 seed.js의 `S.lunchStandard`(12:00–12:25 · 1→2학년 · A~H조 2명) 하나뿐이다.
+     Firestore `v2_meta/duty` 에 예전 값(12:20–13:20 · [2,3,1])이 저장되어 있으면
+     그 값이 코드 기본값을 덮어쓰므로, 불러온 설정에서 운영 기준 항목만 다시 맞춘다.
+     조원 편성(rosters)·저장 시각처럼 사람이 남긴 값은 건드리지 않는다. */
+  const LUNCH_KEYS = ["cfgVersion", "start", "end", "place", "anchor", "perDay"];
+  function normalizeLunchConfig() {
+    const std = S.lunchStandard;
+    const duty = state.seondo && state.seondo.duty;
+    if (!std || !duty) return false;
+    const lunch = duty.lunch || (duty.lunch = {});
+    let changed = false;
+    LUNCH_KEYS.forEach((k) => {
+      if (std[k] !== undefined && lunch[k] !== std[k]) { lunch[k] = std[k]; changed = true; }
+    });
+    if (std.gradeCycle && JSON.stringify(lunch.gradeCycle || null) !== JSON.stringify(std.gradeCycle)) {
+      lunch.gradeCycle = std.gradeCycle.slice();
+      changed = true;
+    }
+    if (std.teams && JSON.stringify(lunch.teams || null) !== JSON.stringify(std.teams)) {
+      lunch.teams = std.teams.slice();
+      changed = true;
+    }
+    return changed;
+  }
+
   /* 기본 항목 중 빠진 것만 뒤에 붙인다 — 사용자가 고친 이름·설정은 그대로 둔다. */
   function fillMissing(list, base) {
     base.forEach((b) => {
@@ -1918,9 +1944,14 @@
     },
 
     /* ── 선도 근무 조원 배정 ─────────────────────────── */
+    /* 불러온 급식선도 설정을 운영 기준으로 맞춘다(db.js가 문서를 읽은 뒤 부른다). */
+    fixDutyConfig() {
+      return normalizeLunchConfig();
+    },
     /* 급식선도 A~H조 고정 편성 — 날짜가 아니라 조 단위로 저장한다.
        한 번 저장하면 선도부가 바꿀 때까지 모든 주에 그대로 쓰인다. */
     dutyLunch() {
+      normalizeLunchConfig();
       const lunch = (state.seondo.duty && state.seondo.duty.lunch) || {};
       lunch.rosters = lunch.rosters || {};
       (lunch.teams || []).forEach((team) => {

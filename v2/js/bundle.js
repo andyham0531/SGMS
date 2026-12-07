@@ -204,6 +204,9 @@
       }
     }
     setPath(appState, e.p, v);
+    /* 급식선도 설정은 코드가 정한 운영 기준(12:00–12:25 · 1→2학년)으로 맞춘다.
+       Firestore 에 예전 값(12:20–13:20 · [2,3,1])이 남아 있어도 화면에는 새 기준이 보인다. */
+    if (e.k === "duty" && S.store && S.store.fixDutyConfig) S.store.fixDutyConfig();
   }
 
   /* ── 권한 확인 (보안 규칙과 같은 기준) ───────────────── */
@@ -594,6 +597,38 @@
     }
   }
 
+  /* ── 급식선도 설정 문서 한 번 고치기 ─────────────────
+     `v2_meta/duty` 에 예전 기준(12:20–13:20 · [2,3,1])이 저장되어 있으면,
+     학생회 권한이 있는 사용자가 앱을 열었을 때 운영 기준 항목만 골라 새 기준으로
+     덮어쓴다(merge). 조원 편성(rosters)처럼 사람이 남긴 값은 그대로 두고,
+     한 번의 접속에 한 번만 시도한다. */
+  let dutyUpped = false;
+  async function upgradeDutyDoc() {
+    if (dutyUpped || !user) return;
+    dutyUpped = true;
+    const e = SCHEMA.find((x) => x.k === "duty");
+    const std = S.lunchStandard;
+    const raw = e ? raws[e.k] : null;
+    if (!e || !std || !raw || typeof raw !== "object") return;
+    if (!isCouncil(viewer())) return;
+    const cur = raw.lunch && typeof raw.lunch === "object" ? raw.lunch : {};
+    const patch = {};
+    ["cfgVersion", "start", "end", "place", "anchor", "perDay"].forEach((k) => {
+      if (std[k] !== undefined && cur[k] !== std[k]) patch[k] = std[k];
+    });
+    if (std.gradeCycle && jstr(cur.gradeCycle || null) !== jstr(std.gradeCycle)) patch.gradeCycle = std.gradeCycle.slice();
+    if (std.teams && jstr(cur.teams || null) !== jstr(std.teams)) patch.teams = std.teams.slice();
+    if (!Object.keys(patch).length) return;
+    try {
+      await FB.api.setDoc(FB.api.doc(FB.fs, e.col, e.docId), { lunch: clean(patch) }, { merge: true });
+      lastWrite[e.k] = Date.now();
+      console.info("[SGMS] 급식선도 설정을 새 기준으로 맞춤:", Object.keys(patch).join(", "));
+    } catch (err) {
+      /* 권한이 없거나 연결이 끊겼어도 화면은 이미 새 기준이라 넘어간다. */
+      console.info("[SGMS] 급식선도 설정 정리를 건너뜁니다:", err && err.message);
+    }
+  }
+
   /* ── 인증 ───────────────────────────────────────────── */
   async function handleAuth(u) {
     user = u;
@@ -636,6 +671,8 @@
     }
 
     await bootstrap();
+    /* 예전 급식선도 기준(12:20–13:20 · [2,3,1])이 저장된 문서를 새 기준으로 한 번 맞춘다. */
+    await upgradeDutyDoc();
     /* 사용자 문서를 먼저 불러온 뒤라야 권한 판단이 정확하다 → 한 번 더 */
     if (usersEntry && canRead(usersEntry) && !(raws.users || []).length) await loadEntry(usersEntry);
 
@@ -2305,6 +2342,25 @@
 (function () {
   const S = (window.SGMS = window.SGMS || {});
 
+  /* ── 급식선도 운영 기준 (2026-12-07 학생회 확정) ────────────
+     · 학생회는 1·2학년이 각 8명씩 — 8개 조(A~H조)에 2명씩 들어간다.
+     · 시간은 12:00 – 12:25 (급식실 입구).
+     · 학년은 1학년 → 2학년 순서로 주 단위 격주 (3학년은 서지 않는다).
+     이 값은 화면에서 바꾸는 설정이 아니라 학생회가 정한 운영 기준이라 코드에 둔다.
+     Firestore `v2_meta/duty` 에 예전 값(12:20–13:20 · [2,3,1])이 저장돼 있어도
+     store.js(불러올 때 맞추기)와 db.js(문서 한 번 고치기)가 이 기준으로 맞춘다. */
+  const LUNCH_STANDARD = {
+    cfgVersion: 2,
+    start: "12:00",
+    end: "12:25",
+    place: "급식실 입구",
+    anchor: "2026-12-07",
+    gradeCycle: [1, 2],
+    teams: ["A조", "B조", "C조", "D조", "E조", "F조", "G조", "H조"],
+    perDay: 2,
+  };
+  S.lunchStandard = LUNCH_STANDARD;
+
   const now = () => new Date();
   const ymd = (d) => {
     const x = d || now();
@@ -2374,16 +2430,13 @@
           teacher: "학생부 선생님",
           note: "선도부장과 차장이 함께 서고, 학생부 선생님이 지도합니다.",
         },
-        lunch: {
-          start: "12:20", end: "13:20",
-          place: "급식실 입구",
-          anchor: "2026-12-07",
-          gradeCycle: [2, 3, 1],
-          teams: ["A조", "B조", "C조", "D조", "E조", "F조", "G조", "H조"],
-          perDay: 2,
+        lunch: Object.assign({}, LUNCH_STANDARD, {
+          gradeCycle: LUNCH_STANDARD.gradeCycle.slice(),
+          teams: LUNCH_STANDARD.teams.slice(),
+          /* 조원은 개인정보라 비워 둔다 — 선도부가 화면에서 정한다. */
           rosters: { "A조": [], "B조": [], "C조": [], "D조": [], "E조": [], "F조": [], "G조": [], "H조": [] },
           rostersSavedAt: null,
-        },
+        }),
       },
       records: [],
       lunchCounts: {},
@@ -2539,6 +2592,32 @@
       메시지 화면이 채널을 찾지 못하고 열리지 않았다.) */
   const BASE_SEED = S.seed();
   const BASE = { departments: BASE_SEED.departments, channels: BASE_SEED.channels };
+
+  /* ── 급식선도 운영 기준 맞추기 ────────────
+     기준은 seed.js의 `S.lunchStandard`(12:00–12:25 · 1→2학년 · A~H조 2명) 하나뿐이다.
+     Firestore `v2_meta/duty` 에 예전 값(12:20–13:20 · [2,3,1])이 저장되어 있으면
+     그 값이 코드 기본값을 덮어쓰므로, 불러온 설정에서 운영 기준 항목만 다시 맞춘다.
+     조원 편성(rosters)·저장 시각처럼 사람이 남긴 값은 건드리지 않는다. */
+  const LUNCH_KEYS = ["cfgVersion", "start", "end", "place", "anchor", "perDay"];
+  function normalizeLunchConfig() {
+    const std = S.lunchStandard;
+    const duty = state.seondo && state.seondo.duty;
+    if (!std || !duty) return false;
+    const lunch = duty.lunch || (duty.lunch = {});
+    let changed = false;
+    LUNCH_KEYS.forEach((k) => {
+      if (std[k] !== undefined && lunch[k] !== std[k]) { lunch[k] = std[k]; changed = true; }
+    });
+    if (std.gradeCycle && JSON.stringify(lunch.gradeCycle || null) !== JSON.stringify(std.gradeCycle)) {
+      lunch.gradeCycle = std.gradeCycle.slice();
+      changed = true;
+    }
+    if (std.teams && JSON.stringify(lunch.teams || null) !== JSON.stringify(std.teams)) {
+      lunch.teams = std.teams.slice();
+      changed = true;
+    }
+    return changed;
+  }
 
   /* 기본 항목 중 빠진 것만 뒤에 붙인다 — 사용자가 고친 이름·설정은 그대로 둔다. */
   function fillMissing(list, base) {
@@ -4380,9 +4459,14 @@
     },
 
     /* ── 선도 근무 조원 배정 ─────────────────────────── */
+    /* 불러온 급식선도 설정을 운영 기준으로 맞춘다(db.js가 문서를 읽은 뒤 부른다). */
+    fixDutyConfig() {
+      return normalizeLunchConfig();
+    },
     /* 급식선도 A~H조 고정 편성 — 날짜가 아니라 조 단위로 저장한다.
        한 번 저장하면 선도부가 바꿀 때까지 모든 주에 그대로 쓰인다. */
     dutyLunch() {
+      normalizeLunchConfig();
       const lunch = (state.seondo.duty && state.seondo.duty.lunch) || {};
       lunch.rosters = lunch.rosters || {};
       (lunch.teams || []).forEach((team) => {
@@ -5060,7 +5144,7 @@
 /* ============================================================
    SGMS v2 — 선도 근무 규칙과 위젯 (2026-12-07)
    · 아침선도: 매주 월요일 07:30~08:55, 선도부장·차장 + 학생부 선생님
-   · 급식선도: 학년별 격주(주 단위 순환) · A~H조 8개를 2주 단위로 고정
+   · 급식선도: 12:00~12:25 · 1·2학년 격주(1학년 → 2학년) · A~H조 8개를 2주 단위로 고정
      1주차 월~목 = A·B·C·D, 2주차 월~목 = E·F·G·H (각 조 2명, 서로 겹치지 않음)
      금요일은 8주 주기: A → E → B → F → C → G → D → H (홀수 주 A~D, 짝수 주 E~H)
    · A~H조 편성은 한 번 정하면 바꾸기 전까지 그대로 쓴다. 조원은 날짜별이 아니라
@@ -5076,6 +5160,8 @@
   const DOW = ["일", "월", "화", "수", "목", "금", "토"];
 
   function config() {
+    /* 불러온 설정을 운영 기준(12:00–12:25 · 1→2학년)으로 먼저 맞춘다. */
+    if (S.store && S.store.fixDutyConfig) S.store.fixDutyConfig();
     return S.store.state.seondo.duty;
   }
 
@@ -5218,7 +5304,7 @@
               </button>`)}
           </div>
           <div class="dw-rule">
-            <span>${icon("users")}이번 주는 <b>${w.cycleWeek}주차</b> — 월~목은 <b>${w.days.slice(0, 4).map((d) => d.pair).join(" · ")}</b>가 2명씩 서고, 금요일은 <b>A → E → B → F → C → G → D → H</b> 8주 순서로 돌아가며 맡아요. 조 편성은 바꾸기 전까지 그대로예요.</span>
+            <span>${icon("users")}이번 주는 <b>${w.grade}학년 주</b> · <b>${w.cycleWeek}주차</b> — 월~목은 <b>${w.days.slice(0, 4).map((d) => d.pair).join(" · ")}</b>가 2명씩 서고, 금요일은 <b>A → E → B → F → C → G → D → H</b> 8주 순서로 돌아가며 맡아요. 학년은 <b>${w.cycle.map((g) => g + "학년").join(" → ")}</b> 순서로 격주이고, 조 편성은 바꿀 때까지 그대로예요.</span>
           </div>
         </div>
         <div class="panel-foot">
@@ -10417,7 +10503,7 @@
 /* ===== js/views/dept/seondo.js ===== */
 /* ============================================================
    SGMS v2 — 선도부
-   아침선도(매주 월요일) · 급식선도(학년별 격주, 월~목 2명) · 우산 대여
+   아침선도(매주 월요일) · 급식선도(1·2학년 격주, 월~목 2명씩) · 우산 대여
    ============================================================ */
 (function () {
   const S = (window.SGMS = window.SGMS || {});
@@ -10439,7 +10525,7 @@
             <span class="rot-grade">${w.grade}학년 주</span>
             <span class="rot-fri">금요일 ${w.days[4].pair}</span>
           </div>`)}
-        <div class="helper mt-8">급식선도는 학년별 격주로 돌아가고, 금요일은 8주 순서(A→E→B→F→C→G→D→H)로 맡습니다. A~H조 편성은 바꾸기 전까지 그대로예요.</div>
+        <div class="helper mt-8">급식선도는 1학년 → 2학년 순서로 격주(12:00–12:25)로 돌아가고, 금요일은 8주 순서(A→E→B→F→C→G→D→H)로 맡습니다. A~H조 편성은 바꾸기 전까지 그대로예요.</div>
       </section>`;
   }
 
@@ -10521,9 +10607,10 @@
           <div class="grid grid-2 duty-rule-grid">
             ${S.duty.widgets.morningCard({ todayPlan: plan })}
             <section class="card card-pad">
-              <div class="sec-head"><h2>급식선도 규칙</h2><span class="badge badge-info">학년별 격주</span></div>
+              <div class="sec-head"><h2>급식선도 규칙</h2><span class="badge badge-info">1→2학년 격주</span></div>
               <ul class="rule-list">
-                <li>한 주는 <b>한 학년</b>이 맡고, 다음 주에 다음 학년으로 넘어갑니다.</li>
+                <li>학생회는 <b>1·2학년이 각 8명</b>이라, <b>A~H조 8개 조에 2명씩</b> 들어갑니다.</li>
+                <li>한 주는 <b>한 학년</b>이 맡고, 다음 주에 다음 학년으로 넘어갑니다 — <b>1학년 → 2학년</b> 순서입니다(3학년은 서지 않습니다).</li>
                 <li><b>2주 단위 8개 조</b>입니다. <b>1주차(홀수 주)</b> 월~목 = A·B·C·D조, <b>2주차(짝수 주)</b> 월~목 = E·F·G·H조 — 각 <b>2명</b>이라 서로 겹치지 않습니다.</li>
                 <li><b>A~H조 편성은 한 번 정하면 바꾸기 전까지 그대로</b>입니다. 날짜마다 다시 정하지 않습니다.</li>
                 <li>금요일은 <b>8주 순환</b> — 1주 A → 2주 E → 3주 B → 4주 F → 5주 C → 6주 G → 7주 D → 8주 H.</li>

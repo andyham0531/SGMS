@@ -1,7 +1,7 @@
 /* ============================================================
    SGMS v2 — 선도 근무 규칙과 위젯 (2026-12-07)
    · 아침선도: 매주 월요일 07:30~08:55, 선도부장·차장 + 학생부 선생님
-   · 급식선도: 학년별 격주(주 단위 순환) · A~H조 8개를 2주 단위로 고정
+   · 급식선도: 12:00~12:25 · 1·2학년 격주(1학년 → 2학년) · A~H조 8개를 2주 단위로 고정
      1주차 월~목 = A·B·C·D, 2주차 월~목 = E·F·G·H (각 조 2명, 서로 겹치지 않음)
      금요일은 8주 주기: A → E → B → F → C → G → D → H (홀수 주 A~D, 짝수 주 E~H)
    · A~H조 편성은 한 번 정하면 바꾸기 전까지 그대로 쓴다. 조원은 날짜별이 아니라
@@ -17,6 +17,8 @@
   const DOW = ["일", "월", "화", "수", "목", "금", "토"];
 
   function config() {
+    /* 불러온 설정을 운영 기준(12:00–12:25 · 1→2학년)으로 먼저 맞춘다. */
+    if (S.store && S.store.fixDutyConfig) S.store.fixDutyConfig();
     return S.store.state.seondo.duty;
   }
 
@@ -159,7 +161,7 @@
               </button>`)}
           </div>
           <div class="dw-rule">
-            <span>${icon("users")}이번 주는 <b>${w.cycleWeek}주차</b> — 월~목은 <b>${w.days.slice(0, 4).map((d) => d.pair).join(" · ")}</b>가 2명씩 서고, 금요일은 <b>A → E → B → F → C → G → D → H</b> 8주 순서로 돌아가며 맡아요. 조 편성은 바꾸기 전까지 그대로예요.</span>
+            <span>${icon("users")}이번 주는 <b>${w.grade}학년 주</b> · <b>${w.cycleWeek}주차</b> — 월~목은 <b>${w.days.slice(0, 4).map((d) => d.pair).join(" · ")}</b>가 2명씩 서고, 금요일은 <b>A → E → B → F → C → G → D → H</b> 8주 순서로 돌아가며 맡아요. 학년은 <b>${w.cycle.map((g) => g + "학년").join(" → ")}</b> 순서로 격주이고, 조 편성은 바꿀 때까지 그대로예요.</span>
           </div>
         </div>
         <div class="panel-foot">
