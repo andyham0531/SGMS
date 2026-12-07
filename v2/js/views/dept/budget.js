@@ -1,0 +1,587 @@
+/* ============================================================
+   SGMS v2 — 총무부
+   ============================================================ */
+(function () {
+  const S = (window.SGMS = window.SGMS || {});
+  const U = S.util;
+  const UI = S.ui;
+  const store = S.store;
+  const h = U.html;
+  const icon = S.icon;
+
+  function totals(ev) {
+    const planned = store.eventPlanned(ev);
+    const spent = store.eventSpent(ev);
+    return { planned, spent, left: ev.allocated - spent, over: planned > ev.allocated };
+  }
+
+  /* ============================================================
+     물품 주문 보고서 — 실제 엑셀 서식
+     「{행사명} 물품 주문 보고서」 / no. 내용 옵션 수량 단가 배송비 합계금액 구매사이트 링크 / 총액
+     ============================================================ */
+  const numText = (v) => Number(v || 0).toLocaleString("ko-KR");
+  const plainNum = (v) => String(Math.max(0, Math.round(Number(v) || 0)));
+
+  function linkCell(row) {
+    const url = String(row?.url || "").trim();
+    if (!/^https?:\/\//i.test(url)) return h`<span class="orpt-nolink">—</span>`;
+    let host = "";
+    try {
+      host = new URL(url).hostname.replace(/^www\./, "");
+    } catch (e) {
+      host = "";
+    }
+    return h`<a class="orpt-link" href="${url}" target="_blank" rel="noreferrer noopener" title="${url}">${host || "링크"}${icon("arrowUpRight")}</a>`;
+  }
+  S.orderLinkCell = linkCell;
+
+  /* CSV — 엑셀에서 바로 열리도록 UTF-8 BOM · 쉼표 구분 · 숫자는 서식 없이 */
+  function csvField(v) {
+    const s = v == null ? "" : String(v);
+    return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+  }
+  /* 링크 열 — 엑셀·구글 시트에서 바로 눌리는 하이퍼링크 수식으로 내보낸다.
+     =HYPERLINK("https://…","구매링크") · 주소가 없으면 빈 칸 · 쉼표/따옴표는 csvField가 이스케이프한다. */
+  function csvLink(url) {
+    const u = String(url || "").trim();
+    if (!/^https?:\/\//i.test(u)) return "";
+    return `=HYPERLINK("${u}","구매링크")`;
+  }
+  S.csvLink = csvLink;
+  function orderCsv(rep) {
+    const head = ["no.", "내용", "옵션", "수량", "단가(원)", "배송비", "합계금액(원)", "구매사이트", "링크"];
+    const lines = [csvField(store.orderTitle(rep))];
+    lines.push(head.map(csvField).join(","));
+    (rep.rows || []).forEach((r, i) => {
+      lines.push(
+        [
+          i + 1,
+          r.name,
+          r.option,
+          Number(r.qty) || 0,
+          Number(r.unit) || 0,
+          Number(r.ship) || 0,
+          store.orderRowTotal(r),
+          r.site,
+          csvLink(r.url),
+        ]
+          .map(csvField)
+          .join(",")
+      );
+    });
+    lines.push(["", "", "", "", "", "총액", store.orderReportTotal(rep), "", ""].map(csvField).join(","));
+    return "\uFEFF" + lines.join("\r\n") + "\r\n";
+  }
+  S.orderCsv = orderCsv;
+
+  S.exportOrderCsv = function (rep) {
+    if (!rep) return;
+    const blob = new Blob([orderCsv(rep)], { type: "text/csv;charset=utf-8" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = store.orderTitle(rep).replace(/[\\/:*?"<>|]/g, "-") + ".csv";
+    a.style.display = "none";
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => {
+      URL.revokeObjectURL(a.href);
+      a.remove();
+    }, 800);
+  };
+
+  function orderDoc(rep) {
+    const rows = rep.rows || [];
+    return h`
+      <div class="orpt-wrap">
+        <div class="orpt" id="orderDoc">
+          <div class="orpt-title" data-orout="title"><span data-orout="event">${rep.eventName}</span> 물품 주문 보고서</div>
+          <div class="orpt-tablescroll">
+            <table class="orpt-table">
+            <colgroup>
+              <col class="c-no"><col class="c-name"><col class="c-opt"><col class="c-qty">
+              <col class="c-unit"><col class="c-ship"><col class="c-total"><col class="c-site"><col class="c-link">
+            </colgroup>
+            <thead>
+              <tr><th>no.</th><th>내용</th><th>옵션</th><th>수량</th><th>단가(원)</th><th>배송비</th><th>합계금액(원)</th><th>구매사이트</th><th>링크</th></tr>
+            </thead>
+            <tbody>
+              ${rows.length
+                ? rows.map((r, i) => h`
+                  <tr>
+                    <td class="c">${i + 1}</td>
+                    <td data-orout="${r.id}|name">${r.name || ""}</td>
+                    <td class="c" data-orout="${r.id}|option">${r.option || ""}</td>
+                    <td class="num" data-orout="${r.id}|qty">${numText(r.qty)}</td>
+                    <td class="num" data-orout="${r.id}|unit">${numText(r.unit)}</td>
+                    <td class="num" data-orout="${r.id}|ship">${numText(r.ship)}</td>
+                    <td class="num" data-orout="${r.id}|total">${numText(store.orderRowTotal(r))}</td>
+                    <td class="c" data-orout="${r.id}|site">${r.site || ""}</td>
+                    <td class="c" data-orlink="${r.id}">${linkCell(r)}</td>
+                  </tr>`)
+                : h`<tr><td class="c orpt-empty" colspan="9">아직 담긴 항목이 없습니다.</td></tr>`}
+            </tbody>
+            <tfoot>
+              <tr class="total">
+                <td class="orpt-sumlabel" colspan="6">총액</td>
+                <td class="num" data-orout="sum">${numText(store.orderReportTotal(rep))}</td>
+                <td colspan="2"></td>
+              </tr>
+            </tfoot>
+            </table>
+          </div>
+        </div>
+      </div>`;
+  }
+
+  function orderEditor(rep, editable) {
+    const rows = rep.rows || [];
+    const ro = editable ? "" : " disabled";
+    return h`
+      <section class="card card-pad orpt-editor">
+        <div class="sec-head">
+          <div><h2 style="font-size:14px">보고서 작성</h2><div class="sec-sub">적는 대로 문서에 바로 반영됩니다.</div></div>
+          <span class="badge badge-neutral">항목 ${rows.length}</span>
+        </div>
+        <div class="field">
+          <label class="label" for="orEvent">행사명</label>
+          <input class="input" id="orEvent" data-or="event" value="${rep.eventName}" placeholder="예: 2026 동아리제"${editable ? "" : " disabled"}>
+          <div class="helper">제목은 「행사명 물품 주문 보고서」로 만들어집니다.</div>
+        </div>
+
+        <div class="orpt-rows">
+          ${rows.map((r, i) => h`
+            <article class="orpt-row" data-row="${r.id}">
+              <div class="orpt-row-head">
+                <span class="orpt-no">${i + 1}</span>
+                <span class="orpt-row-total" data-orout="${r.id}|sum">${numText(store.orderRowTotal(r))}원</span>
+                <button class="btn-icon del" type="button" data-action="order-del-row" data-arg="${rep.id}|${r.id}" title="이 항목 삭제" aria-label="이 항목 삭제"${editable ? "" : " disabled"}>${icon("trash")}</button>
+              </div>
+              <div class="orpt-grid2">
+                <div class="field" style="grid-column:1/-1">
+                  <label class="label" for="orName-${r.id}">내용</label>
+                  <input class="input" id="orName-${r.id}" data-or="${r.id}|name" value="${r.name}" placeholder="상품 이름"${ro}>
+                </div>
+                <div class="field" style="grid-column:1/-1">
+                  <label class="label" for="orOpt-${r.id}">옵션</label>
+                  <input class="input" id="orOpt-${r.id}" data-or="${r.id}|option" value="${r.option}" placeholder="색상 · 사이즈 · 구성"${ro}>
+                </div>
+              </div>
+              <div class="orpt-grid4">
+                <div class="field">
+                  <label class="label" for="orQty-${r.id}">수량</label>
+                  <input class="input" id="orQty-${r.id}" inputmode="numeric" data-or="${r.id}|qty" value="${plainNum(r.qty)}"${ro}>
+                </div>
+                <div class="field">
+                  <label class="label" for="orUnit-${r.id}">단가(원)</label>
+                  <input class="input" id="orUnit-${r.id}" inputmode="numeric" data-or="${r.id}|unit" value="${plainNum(r.unit)}"${ro}>
+                </div>
+                <div class="field">
+                  <label class="label" for="orShip-${r.id}">배송비</label>
+                  <input class="input" id="orShip-${r.id}" inputmode="numeric" data-or="${r.id}|ship" value="${plainNum(r.ship)}"${ro}>
+                </div>
+                <div class="field">
+                  <label class="label" for="orTotal-${r.id}">합계금액</label>
+                  <div class="orpt-total-input">
+                    <input class="input" id="orTotal-${r.id}" inputmode="numeric" data-or="${r.id}|total" value="${plainNum(store.orderRowTotal(r))}"${ro}>
+                    <button class="btn-icon orpt-reset ${r.total == null ? "is-off" : ""}" type="button" data-orreset="${r.id}" data-action="order-total-reset" data-arg="${rep.id}|${r.id}" title="수량 × 단가 + 배송비로 자동 계산" aria-label="자동 계산으로"${editable ? "" : " disabled"}>${icon("refresh")}</button>
+                  </div>
+                  <span class="orpt-flag ${r.total == null ? "" : "is-manual"}" data-orflag="${r.id}">${r.total == null ? "자동" : "직접 입력"}</span>
+                </div>
+              </div>
+              <div class="orpt-grid2">
+                <div class="field">
+                  <label class="label" for="orSite-${r.id}">구매사이트</label>
+                  <input class="input" id="orSite-${r.id}" data-or="${r.id}|site" value="${r.site}" placeholder="쿠팡 · 네이버" list="orptSites"${ro}>
+                </div>
+                <div class="field">
+                  <label class="label" for="orUrl-${r.id}">링크</label>
+                  <input class="input" id="orUrl-${r.id}" data-or="${r.id}|url" value="${r.url}" placeholder="https://" inputmode="url"${ro}>
+                </div>
+              </div>
+            </article>`)}
+          ${rows.length ? "" : h`<div class="orpt-rows-empty">항목이 없습니다. 아래에서 첫 항목을 추가해 주세요.</div>`}
+        </div>
+
+        <datalist id="orptSites">
+          <option value="쿠팡"></option><option value="네이버"></option><option value="11번가"></option>
+          <option value="지마켓"></option><option value="문화상품권"></option><option value="오늘의집"></option>
+        </datalist>
+
+        <button class="btn btn-secondary btn-block mt-12" type="button" data-action="order-add-row" data-arg="${rep.id}"${editable ? "" : " disabled"}>${icon("plus")} 항목 추가</button>
+        <div class="helper mt-8">합계금액은 <b>수량 × 단가 + 배송비</b>로 자동 계산됩니다. 직접 고친 값이 있으면 그 값이 우선합니다.</div>
+
+        <div class="row gap-8 mt-16" style="flex-wrap:wrap">
+          <button class="btn" type="button" data-action="order-csv" data-arg="${rep.id}">${icon("download")} 엑셀용 CSV 다운로드</button>
+          <button class="btn btn-secondary" type="button" data-action="order-print">${icon("file")} 인쇄 / PDF 저장</button>
+        </div>
+        ${editable
+          ? h`<div class="mt-12"><button class="btn btn-ghost btn-sm text-danger" type="button" data-action="order-del-report" data-arg="${rep.id}">${icon("trash")} 이 보고서 삭제</button></div>`
+          : ""}
+      </section>`;
+  }
+
+  /* ── 예산 합산 · 집행 현황 ───────────────────────────────
+     모든 행사 물품 주문 보고서(예산안)를 한 표로 합쳐 총 예산 대비 집행을 본다. */
+  const P_STATUS = {
+    draft: ["작성 중", "badge-neutral"],
+    submitted: ["제출", "badge-info"],
+    revision: ["보완 요청", "badge-warn"],
+    approved: ["승인", "badge-ok"],
+  };
+
+  function summaryRows() {
+    return store.orderReports().map((rep) => {
+      const pr = rep.proposalId ? store.proposal(rep.proposalId) : null;
+      return { rep, sum: store.orderReportTotal(rep), items: (rep.rows || []).length, proposal: pr };
+    });
+  }
+
+  function summaryCsv(rows, total) {
+    const cell = (v) => {
+      const t = v == null ? "" : String(v);
+      return /[",\r\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t;
+    };
+    const spent = rows.reduce((n, x) => n + x.sum, 0);
+    const lines = [`${store.state.budget?.year || new Date().getFullYear()}학년도 학생회 예산 합산`];
+    lines.push(["행사 · 보고서", "연결 기획안", "품목 수", "총액(원)"].map(cell).join(","));
+    rows.forEach((x) => lines.push([store.orderTitle(x.rep), x.proposal ? x.proposal.title : "미연결", x.items, x.sum].map(cell).join(",")));
+    lines.push(["합계", "", rows.reduce((n, x) => n + x.items, 0), spent].map(cell).join(","));
+    lines.push(["총 예산", "", "", total].map(cell).join(","));
+    lines.push(["남은 잔액", "", "", total - spent].map(cell).join(","));
+    return "\uFEFF" + lines.join("\r\n") + "\r\n";
+  }
+
+  function summaryView(editable) {
+    const total = store.budgetTotal();
+    const rows = summaryRows();
+    const spent = rows.reduce((n, x) => n + x.sum, 0);
+    const left = total - spent;
+    const pct = total > 0 ? Math.round((spent / total) * 100) : 0;
+    const items = rows.reduce((n, x) => n + x.items, 0);
+    const linked = rows.filter((x) => x.proposal).length;
+    return h`
+      <div class="bud-sum-head">
+        <div>
+          <span class="badge badge-info">${store.state.budget?.year || new Date().getFullYear()}학년도 학생회 예산</span>
+          <div class="bud-sum-sub">물품 주문 보고서 ${rows.length}건 · 품목 ${items}개 · 기획안 연결 ${linked}건</div>
+        </div>
+        <div class="row gap-6" style="flex-wrap:wrap">
+          ${editable ? h`<button class="btn btn-secondary btn-sm" data-action="budget-edit-total">${icon("pen")} 총 예산 수정</button>` : ""}
+          <button class="btn btn-secondary btn-sm" data-action="budget-summary-csv">${icon("download")} 합산표 CSV</button>
+          <button class="btn btn-secondary btn-sm" data-action="budget-summary-print">${icon("file")} 인쇄 / PDF</button>
+          <a class="btn btn-sm" href="#/dept/budget/workspace">${icon("sheet")} 예산안 작성</a>
+        </div>
+      </div>
+
+      <section class="card card-pad bud-sum-top">
+        <div class="bud-sum-stats">
+          ${[["총 예산", total, "올해 학생회 예산"],
+             ["누적 사용액", spent, `보고서 ${rows.length}건 합계`],
+             ["남은 잔액", left, left < 0 ? "예산 초과" : `사용률 ${pct}%`]].map(([label, v, sub], i) => h`
+            <div class="bud-sum-stat ${i === 2 && left < 0 ? "is-over" : ""}">
+              <span class="l">${label}</span>
+              <b>${U.won(v)}<small>원</small></b>
+              <span class="s">${sub}</span>
+            </div>`)}
+        </div>
+        <div class="bud-sum-bar-wrap">
+          <div class="row gap-8" style="justify-content:space-between">
+            <span class="bud-sum-bar-label">집행률</span>
+            <span class="bud-sum-bar-pct" style="color:${pct > 100 ? "var(--danger)" : "var(--brand-700)"}">${pct}%</span>
+          </div>
+          <div class="bud-sum-bar"><span class="${pct > 100 ? "is-over" : ""}" style="width:${U.clamp(pct, 0, 100)}%"></span></div>
+          <div class="bud-sum-bar-foot">
+            <span>${U.won(spent)}원 사용</span>
+            <span>${U.won(Math.max(0, total - spent))}원 남음</span>
+          </div>
+        </div>
+      </section>
+
+      <div class="sec-head mt-20">
+        <div><h2>전체 행사 합산표</h2><div class="sec-sub">행사를 누르면 그 예산안으로 바로 이동합니다.</div></div>
+        <span class="badge badge-neutral">${rows.length}건</span>
+      </div>
+      <div class="card table-wrap">
+        <table class="table bud-sum-table">
+          <thead><tr><th>행사 · 보고서</th><th>연결 기획안</th><th class="num">품목</th><th class="num">총액</th><th>상태</th></tr></thead>
+          <tbody>
+            ${rows.length ? rows.map((x) => {
+              const [label, cls] = x.proposal ? (P_STATUS[x.proposal.status] || [x.proposal.status, "badge-neutral"]) : ["미연결", "badge-neutral"];
+              return h`
+                <tr data-action="budget-open-report" data-arg="${x.rep.id}" style="cursor:pointer">
+                  <td class="t-strong">${store.orderTitle(x.rep)}</td>
+                  <td>${x.proposal ? x.proposal.title : `<span class="faint">미연결</span>`}</td>
+                  <td class="num">${x.items}</td>
+                  <td class="num">${U.won(x.sum)}원</td>
+                  <td><span class="badge ${cls}">${label}</span></td>
+                </tr>`;
+            }) : h`<tr><td colspan="5" style="padding:18px"><span class="faint">아직 작성한 예산안이 없어요.</span></td></tr>`}
+          </tbody>
+          <tfoot>
+            <tr>
+              <td class="t-strong">합계</td>
+              <td></td>
+              <td class="num">${items}</td>
+              <td class="num t-strong">${U.won(spent)}원</td>
+              <td></td>
+            </tr>
+          </tfoot>
+        </table>
+      </div>`;
+  }
+
+  S.summaryRows = summaryRows;
+  S.summaryCsv = summaryCsv;
+
+  S.deptViews.budget = {
+    render(tab, dept, { editable }) {
+      const b = store.state.budget;
+      const selectedId = S.ui.budgetEventId || b.events[0].id;
+      const selected = store.budgetEvent(selectedId) || b.events[0];
+
+      if (tab === "summary") return summaryView(editable);
+
+      if (tab === "workspace" || tab === "orders") {
+        const reps = store.orderReports();
+        const proposals = store.state.planning.proposals;
+        if (!reps.length) {
+          return h`
+            <div class="sec-head">
+              <div><h2>물품 주문 보고서</h2><div class="sec-sub">행사별 주문 내역을 실제 엑셀 서식 그대로 적습니다.</div></div>
+              <button class="btn btn-sm" data-action="order-add-report">${icon("plus")} 새 보고서</button>
+            </div>
+            <div class="card card-pad">${UI.empty("sheet", "아직 보고서가 없어요", "행사 이름으로 첫 물품 주문 보고서를 만들어 보세요.", `<button class="btn" data-action="order-add-report">새 보고서 만들기</button>`)}</div>`;
+        }
+        const selected = store.orderReport(S.ui.orderReportId) || reps[0];
+        S.ui.orderReportId = selected.id;
+        const sum = store.orderReportTotal(selected);
+        const linked = selected.proposalId ? store.proposal(selected.proposalId) : null;
+        const linkedBudget = linked?.linked?.budgetEventId
+          ? store.budgetEvent(linked.linked.budgetEventId)
+          : (b.events.find((e) => e.name === selected.eventName) || null);
+        const pStatus = {
+          draft: ["작성 중", "badge-neutral"],
+          submitted: ["제출", "badge-info"],
+          revision: ["보완 요청", "badge-warn"],
+          approved: ["승인", "badge-ok"],
+        };
+        const reviewNotes = store.submissionNotes("order", selected.id);
+        return h`
+          <div class="bud-link">
+            <div class="bud-link-main">
+              <span class="bud-link-label">${icon("pen")} 연결 기획안</span>
+              <select class="select" id="orProposal" ${editable ? "" : "disabled"} aria-label="이 보고서에 연결할 기획안">
+                <option value="">— 연결 안 함 —</option>
+                ${proposals.map((pr) => h`<option value="${pr.id}" ${selected.proposalId === pr.id ? "selected" : ""}>${pr.title} · ${(pStatus[pr.status] || [pr.status])[0]}</option>`)}
+              </select>
+            </div>
+            ${linked ? h`
+              <div class="bud-link-info" data-dept="${linked.deptId || ""}">
+                <a class="bud-link-title" href="#/dept/planning/${linked.id}">${linked.title}</a>
+                <span class="badge ${(pStatus[linked.status] || ["", "badge-neutral"])[1]}">${(pStatus[linked.status] || [linked.status])[0]}</span>
+                <span class="bud-link-meta">${store.dept(linked.deptId)?.name || "기획부"} · ${U.dateLabel(linked.eventDate)} ${U.dday(linked.eventDate)}</span>
+                <a class="sec-link" href="#/dept/planning/${linked.id}">기획안 보기 ${icon("chevronRight")}</a>
+              </div>` : h`<p class="bud-link-empty">${icon("info")} 기획안을 연결하면 이 보고서가 그 기획안의 예산과 함께 묶여 보입니다.</p>`}
+          </div>
+
+          <div class="orpt-toolbar">
+            <div class="chip-row">
+              ${reps.map((r) => h`
+                <button class="chip ${r.id === selected.id ? "is-active" : ""}" data-action="order-report-select" data-arg="${r.id}">
+                  ${r.eventName || "이름 없는 행사"}<span class="count">${numText(store.orderReportTotal(r))}</span>
+                </button>`)}
+              <button class="chip orpt-chip-add" data-action="order-add-report">${icon("plus")} 새 보고서</button>
+            </div>
+            <div class="orpt-meta">
+              <b>${store.orderTitle(selected)}</b>
+              <span class="dot-sep">·</span><span>항목 ${selected.rows.length}개</span>
+              <span class="dot-sep">·</span><span>총액 <b>${numText(sum)}원</b></span>
+              <span class="dot-sep">·</span><span>${U.relative(selected.updatedAt)} 수정</span>
+            </div>
+          </div>
+
+          ${reviewNotes.length ? h`
+            <section class="card card-pad mt-16">
+              <div class="sec-head">
+                <div><h2 style="font-size:13px">검토 의견</h2><div class="sec-sub">회장단이 이 예산안에 남긴 의견입니다.</div></div>
+                <span class="badge badge-neutral">${reviewNotes.length}</span>
+              </div>
+              <div class="stack-12">
+                ${reviewNotes.map((n) => h`
+                  <div class="fb-mini">
+                    <div class="row gap-6" style="flex-wrap:wrap"><b>${store.user(n.byId)?.name || "회장단"}</b><span class="faint">${n.at ? U.relative(n.at) : ""}</span></div>
+                    <p>${n.text}</p>
+                  </div>`)}
+              </div>
+            </section>` : ""}
+
+          <div class="orpt-layout">
+            ${orderEditor(selected, editable)}
+            <div class="orpt-preview">
+              ${orderDoc(selected)}
+              <p class="orpt-scroll-hint">표는 손가락으로 옆으로 밀어서 볼 수 있어요.</p>
+              <p class="pform-hint">${icon("info")}실제 엑셀 서식과 같은 A4 한 장입니다. 「인쇄 / PDF 저장」을 누르면 이 문서만 인쇄되고, CSV는 엑셀에서 그대로 열립니다.</p>
+            </div>
+          </div>
+
+          <section class="card card-pad mt-16 bud-summary">
+            <div class="sec-head">
+              <div><h2>예산</h2><div class="sec-sub">${linkedBudget ? linkedBudget.name + " 예산에 이 보고서를 묶어 봅니다." : "연결된 행사 예산이 없어 전체 예산 현황을 보여 드려요."}</div></div>
+              <a class="sec-link" href="#/dept/budget/workspace">예산 관리 ${icon("chevronRight")}</a>
+            </div>
+            ${linkedBudget ? (() => {
+              const t = totals(linkedBudget);
+              return h`
+                <div class="bud-stats">
+                  <div class="bud-stat"><span class="l">배정</span><b>${U.won(linkedBudget.allocated)}<small>원</small></b></div>
+                  <div class="bud-stat"><span class="l">집행</span><b>${U.won(t.spent)}<small>원</small></b></div>
+                  <div class="bud-stat"><span class="l">남은 금액</span><b class="${t.left < 0 ? "is-over" : ""}">${U.won(t.left)}<small>원</small></b></div>
+                  <div class="bud-stat"><span class="l">이 보고서 총액</span><b>${U.won(sum)}<small>원</small></b></div>
+                </div>
+                <div class="mt-12">${UI.bar(U.pct(t.spent, linkedBudget.allocated), t.over ? "bar-danger" : "")}</div>
+                <div class="helper mt-8">집행 ${U.pct(t.spent, linkedBudget.allocated)}% · 이 보고서 총액은 배정의 ${U.pct(sum, linkedBudget.allocated)}%</div>`; })()
+              : h`<div class="bud-mini-list">${b.events.map((e) => { const t = totals(e); return h`
+                  <div class="bud-mini-row">
+                    <span class="n">${e.name}</span>
+                    <span class="faint">${U.dateLabel(e.date)}</span>
+                    <span class="v">${U.won(t.spent)} / ${U.won(e.allocated)}원</span>
+                    <span class="w">${UI.bar(U.pct(t.spent, e.allocated), t.over ? "bar-danger" : "")}</span>
+                  </div>`; })}</div>`}
+          </section>`;
+      }
+
+      if (tab === "expenses") {
+        return h`
+          <div class="sec-head"><div><h2>집행 내역</h2><div class="sec-sub">영수증과 함께 남는 예산 사용 기록</div></div><button class="btn btn-secondary btn-sm" data-action="budget-export">${icon("download")} 내보내기</button></div>
+          <div class="card table-wrap">
+            <table class="table">
+              <thead><tr><th>날짜</th><th>행사</th><th>내용</th><th>담당</th><th class="num">금액</th><th></th></tr></thead>
+              <tbody>
+                ${[...store.state.budget.expenses].sort((a, b) => new Date(b.date) - new Date(a.date)).map((e) => {
+                  const ev = store.budgetEvent(e.eventId);
+                  return h`
+                    <tr>
+                      <td>${U.dateLabel(e.date)}</td>
+                      <td class="t-strong">${ev?.name || "—"}</td>
+                      <td>${e.label}</td>
+                      <td>${store.user(e.byId)?.name || "—"}</td>
+                      <td class="num">${UI.money(e.amount)}</td>
+                      <td class="num"><span class="badge badge-ok">영수증</span></td>
+                    </tr>`;
+                })}
+              </tbody>
+            </table>
+          </div>
+        `;
+      }
+
+      if (tab === "event") {
+        const t = totals(selected);
+        const items = selected.items;
+        return h`
+          <div class="chip-row mt-16">
+            ${b.events.map((e) => h`
+              <button class="chip ${e.id === selected.id ? "is-active" : ""}" data-action="budget-select" data-arg="${e.id}">
+                ${e.name}<span class="count">${U.pct(store.eventSpent(e), e.allocated)}%</span>
+              </button>`)}
+          </div>
+
+          <div class="split-main mt-16">
+            <section class="card">
+              <div class="card-head">
+                <div>
+                  <h2 class="section-title">${selected.name} 예산안</h2>
+                  <div class="section-desc">${U.dateLabel(selected.date)} · 배정 ${U.won(selected.allocated)}원</div>
+                </div>
+                ${t.over ? h`<span class="badge badge-danger">예산 초과</span>` : h`<span class="badge badge-ok">예산 내</span>`}
+              </div>
+              <div class="card-body">
+                <div class="item-editor">
+                  <div class="item-row head">
+                    <span>항목</span><span>단가</span><span>수량</span><span class="amt">합계</span><span></span>
+                  </div>
+                  ${items.map((i) => h`
+                    <div class="item-row">
+                      <span style="font-size:12.5px">${i.label}</span>
+                      <span class="faint" style="font-size:12px">${U.won(i.unit)}원</span>
+                      <span class="faint" style="font-size:12px">${i.qty}</span>
+                      <span class="amt">${U.won(store.itemAmount(i))}원</span>
+                      <span class="row gap-4">
+                        <button class="btn-icon" style="width:24px;height:24px" data-action="budget-toggle" data-arg="${selected.id}|${i.id}" title="${i.spent ? "집행 취소" : "집행 완료"}" ${editable ? "" : "disabled"}>
+                          ${i.spent ? icon("checkCircle") : icon("check")}
+                        </button>
+                        <button class="btn-icon del" data-action="budget-del" data-arg="${selected.id}|${i.id}" title="삭제" ${editable ? "" : "disabled"}>${icon("trash")}</button>
+                      </span>
+                    </div>`)}
+                  <div class="item-total">
+                    <span>항목 합계 <span class="faint">(집행 ${U.won(t.spent)}원)</span></span>
+                    <span class="v">${U.won(t.planned)}원</span>
+                  </div>
+                </div>
+
+                <div class="add-item mt-16">
+                  <div class="kicker">항목 추가</div>
+                  <div class="add-item-row">
+                    <input class="input" id="biLabel" placeholder="예: 응원 도구" style="flex:1.4">
+                    <input class="input" id="biUnit" inputmode="numeric" placeholder="단가" style="width:100px">
+                    <input class="input" id="biQty" inputmode="numeric" placeholder="수량" style="width:70px">
+                    <button class="btn btn-secondary" data-action="budget-add" data-arg="${selected.id}" ${editable ? "" : "disabled"}>추가</button>
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            <div class="stack-16">
+              <section class="card card-pad">
+                <div class="kicker">예산 요약</div>
+                <div class="stack-16 mt-8">
+                  ${UI.kv("배정", U.won(selected.allocated) + "원")}
+                  ${UI.kv("계획 합계", U.won(t.planned) + "원")}
+                  ${UI.kv("집행 완료", U.won(t.spent) + "원")}
+                  ${UI.kv("남은 금액", U.won(t.left) + "원")}
+                </div>
+                <div class="mt-12">${UI.bar(U.pct(t.spent, selected.allocated), "bar-ok")}</div>
+                <div class="helper mt-8">집행 ${U.pct(t.spent, selected.allocated)}% · 계획 기준 ${U.pct(t.planned, selected.allocated)}%</div>
+              </section>
+              <div class="callout ${t.over ? "callout-warn" : ""}">${icon(t.over ? "alert" : "info")}<div>${t.over ? "계획 합계가 배정 예산을 초과했습니다. 항목을 조정하거나 총무부에 증액을 요청하세요." : "집행 체크는 영수증을 받은 뒤 눌러 주세요. 체크한 항목만 집행액에 반영됩니다."}</div></div>
+              <section class="card card-pad">
+                <div class="kicker">연결</div>
+                <div class="row gap-8 mt-8" style="flex-wrap:wrap">
+                  <a class="link-chip" href="#/dept/planning">${icon("pen")} 기획서</a>
+                  <a class="link-chip" href="#/dept/arts">${icon("palette")} 포스터</a>
+                  <a class="link-chip" href="#/archive">${icon("folder")} 영수증</a>
+                </div>
+              </section>
+            </div>
+          </div>
+        `;
+      }
+
+      return h`
+        <div class="sec-head">
+          <div><h2>행사별 예산</h2><div class="sec-sub">배정 · 집행 · 잔액을 행사 단위로 관리합니다.</div></div>
+          <button class="btn btn-secondary btn-sm" data-action="budget-add-event">${icon("plus")} 행사 추가</button>
+        </div>
+        <div class="card table-wrap">
+          <table class="table">
+            <thead><tr><th>행사</th><th>날짜</th><th class="num">배정</th><th class="num">집행</th><th class="num">잔액</th><th style="width:160px">진행률</th></tr></thead>
+            <tbody>
+              ${b.events.map((e) => {
+                const t = totals(e);
+                return h`
+                  <tr data-action="budget-select" data-arg="${e.id}" style="cursor:pointer">
+                    <td class="t-strong">${e.name}</td>
+                    <td>${U.dateLabel(e.date)}</td>
+                    <td class="num">${U.won(e.allocated)}원</td>
+                    <td class="num">${U.won(t.spent)}원</td>
+                    <td class="num" style="color:${t.left < 0 ? "var(--danger)" : "var(--ink-2)"}">${U.won(t.left)}원</td>
+                    <td><div class="row gap-8">${UI.bar(U.pct(t.spent, e.allocated), t.over ? "bar-danger" : "")}<span class="faint" style="font-size:11px;width:32px">${U.pct(t.spent, e.allocated)}%</span></div></td>
+                  </tr>`;
+              })}
+            </tbody>
+          </table>
+        </div>
+      `;
+    },
+  };
+})();

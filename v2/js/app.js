@@ -1,0 +1,2970 @@
+/* ============================================================
+   SGMS v2 — app bootstrap, routing, actions
+   ============================================================ */
+(function () {
+  const S = (window.SGMS = window.SGMS || {});
+  const U = S.util;
+  const UI = S.ui;
+  const store = S.store;
+  const h = U.html;
+  const icon = S.icon;
+
+  S.ui.mealTab = S.ui.mealTab || "lunch";
+  S.ui.authMode = S.ui.authMode || "login";
+  S.ui.ttView = S.ui.ttView || "mine";
+  S.ui.communityCat = S.ui.communityCat || "전체";
+  S.ui.communityWriteCat = S.ui.communityWriteCat || "자유";
+  S.ui.archiveFilters = S.ui.archiveFilters || { year: "all", dept: "all", type: "all", q: "" };
+  S.ui.memberFilter = S.ui.memberFilter || { q: "", dept: "all", role: "all" };
+  S.ui.drawerOpen = false;
+
+  const COUNCIL_ROUTES = ["council", "messages", "archive", "dept", "admin", "teacher"];
+  const TITLES = {
+    home: "학생 홈", meals: "오늘의 급식", timetable: "시간표", calendar: "학사일정",
+    umbrella: "우산 대여", ask: "인권 Ask", community: "커뮤니티", "my-record": "내 벌점", notices: "공지사항",
+    "school-news": "학교 소식",
+    council: "학생회 워크스페이스", messages: "메시지", archive: "아카이브",
+    admin: "관리자 콘솔", teacher: "결재함", guide: "서울미술고등학교+ 안내",
+    login: "로그인", welcome: "로그인", pending: "승인 대기",
+  };
+
+  /* ── 서비스 워커 ─────────────────────────────────────── */
+  if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
+    window.addEventListener("load", () => {
+      navigator.serviceWorker.register("sw.js").catch(() => {});
+    });
+  }
+
+  /* ── 알림 배너(설치) ─────────────────────────────────── */
+  let installPrompt = null;
+  window.addEventListener("beforeinstallprompt", (e) => {
+    e.preventDefault();
+    installPrompt = e;
+  });
+  S.installApp = function () {
+    if (!installPrompt) {
+      UI.toast("브라우저 메뉴에서 '홈 화면에 추가'를 선택해 주세요.");
+      return;
+    }
+    installPrompt.prompt();
+    installPrompt = null;
+  };
+
+  /* ============================================================
+     렌더
+     ============================================================ */
+  let lastRouteRaw = null;
+
+  function viewFor(route) {
+    if (route.name === "login" || route.name === "welcome") return S.views.auth();
+    if (route.name === "pending") return S.views.pendingScreen();
+    if (route.name === "home") return S.views.home();
+    if (route.name === "meals") return S.views.meals();
+    if (route.name === "timetable") return S.views.timetable();
+    if (route.name === "calendar") return S.views.calendar();
+    if (route.name === "umbrella") return S.views.umbrella();
+    if (route.name === "ask") return S.views.ask();
+    if (route.name === "community") return route.param ? S.views.communityPost(route.param) : S.views.community();
+    if (route.name === "pending") return S.views.pendingScreen();
+    if (route.name === "my-record") return S.views["my-record"]();
+    if (route.name === "notices") return S.views.notices();
+    if (route.name === "school-news") return S.views["school-news"]();
+    if (route.name === "council") {
+      if (route.param === "schedule") return S.views.councilSchedule();
+      if (route.param === "lunch") return S.views.councilLunch();
+      return S.views.council();
+    }
+    if (route.name === "messages") return S.views.messages(route.param);
+    if (route.name === "archive") return S.views.archive();
+    if (route.name === "teacher") return S.views.teacher();
+    if (route.name === "dept") return S.views.dept(route.param, route.tab);
+    if (route.name === "admin") return route.param === "roster" ? S.views.adminRoster() : S.views.admin(route.param);
+    if (route.name === "guide") return S.views.guide();
+    return h`${UI.pageHead({ title: "페이지를 찾을 수 없어요", sub: "주소를 다시 확인해 주세요." })}
+      <div class="card card-pad">${UI.empty("alert", "404", "요청한 화면이 없습니다.", `<a class="btn btn-secondary" href="#/home">학생 홈으로</a>`)}</div>`;
+  }
+
+  function render() {
+    const route = S.router.parse();
+    const me = store.me();
+    const app = U.byId("app");
+    const isAuthScreen = ["login", "welcome", "pending"].includes(route.name);
+    const scrollY = window.scrollY;
+    const sameRoute = lastRouteRaw === route.raw;
+
+    /* 학생회 전용 화면 진입: 로그인 + 승인 + 학생회 소속 필요 */
+    if (COUNCIL_ROUTES.includes(route.name) && (!me || me.status !== "approved" || !store.isCouncilMember())) {
+      if (!me || me.status !== "approved") {
+        S.ui.nextRoute = route.raw;
+        S.router.go("login", { replace: true });
+      } else {
+        UI.toast("학생회 임원만 열 수 있는 공간이에요", "warn");
+        S.router.go("home", { replace: true });
+      }
+      return;
+    }
+
+    let content = viewFor(route);
+    if (content == null) return;
+
+    if (isAuthScreen) {
+      document.body.classList.add("auth-mode");
+      app.className = "auth-shell";
+      app.innerHTML = content;
+    } else {
+      document.body.classList.remove("auth-mode");
+      const active = route.name === "dept" ? (route.param || "") : route.name === "admin" ? "admin" : route.name;
+      const tabScreen = S.shell.isTabScreen(route);
+      S.shell.render(content, { active: route.name === "home" ? "home" : active, tabScreen });
+      document.body.classList.toggle("subbar-mode", !tabScreen);
+    }
+
+    document.title = `${TITLES[route.name] || "서울미술고등학교+"} · 서울미술고등학교 학생회`;
+    document.body.dataset.appscreen = ["home", "community", "notices", "timetable"].includes(route.name) ? route.name : "";
+    /* 학생회 공간에서는 워크스페이스 테마(소프트 딥 인디고) */
+    document.body.classList.toggle("council-mode", COUNCIL_ROUTES.includes(route.name));
+
+    /* 학생 홈 — 중요 공지 배너 자동 넘김 (4.5초, 마우스를 올리거나 손가락이 닿으면 멈춤) */
+    if (S.ui.heroTimer) {
+      clearInterval(S.ui.heroTimer);
+      S.ui.heroTimer = null;
+    }
+    if (route.name === "home") {
+      const heroItems = S.views.heroList().items;
+      if (heroItems.length > 1) {
+        S.ui.heroTimer = setInterval(() => {
+          if (S.ui.heroPaused || S.router.current().name !== "home") return;
+          const el = document.querySelector(".hero-news");
+          if (el && el.matches(":hover")) return;
+          S.ui.heroIndex = ((S.ui.heroIndex || 0) + 1) % heroItems.length;
+          S.views.heroRefresh();
+        }, 4500);
+      }
+    }
+    lastRouteRaw = route.raw;
+
+    if (!sameRoute) window.scrollTo({ top: 0, behavior: "auto" });
+    else window.scrollTo({ top: scrollY, behavior: "auto" });
+
+    if (route.name === "messages") {
+      const body = U.byId("chatBody");
+      if (body) body.scrollTop = body.scrollHeight;
+    }
+
+    /* 홈 배너에서 넘어온 공지 — 공지사항 화면에서 그 공지의 상세를 바로 연다 */
+    if (route.name === "notices" && S.ui.pendingNotice) {
+      const pendingId = S.ui.pendingNotice;
+      S.ui.pendingNotice = null;
+      S.app.after(() => S.views.noticeModal(pendingId));
+    }
+
+    const queue = S.app.afterFns.splice(0);
+    queue.forEach((fn) => {
+      try { fn(); } catch (e) { console.error(e); }
+    });
+  }
+
+  S.app = {
+    afterFns: [],
+    after(fn) { S.app.afterFns.push(fn); },
+    refresh({ focus } = {}) {
+      const scrollY = window.scrollY;
+      render();
+      window.scrollTo({ top: scrollY, behavior: "auto" });
+      if (focus) {
+        const el = U.byId(focus);
+        if (el) {
+          el.focus();
+          if (el.setSelectionRange) {
+            const len = el.value.length;
+            el.setSelectionRange(len, len);
+          }
+        }
+      }
+    },
+    go(path) { S.router.go(path); },
+    render,
+  };
+
+  /* ============================================================
+     액션
+     ============================================================ */
+  const A = (S.actions = {});
+
+  /* ── 공통 ─────────────────────────────────────────────── */
+  A["account-menu"] = (arg, el) => S.shell.accountMenu(el);
+  A["notices-menu"] = (arg, el) => S.shell.noticesMenu(el);
+  /* 프로필 알약 — 학생회 임원만. 먼저 알약이 미끄러지고, 그 다음 공간을 바꾼다. */
+  A["space-toggle"] = (arg, el) => {
+    if (!el || el.dataset.busy) return;
+    const onCouncil = el.getAttribute("data-mode") === "council";
+    el.dataset.busy = "1";
+    el.classList.toggle("is-on", !onCouncil);
+    el.setAttribute("aria-checked", onCouncil ? "false" : "true");
+    setTimeout(() => S.router.go(onCouncil ? "home" : "council"), 300);
+  };
+  A["sports-export"] = () => UI.toast("진행표 내려받기는 실제 배포에서 동작합니다.");
+
+  /* ── 체육부 — 진행 보고서 (작성 · 결재 · 파일 내보내기) ── */
+  function readReportForm() {
+    const val = (id) => (U.byId(id)?.value || "").trim();
+    const collect = (attr) => {
+      const out = [];
+      U.qsa(`[${attr}]`).forEach((el) => {
+        const [idx, key] = String(el.getAttribute(attr)).split("|");
+        const i = Number(idx);
+        out[i] = out[i] || {};
+        out[i][key] = el.value.trim();
+      });
+      return out.filter(Boolean);
+    };
+    return {
+      title: val("srTitle"),
+      place: val("srPlace"),
+      date: val("srDate"),
+      endDate: val("srEnd"),
+      teacher: val("srTeacher"),
+      safety: val("srSafety"),
+      staff: val("srStaff"),
+      items: val("srItems"),
+      order: collect("data-sro"),
+      events: collect("data-sre"),
+    };
+  }
+  const reportFile = (rep, ext) => String(rep.title || "체육대회 운영 보고서").replace(/[\\/:*?"<>|]/g, "-") + ext;
+  A["sports-report-select"] = (arg) => {
+    S.ui.sportsReportId = arg;
+    S.app.refresh();
+  };
+  A["sports-report-new"] = () => {
+    const rep = store.addSportsReport();
+    S.ui.sportsReportId = rep.id;
+    S.app.refresh();
+    UI.toast("진행표·종목·준비물을 불러와 보고서를 만들었어요");
+  };
+  A["sports-report-save"] = (arg) => {
+    if (!store.sportsReport(arg)) return;
+    store.saveSportsReport(arg, readReportForm());
+    S.app.refresh();
+    UI.toast("보고서를 저장했어요");
+  };
+  A["sports-report-submit"] = (arg) => {
+    const rep = store.sportsReport(arg);
+    if (!rep) return;
+    if (U.byId("srTitle")) store.saveSportsReport(arg, readReportForm());
+    UI.confirm({
+      title: "선생님께 보고서를 제출할까요?",
+      desc: "제출하면 결재함으로 올라갑니다. 승인 전까지는 다시 고칠 수 있어요.",
+      confirmLabel: "제출",
+      onConfirm() {
+        store.submitSportsReport(arg);
+        S.app.refresh();
+        UI.toast("선생님께 제출했어요");
+      },
+    });
+  };
+  A["sports-report-add-order"] = (arg) => {
+    const rep = store.sportsReport(arg);
+    if (!rep) return;
+    store.saveSportsReport(arg, { order: [...(rep.order || []), { time: "", title: "", place: "", owner: "" }] });
+    S.app.refresh();
+  };
+  A["sports-report-add-event"] = (arg) => {
+    const rep = store.sportsReport(arg);
+    if (!rep) return;
+    store.saveSportsReport(arg, { events: [...(rep.events || []), { name: "", rule: "", place: "", staff: "" }] });
+    S.app.refresh();
+  };
+  A["sports-report-print"] = () => {
+    UI.toast("인쇄 창에서 'PDF로 저장'을 고르면 파일로 받을 수 있어요");
+    setTimeout(() => window.print(), 150);
+  };
+  A["sports-report-html"] = (arg) => {
+    const rep = store.sportsReport(arg);
+    if (!rep) return;
+    S.downloadFile(reportFile(rep, ".html"), S.reportHtml(rep), "text/html;charset=utf-8");
+    UI.toast("바로 열 수 있는 보고서 파일을 내려받았어요");
+  };
+  A["sports-report-csv"] = (arg) => {
+    const rep = store.sportsReport(arg);
+    if (!rep) return;
+    S.downloadFile(reportFile(rep, ".csv"), S.reportCsv(rep), "text/csv;charset=utf-8");
+    UI.toast("표(.csv)로 내려받았어요");
+  };
+  A["sports-report-review"] = (arg) => {
+    const rep = store.sportsReport(arg);
+    if (!rep) return;
+    UI.modal({
+      title: `${rep.title} 결재`,
+      desc: "체육대회 운영 계획을 확인하고 승인하거나 수정을 요청합니다.",
+      size: "modal-lg",
+      body: h`
+        <div class="review-meta">${[U.dateLabel(rep.date), rep.place, "담당교사 " + (rep.teacher || "—")].filter((t) => String(t || "").trim()).join(" · ")}</div>
+        <div class="callout mt-12">${icon("info")}<div>진행 순서 ${(rep.order || []).length}줄 · 종목 ${(rep.events || []).length}개 · 안전 대책이 적혀 있습니다.</div></div>
+        <div class="field mt-16">
+          <label class="label" for="srepReviewText">피드백</label>
+          <textarea class="textarea" id="srepReviewText" placeholder="예: 우천 시 축소 운영 인원을 보완해 주세요."></textarea>
+        </div>`,
+      footer: h`
+        <button class="btn btn-secondary" data-modal-close="1">취소</button>
+        <button class="btn btn-secondary" data-action="sports-report-review-save" data-arg="${rep.id}|revision">수정 요청</button>
+        <button class="btn" data-action="sports-report-review-save" data-arg="${rep.id}|approved">승인</button>`,
+    });
+  };
+  A["sports-report-review-save"] = (arg) => {
+    const [id, decision] = String(arg).split("|");
+    const text = (U.byId("srepReviewText")?.value || "").trim();
+    if (!text) return UI.toast("피드백을 남겨 주세요", "warn");
+    store.reviewSportsReport(id, decision, text);
+    UI.closeModal();
+    S.app.refresh();
+    UI.toast(decision === "approved" ? "보고서를 승인했어요" : "수정 요청을 보냈어요");
+  };
+  A["open-drawer"] = () => { S.ui.drawerOpen = true; S.app.refresh(); };
+  A["close-drawer"] = () => { S.ui.drawerOpen = false; S.app.refresh(); };
+  /* 서브 헤더 「← 뒤로가기」 — 이전 화면으로, 기록이 없으면 상위 화면으로 */
+  A["nav-back"] = () => {
+    const route = S.router.parse();
+    const parent = S.shell.parentPath(route);
+    if (window.history.length > 1) window.history.back();
+    else S.router.go(parent);
+  };
+  A["goto-login"] = () => { UI.closeMenu(); S.ui.authStep = "signin"; S.router.go("login"); };
+  A.logout = () => {
+    UI.closeMenu();
+    store.logout();
+    S.ui.authStep = "signin";
+    UI.toast("로그아웃했어요");
+    S.router.go("home");
+    S.app.refresh();
+  };
+  A["reset-demo"] = () => {
+    UI.closeMenu();
+    UI.confirm({
+      title: "데모 데이터를 초기화할까요?",
+      desc: "이 브라우저에 저장된 프로토타입 상태만 지웁니다. 실제 Firebase·GitHub에는 아무 영향이 없어요.",
+      confirmLabel: "초기화",
+      danger: true,
+      onConfirm() {
+        store.reset();
+        S.ui.askTicket = null;
+        S.ui.recordResult = null;
+        S.ui.rosterPreview = null;
+        S.ui.authStep = "signin";
+        UI.toast("데모 데이터를 초기화했어요");
+        S.router.go("home");
+        S.app.refresh();
+      },
+    });
+  };
+  A.profile = () => {
+    UI.closeMenu();
+    const me = store.me();
+    if (!me) return;
+    const dept = store.deptOf(me);
+    UI.modal({
+      title: me.name,
+      desc: me.position || store.roleLabel(me.role),
+      body: h`
+        <div class="row gap-12">
+          ${UI.avatar(me, "avatar-xl")}
+          <div class="grow">
+            <div class="strong">${me.name}</div>
+            <div class="faint" style="font-size:11.5px">${me.email}</div>
+            <div class="row gap-6 mt-8">${UI.badge(me.status)}${dept ? UI.deptChip(dept) : ""}</div>
+          </div>
+        </div>
+        <div class="mt-16">
+          ${UI.kv("학번", me.studentId || "—")}
+          ${UI.kv("부서", dept?.name || "—")}
+          ${UI.kv("직책", me.position || "—")}
+          ${UI.kv("권한", store.roleLabel(me.role))}
+          ${UI.kv("가입일", me.joinedAt || "—")}
+        </div>
+        <div class="callout mt-12">${icon("lock")}<div>역할과 부서는 부장단·선생님이 관리자 콘솔에서 변경합니다.</div></div>`,
+      footer: `<button class="btn btn-secondary" data-modal-close="1">닫기</button><button class="btn" data-action="switch-account">계정 전환</button>`,
+    });
+  };
+  A["student-profile"] = () => { UI.closeMenu(); S.views.studentProfileModal(); };
+  A["student-profile-save"] = () => {
+    const name = U.byId("spName")?.value.trim();
+    const id = U.byId("spId")?.value.trim();
+    const className = U.byId("spClass")?.value.trim();
+    if (!name) return UI.toast("이름을 입력해 주세요", "warn");
+    store.setStudent({ name, studentId: id, className });
+    UI.closeModal();
+    UI.toast("학생 정보를 저장했어요");
+    S.app.refresh();
+  };
+  A["switch-account"] = () => {
+    UI.closeMenu();
+    const accounts = store.state.users.filter((u) => ["president", "vice", "teacher", "member"].includes(u.role) && !u.transferred).slice(0, 8);
+    UI.modal({
+      title: "계정 전환",
+      desc: "데모에서 역할별 화면을 확인합니다. 실제 서비스에서는 Google 계정으로 로그인합니다.",
+      body: h`<div class="demo-list">
+        ${accounts.map((u) => h`
+          <button class="demo-account" data-action="demo-login" data-arg="${u.id}">
+            ${UI.avatar(u)}
+            <span class="m"><span class="n">${u.name}</span><span class="r">${u.position || store.roleLabel(u.role)}</span></span>
+            ${store.me()?.id === u.id ? `<span class="badge badge-ok">현재</span>` : `<span class="go">${icon("chevronRight")}</span>`}
+          </button>`)}
+        <button class="demo-account" data-action="demo-login" data-arg="p1">
+          ${UI.avatar("서지호")}
+          <span class="m"><span class="n">서지호</span><span class="r">승인 대기 상태 미리보기</span></span>
+          <span class="go">${icon("chevronRight")}</span>
+        </button>
+      </div>`,
+      footer: `<button class="btn btn-secondary" data-modal-close="1">닫기</button>`,
+    });
+  };
+  A["mode-info"] = () => {
+    UI.modal({
+      title: "데이터 연결 상태",
+      desc: "지금은 로컬 데모 데이터로만 동작합니다. 실제 Firebase는 시험 후 연결합니다.",
+      body: h`
+        <div class="row gap-10" style="justify-content:space-between;padding:10px 0;border-bottom:1px solid var(--line)">
+          <div><div class="strong" style="font-size:13px">데모 데이터</div><div class="faint" style="font-size:11px">브라우저 localStorage</div></div>
+          <span class="switch" aria-checked="true" role="switch"></span>
+        </div>
+        <div class="row gap-10" style="justify-content:space-between;padding:10px 0">
+          <div><div class="strong" style="font-size:13px">Firebase</div><div class="faint" style="font-size:11px">연결되지 않음</div></div>
+          <span class="switch" aria-checked="false" role="switch"></span>
+        </div>
+        <div class="callout mt-12">${icon("lock")}<div>실제 배포 시에는 <b>Google 로그인 + Firestore 보안 규칙</b>을 먼저 적용한 뒤 연결합니다. 라이브 데이터는 이 프로토타입에서 건드리지 않습니다.</div></div>
+        <div class="stack-16 mt-12">
+          ${UI.kv("프로젝트", "sgms-cdd40")}
+          ${UI.kv("호스팅", "GitHub Pages")}
+          ${UI.kv("요금제", "Firebase Spark")}
+        </div>`,
+      footer: `<button class="btn btn-secondary" data-modal-close="1">닫기</button><a class="btn" href="#/guide" data-modal-close="1">구조 보기</a>`,
+    });
+  };
+  A["year-menu"] = (arg, el) => {
+    const y = store.state.meta.viewYear;
+    UI.menu(el, [
+      { label: "학년도" },
+      { text: "2027학년도 · 준비 중", action: "year-future", icon: "calendar" },
+      ...[2026, 2025, 2024].map((year) => ({
+        text: year + "학년도" + (year < 2026 ? " · 아카이브" : ""),
+        action: "year-set",
+        arg: String(year),
+        icon: year === y ? "check" : "calendar",
+        active: year === y,
+      })),
+    ], { width: "180px" });
+  };
+  A["year-future"] = () => {
+    UI.closeMenu();
+    UI.toast("2027학년도는 시험 후 학년도 전환에서 열립니다.");
+  };
+  A["year-set"] = (arg) => {
+    UI.closeMenu();
+    store.setYear(Number(arg));
+    UI.toast(Number(arg) < 2026 ? `${arg}학년도 아카이브를 보고 있어요` : "2026학년도로 돌아왔어요");
+    S.app.refresh();
+  };
+  A["year-current"] = () => {
+    store.setYear(store.state.meta.currentYear);
+    S.app.refresh();
+    UI.toast("2026학년도로 돌아왔어요");
+  };
+
+  /* ── 네비게이션 탭 ───────────────────────────────────── */
+  A["teacher-tab"] = (arg) => S.router.go(`teacher/${arg}`);  /* ── 회장단 · 전 부서 제출물 ─────────────────────────── */
+  const subFilter = () => (S.ui.submissionFilter = S.ui.submissionFilter || { dept: "all", kind: "all", status: "all" });
+  A["submission-dept"] = (arg) => {
+    subFilter().dept = arg || "all";
+    S.app.refresh();
+  };
+  A["submission-kind"] = (arg) => {
+    const f = subFilter();
+    f.kind = f.kind === arg ? "all" : arg || "all";
+    S.app.refresh();
+  };
+  A["submission-reset"] = () => {
+    S.ui.submissionFilter = { dept: "all", kind: "all", status: "all" };
+    S.app.refresh();
+  };
+  A["submission-open"] = (arg) => {
+    const [kind, id] = String(arg).split("|");
+    S.views.submissionModal(kind, id);
+  };
+  A["submission-note-save"] = (arg) => {
+    const [kind, id] = String(arg).split("|");
+    if (!store.canReviewSubmissions()) return UI.toast("검토 의견은 관리자만 남길 수 있어요", "warn");
+    const text = (U.byId("subNote")?.value || "").trim();
+    if (!text) return UI.toast("의견을 입력해 주세요", "warn");
+    store.addSubmissionNote(kind, id, text);
+    UI.closeModal();
+    S.app.refresh();
+    UI.toast("검토 의견을 남겼어요");
+  };
+  /* 인쇄 · PDF — 그 문서 화면으로 가서 인쇄한다(포스터는 인쇄용 한 장으로). */
+  const printPosterSheet = (id) => {
+    const p = store.poster(id);
+    if (!p) return;
+    UI.modal({
+      title: p.title,
+      desc: "인쇄 창에서 'PDF로 저장'을 고르면 파일로 받을 수 있어요.",
+      className: "poster-print-modal",
+      body: h`<div class="poster-print-sheet">${p.image ? h`<img src="${p.image}" alt="${p.title}">` : S.posterArt(p)}</div>`,
+      footer: h`
+        <button class="btn btn-secondary" data-modal-close="1">닫기</button>
+        <button class="btn" data-action="poster-print-run">${icon("file")} 인쇄 / PDF</button>`,
+    });
+  };
+  A["submission-print"] = (arg) => {
+    const [kind, id] = String(arg).split("|");
+    if (!store.submission(kind, id)) return;
+    if (kind === "poster") return printPosterSheet(id);
+    UI.closeModal();
+    if (kind === "proposal") S.router.go(`dept/planning/${id}`);
+    else if (kind === "sports") {
+      S.ui.sportsReportId = id;
+      S.router.go("dept/sports/report");
+    } else if (kind === "order") {
+      S.ui.orderReportId = id;
+      S.router.go("dept/budget/workspace");
+    }
+    UI.toast("인쇄 창에서 'PDF로 저장'을 고를 수 있어요");
+    setTimeout(() => window.print(), 700);
+  };
+  A["poster-print-run"] = () => {
+    document.body.classList.add("is-print-poster");
+    setTimeout(() => {
+      window.print();
+      document.body.classList.remove("is-print-poster");
+    }, 120);
+  };
+
+  A["meal-tab"] = (arg) => { S.ui.mealTab = arg; S.app.refresh(); };
+  A["cal-view"] = (arg) => { S.ui.calView = arg; S.app.refresh(); };
+  A["cal-day"] = (arg) => {
+    S.ui.schedEdit = null;
+    S.ui.schedDraft = null;
+    S.ui.schedType = "council";
+    S.views.dayScheduleModal(arg, { context: "student" });
+  };
+  A["cal-filter"] = (arg) => { S.ui.calCategory = arg; S.app.refresh(); };
+  A["cal-month"] = (arg) => {
+    const base = S.ui.calMonth || { year: new Date().getFullYear(), month: new Date().getMonth() };
+    const d = new Date(base.year, base.month + Number(arg), 1);
+    S.ui.calMonth = { year: d.getFullYear(), month: d.getMonth() };
+    S.app.refresh();
+  };
+  A["cal-today"] = () => { S.ui.calMonth = null; S.app.refresh(); };
+  A["promo-month"] = (arg) => {
+    const base = S.ui.promoMonth || { year: new Date().getFullYear(), month: new Date().getMonth() };
+    const d = new Date(base.year, base.month + Number(arg), 1);
+    S.ui.promoMonth = { year: d.getFullYear(), month: d.getMonth() };
+    S.app.refresh();
+  };
+  A["promo-channel"] = (arg) => { S.ui.promoChannel = arg; S.app.refresh(); };
+  A["notice-filter"] = (arg) => { S.ui.noticeFilter = arg; S.app.refresh(); };
+  A["ask-filter"] = (arg) => { S.ui.askFilter = arg; S.app.refresh(); };
+  A["sports-year"] = (arg) => { S.ui.sportsYear = Number(arg); S.app.refresh(); };
+  A["archive-year"] = (arg) => { S.ui.archiveFilters.year = arg; S.app.refresh(); };
+  A["archive-dept"] = (arg) => { S.ui.archiveFilters.dept = arg; S.app.refresh(); };
+  A["archive-type"] = (arg) => { S.ui.archiveFilters.type = arg; S.app.refresh(); };
+  A["archive-open"] = () => S.router.go("archive");
+  A["set-year"] = (arg) => { store.setYear(Number(arg)); S.app.refresh(); };
+
+  /* ── 학생회 일정 — 달력에서 날짜를 골라 등록·수정·삭제 ── */
+  function activeMonthDate() {
+    const c = S.ui.csMonth;
+    const now = new Date();
+    if (!c) return U.ymd(now);
+    const day = c.year === now.getFullYear() && c.month === now.getMonth() ? now.getDate() : 1;
+    return U.ymd(new Date(c.year, c.month, day));
+  }
+  /* ── 일정 날짜 창(통합) — 학사일정 · 학생회 일정 등록·수정·삭제 ── */
+  function openSchedDay(dateKey, { edit = null, type = null } = {}) {
+    if (edit === null) S.ui.schedEdit = null;
+    else S.ui.schedEdit = edit;
+    S.ui.schedDraft = null;
+    if (type) S.ui.schedType = type;
+    else if (!edit) S.ui.schedType = "council";
+    S.views.dayScheduleModal(dateKey, { context: "council" });
+  }
+  function captureSchedDraft() {
+    const val = (id) => U.byId(id)?.value || "";
+    S.ui.schedDraft = {
+      title: val("schTitle"),
+      time: val("schTime"),
+      place: val("schPlace"),
+      owner: val("schOwner"),
+      memo: val("schMemo"),
+      start: val("schStart"),
+      end: val("schEnd"),
+      category: U.byId("schCategory")?.value || "",
+    };
+  }
+
+  A["cs-day"] = (arg) => openSchedDay(arg);
+  A["cs-new"] = () => openSchedDay(activeMonthDate());
+  A["sched-edit"] = (arg) => {
+    const [kind, id] = String(arg).split("|");
+    const ev = kind === "school" ? store.schoolEvent(id) : store.event(id);
+    if (!ev) return;
+    openSchedDay(kind === "school" ? String(ev.start).slice(0, 10) : ev.date, { edit: { kind, id }, type: kind });
+  };
+  A["sched-type"] = (arg) => {
+    if (S.ui.schedType === arg) return;
+    captureSchedDraft();
+    S.ui.schedType = arg;
+    S.views.dayScheduleModal(S.ui.schedDate || activeMonthDate(), { context: "council" });
+  };
+  A["sched-cancel"] = () => {
+    const date = S.ui.schedDate || activeMonthDate();
+    S.ui.schedEdit = null;
+    S.ui.schedDraft = null;
+    S.views.dayScheduleModal(date, { context: "council" });
+  };
+  A["sched-save"] = (dateKey) => {
+    const val = (id) => (U.byId(id)?.value || "").trim();
+    const title = val("schTitle");
+    if (!title) return UI.toast("일정 제목을 입력해 주세요", "warn");
+    const kind = S.ui.schedType === "school" ? "school" : "council";
+    const editing = S.ui.schedEdit;
+    if (kind === "school") {
+      const payload = {
+        date: val("schStart") || dateKey,
+        endDate: val("schEnd") || val("schStart") || dateKey,
+        title,
+        category: U.byId("schCategory")?.value || "학사",
+        place: val("schPlace"),
+        owner: val("schOwner"),
+        memo: val("schMemo"),
+      };
+      if (editing && editing.kind === "school") store.updateSchoolEvent(editing.id, payload);
+      else store.addSchoolEvent(payload);
+      UI.toast(editing ? "학사일정을 수정했어요" : "학사일정을 등록했어요");
+    } else {
+      const payload = {
+        date: dateKey,
+        title,
+        time: val("schTime"),
+        place: val("schPlace"),
+        owner: val("schOwner"),
+        memo: val("schMemo"),
+      };
+      if (editing && editing.kind === "council") store.updateEvent(editing.id, payload);
+      else store.addEvent(payload);
+      UI.toast(editing ? "일정을 수정했어요" : "일정을 등록했어요");
+    }
+    S.ui.schedEdit = null;
+    S.ui.schedDraft = null;
+    S.app.refresh();
+    S.views.dayScheduleModal(dateKey, { context: "council" });
+  };
+  A["cs-save"] = (dateKey) => A["sched-save"](dateKey);
+  A["cs-cancel-edit"] = () => A["sched-cancel"]();
+  A["cs-edit"] = (arg) => A["sched-edit"](`council|${arg}`);
+  A["sched-del"] = (arg) => {
+    const [kind, id] = String(arg).split("|");
+    const ev = kind === "school" ? store.schoolEvent(id) : store.event(id);
+    if (!ev) return;
+    const date = kind === "school" ? String(ev.start).slice(0, 10) : ev.date;
+    UI.confirm({
+      title: kind === "school" ? "학사일정을 삭제할까요?" : "이 일정을 삭제할까요?",
+      desc: `“${ev.title}” · ${U.dateLabel(date)}`,
+      confirmLabel: "삭제",
+      danger: true,
+      onConfirm() {
+        if (kind === "school") store.removeSchoolEvent(id);
+        else store.removeEvent(id);
+        S.ui.schedEdit = null;
+        S.ui.schedDraft = null;
+        UI.toast("일정을 삭제했어요");
+        S.app.refresh();
+        S.views.dayScheduleModal(date, { context: "council" });
+      },
+    });
+  };
+  A["cs-del"] = (arg) => A["sched-del"](`council|${arg}`);
+  A["cs-month"] = (arg) => {
+    const c = S.ui.csMonth || { year: new Date().getFullYear(), month: new Date().getMonth() };
+    const d = new Date(c.year, c.month + Number(arg), 1);
+    S.ui.csMonth = { year: d.getFullYear(), month: d.getMonth() };
+    S.app.refresh();
+  };
+  A["cs-today"] = () => {
+    const n = new Date();
+    S.ui.csMonth = { year: n.getFullYear(), month: n.getMonth() };
+    S.app.refresh();
+  };
+  A["cs-jump"] = (arg) => {
+    const d = new Date(arg + "T00:00:00");
+    S.ui.csMonth = { year: d.getFullYear(), month: d.getMonth() };
+    S.ui.csEditId = null;
+    S.app.refresh();
+    S.views.scheduleDayModal(arg);
+  };
+
+  /* ── 문예부 — 포스터 승인 요청 · 회의록 ───────────────── */
+  A["poster-clear"] = () => {
+    S.ui.posterDraft = null;
+    S.app.refresh();
+  };
+  A["poster-create"] = () => {
+    const title = (U.byId("psTitle")?.value || "").trim();
+    if (!title) return UI.toast("포스터 제목을 입력해 주세요", "warn");
+    const p = store.addPoster({
+      title,
+      event: (U.byId("psEvent")?.value || "").trim(),
+      image: S.ui.posterDraft?.dataUrl || null,
+      note: (U.byId("psNote")?.value || "").trim(),
+    });
+    store.submitPoster(p.id);
+    S.ui.posterDraft = null;
+    UI.toast("포스터를 승인 요청했어요 · 부장단·선생님 승인 큐에 올라갑니다");
+    S.app.refresh();
+  };
+  A["poster-submit"] = (arg) => {
+    store.submitPoster(arg);
+    UI.toast("승인 요청했어요");
+    S.app.refresh();
+  };
+  A["poster-review"] = (arg) => {
+    if (!store.canReviewPoster()) return UI.toast("포스터 승인은 선생님만 할 수 있어요", "warn");
+    const [id, mode] = String(arg).split("|");
+    if (mode === "ok") {
+      store.reviewPoster(id, true, "승인했습니다.");
+      UI.toast("포스터를 승인했어요");
+      S.app.refresh();
+      return;
+    }
+    UI.modal({
+      title: "포스터 반려",
+      desc: "무엇을 고쳐야 하는지 적어 주세요. 문예부 화면에 그대로 보입니다.",
+      body: h`<div class="field"><label class="label" for="prNote">반려 사유</label>
+        <textarea class="textarea" id="prNote" style="min-height:88px" placeholder="예: 행사 날짜가 빠졌어요. QR 여백도 확보해 주세요."></textarea></div>`,
+      footer: h`<button class="btn btn-secondary" data-modal-close="1">취소</button>
+        <button class="btn btn-danger" data-action="poster-reject-save" data-arg="${id}">반려하기</button>`,
+    });
+  };
+  A["poster-reject-save"] = (arg) => {
+    if (!store.canReviewPoster()) return UI.toast("포스터 승인은 선생님만 할 수 있어요", "warn");
+    const note = (U.byId("prNote")?.value || "").trim();
+    store.reviewPoster(arg, false, note || "수정이 필요합니다.");
+    UI.closeModal();
+    UI.toast("포스터를 반려했어요");
+    S.app.refresh();
+  };
+  A["poster-del"] = (arg) => {
+    const p = store.poster(arg);
+    if (!p) return;
+    UI.confirm({
+      title: "포스터를 삭제할까요?",
+      desc: `“${p.title}” · 되돌릴 수 없어요.`,
+      confirmLabel: "삭제",
+      danger: true,
+      onConfirm() {
+        store.removePoster(arg);
+        UI.toast("포스터를 삭제했어요");
+        S.app.refresh();
+      },
+    });
+  };
+  /* 회의록 액션 인자 — "arts|mn1" / "mn1"(=문예부) / "exec|em1"(=회장단) */
+  function parseMinuteArg(arg) {
+    const s = String(arg || "");
+    const i = s.indexOf("|");
+    if (i === -1) return { kind: "arts", id: s };
+    return { kind: s.slice(0, i) || "arts", id: s.slice(i + 1) };
+  }
+  A["minute-new"] = (arg) => S.views.minuteModal(null, arg || "arts");
+  A["minute-edit"] = (arg) => {
+    const { kind, id } = parseMinuteArg(arg);
+    S.views.minuteModal(id, kind);
+  };
+  A["minute-save"] = (arg) => {
+    const { kind, id } = parseMinuteArg(arg);
+    const payload = {
+      date: U.byId("mnDate")?.value || U.ymd(new Date()),
+      attendees: (U.byId("mnAttendees")?.value || "").trim(),
+      agenda: (U.byId("mnAgenda")?.value || "").trim(),
+      decisions: (U.byId("mnDecisions")?.value || "").trim(),
+      nextSteps: (U.byId("mnNext")?.value || "").trim(),
+    };
+    if (!payload.agenda && !payload.decisions) return UI.toast("안건이나 결정 사항을 적어 주세요", "warn");
+    if (id) {
+      store.updateMinuteOf(kind, id, payload);
+      UI.toast("회의록을 저장했어요");
+    } else {
+      store.addMinuteOf(kind, payload);
+      UI.toast("회의록을 남겼어요");
+    }
+    UI.closeModal();
+    S.app.refresh();
+  };
+  A["minute-del"] = (arg) => {
+    const { kind, id } = parseMinuteArg(arg);
+    UI.confirm({
+      title: "회의록을 삭제할까요?",
+      desc: "되돌릴 수 없어요.",
+      confirmLabel: "삭제",
+      danger: true,
+      onConfirm() {
+        store.removeMinuteOf(kind, id);
+        UI.toast("회의록을 삭제했어요");
+        S.app.refresh();
+      },
+    });
+  };
+
+  /* ── 인권부 — FAQ (작성·수정·삭제, 학생 화면에 바로 반영) ── */
+  A["faq-new"] = () => {
+    if (!store.canEdit("rights")) return UI.toast("인권부·선생님만 FAQ를 고칠 수 있어요", "warn");
+    S.views.faqModal(null);
+  };
+  A["faq-edit"] = (arg) => {
+    if (!store.canEdit("rights")) return UI.toast("인권부·선생님만 FAQ를 고칠 수 있어요", "warn");
+    S.views.faqModal(arg);
+  };
+  A["faq-save"] = (arg) => {
+    const payload = {
+      q: (U.byId("fqQ")?.value || "").trim(),
+      a: (U.byId("fqA")?.value || "").trim(),
+      category: (U.byId("fqCat")?.value || "").trim() || "인권",
+    };
+    if (!payload.q) return UI.toast("질문을 적어 주세요", "warn");
+    if (!payload.a) return UI.toast("답변을 적어 주세요", "warn");
+    if (arg) store.updateFaq(arg, payload);
+    else store.addFaq(payload);
+    UI.closeModal();
+    S.app.refresh();
+    UI.toast(arg ? "FAQ를 저장했어요" : "FAQ를 올렸어요");
+  };
+  A["faq-del"] = (arg) => {
+    const f = store.faq(arg);
+    if (!f) return;
+    UI.confirm({
+      title: "FAQ를 삭제할까요?",
+      desc: `‘${f.q}’ 질문과 답변이 학생 화면에서도 사라집니다.`,
+      confirmLabel: "삭제",
+      danger: true,
+      onConfirm() {
+        store.removeFaq(arg);
+        S.app.refresh();
+        UI.toast("FAQ를 삭제했어요");
+      },
+    });
+  };
+  A["faq-cat"] = (arg) => {
+    S.ui.faqCat = arg || "전체";
+    S.app.refresh();
+  };
+
+  /* ── 체육부 — 종목·대진·진행표·준비물 ─────────────────── */
+  A["sports-info-edit"] = () => S.views.sportsInfoModal();
+  A["sports-info-save"] = () => {
+    const title = (U.byId("spTitle")?.value || "").trim();
+    if (!title) return UI.toast("행사 이름을 입력해 주세요", "warn");
+    store.updateSportsInfo({
+      title,
+      date: U.byId("spDate")?.value || U.ymd(new Date()),
+      place: (U.byId("spPlace")?.value || "").trim(),
+    });
+    UI.closeModal();
+    UI.toast("행사 정보를 저장했어요");
+    S.app.refresh();
+  };
+  A["sports-add-sport"] = () => {
+    const el = U.byId("sportName");
+    const v = (el?.value || "").trim();
+    if (!v) return UI.toast("종목 이름을 입력해 주세요", "warn");
+    store.addSport(v);
+    S.app.refresh({ focus: "sportName" });
+  };
+  A["sports-del-sport"] = (arg) => {
+    store.removeSport(Number(arg));
+    UI.toast("종목을 삭제했어요");
+    S.app.refresh();
+  };
+  A["sports-add-team"] = () => {
+    const v = (U.byId("teamName")?.value || "").trim();
+    if (!v) return UI.toast("팀 이름을 입력해 주세요", "warn");
+    store.addTeam(v);
+    S.app.refresh({ focus: "teamName" });
+  };
+  A["sports-del-team"] = (arg) => {
+    store.removeTeam(arg);
+    UI.toast("팀을 삭제했어요");
+    S.app.refresh();
+  };
+  A["sports-add-match"] = (arg) => {
+    const m = store.addMatch(arg);
+    UI.toast("경기를 추가했어요 · 눌러서 팀과 점수를 채워 주세요");
+    S.app.refresh();
+    if (m) S.views.sportsMatchModal(arg, m.id);
+  };
+  A["sports-match-edit"] = (arg) => {
+    const [round, id] = String(arg).split("|");
+    S.views.sportsMatchModal(round, id);
+  };
+  A["sports-match-save"] = (arg) => {
+    const [round, id] = String(arg).split("|");
+    store.updateMatch(round, id, {
+      a: U.byId("smA")?.value || "",
+      b: U.byId("smB")?.value || "",
+      sa: U.byId("smSA")?.value || "",
+      sb: U.byId("smSB")?.value || "",
+      time: U.byId("smTime")?.value || "",
+      court: U.byId("smCourt")?.value || "",
+      win: U.byId("smWin")?.value || "",
+    });
+    UI.closeModal();
+    UI.toast("경기를 저장했어요");
+    S.app.refresh();
+  };
+  A["sports-match-del"] = (arg) => {
+    const [round, id] = String(arg).split("|");
+    store.removeMatch(round, id);
+    UI.toast("경기를 삭제했어요");
+    S.app.refresh();
+  };
+  A["sports-tl-new"] = () => S.views.sportsTimelineModal(null);
+  A["sports-tl-edit"] = (arg) => S.views.sportsTimelineModal(arg);
+  A["sports-tl-save"] = (arg) => {
+    const payload = {
+      time: U.byId("tlTime")?.value || "",
+      title: U.byId("tlTitle")?.value || "",
+      place: U.byId("tlPlace")?.value || "",
+      owner: U.byId("tlOwner")?.value || "",
+      status: U.byId("tlStatus")?.value || "planned",
+    };
+    if (!String(payload.title).trim()) return UI.toast("프로그램 이름을 입력해 주세요", "warn");
+    if (arg) store.updateTimelineItem(arg, payload);
+    else store.addTimelineItem(payload);
+    UI.closeModal();
+    UI.toast(arg ? "진행 항목을 저장했어요" : "진행 항목을 추가했어요");
+    S.app.refresh();
+  };
+  A["sports-tl-del"] = (arg) => {
+    store.removeTimelineItem(arg);
+    UI.toast("진행 항목을 삭제했어요");
+    S.app.refresh();
+  };
+  A["sports-ck-add"] = () => {
+    const v = (U.byId("ckText")?.value || "").trim();
+    if (!v) return UI.toast("준비물을 입력해 주세요", "warn");
+    store.addChecklistItem(v);
+    S.app.refresh({ focus: "ckText" });
+  };
+  A["sports-ck-toggle"] = (arg) => {
+    store.toggleChecklistItem(arg);
+    S.app.refresh();
+  };
+  A["sports-ck-del"] = (arg) => {
+    store.removeChecklistItem(arg);
+    S.app.refresh();
+  };
+  A["sports-archive"] = () => {
+    const r = store.archiveSportsCurrent();
+    if (!r) return UI.toast("이미 보관된 행사예요", "warn");
+    UI.toast(`${r.year} ${r.title} 기록을 보관했어요`);
+    S.app.refresh();
+  };
+
+  /* ── 홍보부 — 공지·홍보 작성 ──────────────────────────── */
+  A["promo-notice-create"] = () => {
+    const title = (U.byId("pcTitle")?.value || "").trim();
+    const body = (U.byId("pcBody")?.value || "").trim();
+    if (!title) return UI.toast("공지 제목을 입력해 주세요", "warn");
+    if (!body) return UI.toast("공지 내용을 입력해 주세요", "warn");
+    store.addNotice({
+      title,
+      body,
+      deptId: "promo",
+      type: U.byId("pcType")?.value || "공지",
+      pinned: !!U.byId("pcPin")?.checked,
+    });
+    UI.toast("공지를 게시했어요");
+    S.app.refresh();
+  };
+
+  /* ── 로그인 · 가입 ───────────────────────────────────── */
+  A["auth-mode"] = (arg) => {
+    S.ui.authMode = arg;
+    S.ui.signupDraft = null;
+    S.router.go("welcome");
+    S.app.refresh();
+  };
+  A["toggle-pw"] = (arg) => {
+    const el = U.byId(arg);
+    if (!el) return;
+    el.type = el.type === "password" ? "text" : "password";
+  };
+  A["find-pw"] = () => {
+    UI.modal({
+      title: "비밀번호 재설정",
+      desc: "실제 배포에서는 학교 이메일로 재설정 링크를 보냅니다.",
+      body: h`<p style="font-size:13px;line-height:1.7;color:var(--ink-2)">데모에서는 로그인 화면의 <b>데모 계정</b>을 이용해 주세요. 실제 서비스에서는 가입한 이메일로 재설정 링크를 보내고, 선생님·학생회 관리자가 계정을 도와줄 수 있어요.</p>
+        <div class="callout mt-12">${icon("lock")}<div>비밀번호는 Firebase Auth가 관리하며, 앱은 비밀번호를 저장하지 않습니다.</div></div>`,
+      footer: `<button class="btn btn-secondary" data-modal-close="1">닫기</button><button class="btn" data-action="auth-mode" data-arg="signup" data-modal-close="1">회원가입</button>`,
+    });
+  };
+  A["verify-type"] = (arg) => {
+    captureSignupDraft();
+    S.ui.signupType = arg;
+    S.app.refresh();
+  };
+  A["verify-remove"] = () => {
+    captureSignupDraft();
+    S.ui.signupVerification = null;
+    S.app.refresh();
+  };
+  A["google-signin"] = () => S.views.googleModal();
+  A["google-pick"] = (arg) => {
+    const [userId] = String(arg).split("|");
+    UI.closeModal();
+    if (userId && store.user(userId)) {
+      enterAs(userId);
+    }
+  };
+  A["google-new"] = () => {
+    UI.closeModal();
+    S.ui.googleAccount = { name: "", email: "" };
+    S.ui.authMode = "signup";
+    S.ui.signupDraft = null;
+    S.router.go("welcome");
+    S.app.refresh();
+  };
+  A["demo-login"] = (arg) => {
+    UI.closeModal();
+    UI.closeMenu();
+    enterAs(arg);
+  };
+  function enterAs(userId) {
+    const u = store.user(userId);
+    if (!u) return;
+    store.login(userId);
+    UI.toast(`${u.name} · ${u.status === "pending" ? "재학생 인증 심사 중" : u.position || store.roleLabel(u.role)}`);
+    if (u.status === "pending" || u.status === "rejected") {
+      S.router.go("pending");
+    } else if (store.isCouncilMember()) {
+      const next = S.ui.nextRoute;
+      S.ui.nextRoute = null;
+      S.router.go(next && COUNCIL_ROUTES.includes(next.split("/")[0]) ? next : "council");
+    } else {
+      S.router.go("home");
+    }
+    S.app.refresh();
+  }
+  A["verify-view"] = (arg) => S.views.verificationModal(arg);
+  A["verify-approve"] = (arg) => {
+    const target = store.user(arg);
+    if (!target) return;
+    if (target.signupRole === "council") {
+      UI.confirm({
+        title: "부서 없이 승인할까요?",
+        desc: `${target.name}님은 가입할 때 학생회 부서(${store.dept(target.requestedDept)?.name || "미지정"})를 선택했어요. 지금 승인하면 일반 학생으로만 시작하고, 부서는 나중에 구성원 관리에서 배정할 수 있습니다.`,
+        confirmLabel: "일반 학생으로 승인",
+        onConfirm() {
+          const u = store.approve(arg, { verifyOnly: true });
+          UI.closeAll();
+          S.app.refresh();
+          UI.toast(`${u.name}님을 재학생으로 승인했어요 (부서 미배정)`);
+        },
+      });
+      return;
+    }
+    const u = store.approve(arg, { verifyOnly: true });
+    UI.closeAll();
+    S.app.refresh();
+    UI.toast(`${u.name}님의 재학생 인증을 승인하고 사진을 삭제했어요`);
+  };
+  A["apply-find"] = () => {
+    const id = U.byId("suId")?.value.trim();
+    const name = store.nameOf(id);
+    if (!name) {
+      setLookup(U.byId("suLookup"), false, "명렬표에 없는 학번이에요. 다시 확인해 주세요.");
+      return;
+    }
+    const input = U.byId("suName");
+    if (input && !input.value) input.value = name;
+    setLookup(U.byId("suLookup"), true, `${name} · 명렬표에서 확인했어요`);
+  };
+  A["pending-demo-approve"] = () => {
+    store.login("u1");
+    S.ui.nextRoute = null;
+    UI.toast("부장단 계정으로 전환했어요. 인증 대기 목록을 확인하세요.");
+    S.router.go("admin/approvals");
+    S.app.refresh();
+  };
+
+  /* ── 회원가입 · 로그인 제출 ───────────────────────────── */
+  function captureSignupDraft() {
+    const d = S.ui.signupDraft || {};
+    const get = (id) => U.byId(id)?.value;
+    S.ui.signupDraft = {
+      name: get("suName") ?? d.name ?? "",
+      studentId: get("suId") ?? d.studentId ?? "",
+      email: get("suEmail") ?? d.email ?? "",
+      deptId: get("suDept") ?? d.deptId ?? "",
+      pw: get("suPw") ?? d.pw ?? "",
+      pw2: get("suPw2") ?? d.pw2 ?? "",
+      consent: U.byId("suConsent")?.checked ?? d.consent ?? false,
+    };
+  }
+
+  function setFormError(id, message) {
+    const el = U.byId(id);
+    if (!el) return;
+    el.textContent = message || "";
+    el.style.display = message ? "flex" : "none";
+  }
+
+  function doLogin() {
+    const id = U.byId("loginId")?.value.trim();
+    const pw = U.byId("loginPw")?.value || "";
+    setFormError("loginError", "");
+    if (!id) return setFormError("loginError", "학번 또는 이메일을 입력해 주세요.");
+    if (pw.length < 4) return setFormError("loginError", "비밀번호를 4자 이상 입력해 주세요.");
+    const u = store.findByLogin(id);
+    if (!u) return setFormError("loginError", "등록된 계정이 없어요. 회원가입으로 재학생 인증을 먼저 진행해 주세요.");
+    if (u.status === "rejected") return setFormError("loginError", "인증이 승인되지 않은 계정이에요. 관리자에게 문의해 주세요.");
+    enterAs(u.id);
+  }
+
+  function doSignup() {
+    captureSignupDraft();
+    const d = S.ui.signupDraft;
+    const pw = U.byId("suPw")?.value || "";
+    const pw2 = U.byId("suPw2")?.value || "";
+    const consent = U.byId("suConsent")?.checked;
+    const v = S.ui.signupVerification;
+    const g = S.ui.googleAccount;
+    setFormError("signupError", "");
+
+    if (!d.name) return setFormError("signupError", "이름을 입력해 주세요.");
+    if (!/^\d{5}$/.test(d.studentId || "")) return setFormError("signupError", "학번 5자리를 입력해 주세요.");
+    if (!store.nameOf(d.studentId)) return setFormError("signupError", "명렬표에 없는 학번이에요. 학번을 다시 확인해 주세요.");
+    if (!d.email || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(d.email)) return setFormError("signupError", "이메일 형식을 확인해 주세요.");
+    if (!g) {
+      if (pw.length < 6) return setFormError("signupError", "비밀번호를 6자 이상 입력해 주세요.");
+      if (pw !== pw2) return setFormError("signupError", "비밀번호가 서로 일치하지 않아요.");
+    }
+    if (!v) return setFormError("signupError", "재학생 인증 사진을 올려 주세요.");
+    if (!consent) return setFormError("signupError", "개인정보 수집·이용에 동의해 주세요.");
+    if (store.findByLogin(d.studentId) || store.findByLogin(d.email)) {
+      return setFormError("signupError", "이미 가입된 학번 또는 이메일이에요. 로그인해 주세요.");
+    }
+
+    const created = store.apply({
+      name: d.name,
+      studentId: d.studentId,
+      email: d.email,
+      deptId: d.deptId || null,
+      verification: {
+        type: S.ui.signupType || "riroschool",
+        photo: v.dataUrl,
+        uploadedAt: new Date().toISOString(),
+        purged: false,
+        fileName: v.name,
+        size: v.bytes,
+      },
+      note: "",
+    });
+    S.ui.signupDraft = null;
+    S.ui.signupVerification = null;
+    S.ui.googleAccount = null;
+    S.router.go("pending");
+    S.app.refresh();
+    UI.toast(`${created.name}님, 재학생 인증을 접수했어요`);
+  }
+
+  /* ── 홈 · 학생 기능 ──────────────────────────────────── */
+  A["todo-toggle"] = (arg) => { store.toggleTodo(arg); S.app.refresh(); };
+  A["notice-view"] = (arg) => S.views.noticeModal(arg);
+
+  /* ── 공지 작성 (학생회 · 선생님 전용) ─────────────────── */
+  A["notice-compose"] = () => {
+    if (!(store.isCouncilMember() || store.isTeacher())) {
+      return UI.toast("공지 작성은 학생회 임원과 선생님만 할 수 있어요", "warn");
+    }
+    const depts = store.state.departments;
+    UI.modal({
+      title: "공지 작성",
+      desc: "올리면 공지사항 맨 위에 나타나고, 중요로 표시하면 학생 홈 배너에도 먼저 보입니다.",
+      body: h`
+        <div class="field">
+          <label class="label" for="ncTitle">제목</label>
+          <input class="input" id="ncTitle" maxlength="60" placeholder="예: 12월 학생회 정기회의 안내" autocomplete="off">
+        </div>
+        <div class="field-row">
+          <div class="field">
+            <label class="label" for="ncDept">카테고리 · 부서</label>
+            <select class="select" id="ncDept">
+              <option value="">학생회 공통</option>
+              ${depts.map((d) => h`<option value="${d.id}">${d.name}</option>`)}
+            </select>
+          </div>
+          <div class="field">
+            <label class="label" for="ncType">유형</label>
+            <select class="select" id="ncType"><option>공지</option><option>행사</option><option>안내</option></select>
+          </div>
+        </div>
+        <div class="switch-row">
+          <span class="switch-copy"><b>중요 공지</b><span>목록 맨 위에 고정되고 학생 홈 배너에 먼저 보입니다.</span></span>
+          <button type="button" class="switch" id="ncPin" role="switch" aria-checked="false" data-action="notice-pin-toggle" aria-label="중요 공지"></button>
+        </div>
+        <div class="field">
+          <label class="label" for="ncBody">내용</label>
+          <textarea class="textarea" id="ncBody" style="min-height:150px" placeholder="날짜 · 장소 · 준비할 것을 한 줄씩 적어 주세요."></textarea>
+        </div>`,
+      footer: `<button class="btn btn-secondary" data-modal-close="1">취소</button><button class="btn" data-action="notice-create">올리기</button>`,
+    });
+  };
+  A["notice-pin-toggle"] = (arg, el) => {
+    if (!el) return;
+    const on = el.getAttribute("aria-checked") === "true";
+    el.setAttribute("aria-checked", on ? "false" : "true");
+  };
+  A["notice-create"] = () => {
+    if (!(store.isCouncilMember() || store.isTeacher())) return;
+    const title = U.byId("ncTitle")?.value.trim();
+    const body = U.byId("ncBody")?.value.trim();
+    const deptId = U.byId("ncDept")?.value || null;
+    const type = U.byId("ncType")?.value || "공지";
+    const pinned = U.byId("ncPin")?.getAttribute("aria-checked") === "true";
+    if (!title) return UI.toast("제목을 입력해 주세요", "warn");
+    if (!body) return UI.toast("내용을 입력해 주세요", "warn");
+    store.addNotice({ title, body, deptId, type, pinned });
+    UI.closeModal();
+    S.ui.noticeFilter = "전체";
+    if (pinned) S.ui.heroIndex = 0;
+    S.app.refresh();
+    UI.toast(pinned ? "중요 공지를 올렸어요 · 홈 배너에 먼저 보여요" : "공지를 올렸어요");
+  };
+  A["event-view"] = (arg) => {
+    const e = store.state.schoolSchedule.find((x) => x.id === arg);
+    if (!e) return;
+    UI.modal({
+      title: e.title,
+      desc: `${U.dateFull(e.start)}${e.end !== e.start ? " ~ " + U.dateFull(e.end) : ""} · ${e.category}`,
+      body: h`
+        <p style="font-size:13px;line-height:1.7;color:var(--ink-2)">${e.desc || "상세 내용이 없습니다."}</p>
+        <div class="mt-12">${UI.kv("구분", e.category)}${UI.kv("D-day", U.dday(e.start))}</div>
+        <div class="callout mt-12">${icon("info")}<div>학사일정은 NEIS 학사일정 API로 자동 갱신될 예정입니다.</div></div>`,
+      footer: `<button class="btn btn-secondary" data-modal-close="1">닫기</button><a class="btn" href="#/calendar" data-modal-close="1">달력에서 보기</a>`,
+    });
+  };
+  A["timetable-info"] = () => {
+    const demo = store.classLabel(store.timetableDemo());
+    UI.modal({
+      title: "시간표 안내",
+      desc: "컴시간 알리미 연동 준비 중",
+      body: h`<p style="font-size:13px;line-height:1.7;color:var(--ink-2)">학급 시간표는 선생님들이 쓰는 <b>컴시간 알리미</b>에서 받아오도록 연결할 예정입니다. 지금 프로토타입은 ${demo} 예시 데이터로 화면을 구성했어요.</p>
+        <div class="callout mt-12">${icon("info")}<div>연동이 끝나면 위에서 고른 학년·반이 그대로 적용되어, 학급을 바꿔도 같은 화면에서 자동으로 바뀝니다. 고른 학급은 이 기기에 저장됩니다.</div></div>`,
+      footer: `<button class="btn btn-secondary" data-modal-close="1">닫기</button>`,
+    });
+  };
+  A["notice-view-open"] = A["notice-view"];
+  A["notices-read-all"] = () => { UI.closeMenu(); store.markAllNoticesRead(); S.app.refresh(); UI.toast("알림을 모두 읽음 처리했어요"); };
+  A["notice-open"] = (arg) => {
+    UI.closeMenu();
+    const n = store.notices().find((x) => x.id === arg);
+    if (!n) return;
+    store.markNoticeRead(arg);
+    if (n.href) S.router.go(n.href.replace(/^#\//, ""));
+    S.app.refresh();
+  };
+
+  /* 우산 */
+  A["umb-rent"] = () => {
+    const l = S.ui.umbLookup;
+    if (!l) return UI.toast("학번을 먼저 확인해 주세요", "warn");
+    if (store.umbrellaOf(l.studentId)) return UI.toast("이미 대여 중인 우산이 있어요", "warn");
+    const res = store.rentUmbrella(l.studentId, l.name);
+    if (!res.ok) return UI.toast(res.reason, "warn");
+    UI.toast(`${l.name} · ${res.umbrella.number}번 우산을 대여했어요`);
+    S.ui.umbLookup = null;
+    S.ui.umbReturnLookup = null;
+    S.app.refresh();
+  };
+  A["umb-return"] = () => {
+    const l = S.ui.umbReturnLookup;
+    if (!l) return UI.toast("학번을 먼저 확인해 주세요", "warn");
+    const res = store.returnUmbrellaOf(l.studentId);
+    if (!res.ok) return UI.toast(res.reason, "warn");
+    UI.toast(res.overdue ? `${res.umbrella.number}번 우산 반납 · ${res.overdue}일 연체` : `${res.umbrella.number}번 우산을 반납했어요`, res.overdue ? "warn" : "ok");
+    S.ui.umbReturnLookup = null;
+    S.ui.umbLookup = null;
+    S.app.refresh();
+  };
+  A["record-lookup"] = () => {
+    const id = U.byId("recordId")?.value.trim();
+    const res = store.penaltyOf(id);
+    if (!res) return UI.toast("명렬표에 없는 학번이에요", "warn");
+    S.ui.recordResult = { ...res, umbrella: store.umbrellaOf(id) };
+    S.app.refresh();
+  };
+
+  /* Ask */
+  A["ask-submit"] = () => {
+    const text = U.byId("askText")?.value.trim();
+    const category = U.byId("askCategory")?.value;
+    const grade = U.byId("askGrade")?.value;
+    if (!text || text.length < 10) return UI.toast("질문을 10자 이상 적어 주세요", "warn");
+    const { ticket } = store.addAsk({ category, question: text, grade });
+    S.ui.askTicket = ticket;
+    S.app.refresh();
+    UI.toast("질문을 접수했어요");
+  };
+  A["ask-again"] = () => { S.ui.askTicket = null; S.app.refresh(); };
+  A["ask-answer-open"] = (arg) => {
+    const a = store.state.rights.asks.find((x) => x.id === arg);
+    if (!a) return;
+    UI.modal({
+      title: "답변 작성",
+      desc: `${a.category} · ${a.anon}`,
+      size: "modal-lg",
+      body: h`
+        <div class="ask-a" style="margin-top:0"><b>질문</b>${a.question}</div>
+        <div class="field mt-16">
+          <label class="label" for="askAnswerText">답변</label>
+          <textarea class="textarea" id="askAnswerText" style="min-height:120px" placeholder="사실 확인 후 답변을 적어주세요.">${a.answer || ""}</textarea>
+          <div class="helper">게시하면 전교생 Ask 화면에 익명으로 표시됩니다.</div>
+        </div>`,
+      footer: h`
+        <button class="btn btn-secondary" data-modal-close="1">취소</button>
+        <button class="btn btn-secondary" data-action="ask-answer-save" data-arg="${a.id}|0">검토중 저장</button>
+        <button class="btn" data-action="ask-answer-save" data-arg="${a.id}|1">게시</button>`,
+    });
+  };
+  A["ask-answer-save"] = (arg) => {
+    const [id, publish] = String(arg).split("|");
+    const text = U.byId("askAnswerText")?.value.trim();
+    if (!text) return UI.toast("답변을 입력해 주세요", "warn");
+    store.answerAsk(id, text, publish === "1");
+    UI.closeModal();
+    S.app.refresh();
+    UI.toast(publish === "1" ? "답변을 게시했어요" : "검토중으로 저장했어요");
+  };
+
+  /* ── 선도부 ──────────────────────────────────────────── */
+  A["sd-add"] = () => {
+    const id = U.byId("sdId")?.value.trim();
+    const type = U.byId("sdType")?.value || "급식";
+    const res = store.addRecord({ studentId: id, type });
+    if (!res.ok) return UI.toast(res.reason, "warn");
+    S.ui.sdLookup = null;
+    S.app.refresh();
+    UI.toast(`${res.name} · ${type}선도 기록 ${res.record.count}회`);
+  };
+  A["sd-plus"] = (arg) => { store.adjustRecord(arg, 1); S.app.refresh(); };
+  A["sd-minus"] = (arg) => { store.adjustRecord(arg, -1); S.app.refresh(); };
+  A["sd-del"] = (arg) => { store.removeRecord(arg); S.app.refresh(); UI.toast("기록을 삭제했어요"); };
+  A["sd-umbrella-return"] = (arg) => {
+    store.returnUmbrella(Number(arg));
+    S.app.refresh();
+    UI.toast(`${arg}번 우산을 반납 처리했어요`);
+  };
+  A["duty-export"] = () => UI.toast("근무표 내려받기는 실제 배포에서 동작합니다.");
+
+  /* ── 선도 근무 조 편성 (A~H조 고정) ─────────────────── */
+  function dutyRosterModal(team, opts = {}) {
+    if (!store.canEdit("seondo")) return UI.toast("선도부만 조원을 정할 수 있어요", "warn");
+    const lunch = store.state.seondo.duty.lunch;
+    if (!lunch.teams.includes(team)) return;
+    const chosen = new Set(store.dutyRoster(team));
+    const max = lunch.perDay || 2;
+    const idx = lunch.teams.indexOf(team);
+    const dayName = ["월", "화", "수", "목"][idx % 4] || "";
+    /* 다른 조에 이미 들어간 학생 — 조끼리 겹치지 않게 고를 수 없게 둔다. */
+    const busyIn = {};
+    lunch.teams.forEach((t) => {
+      if (t === team) return;
+      store.dutyRoster(t).forEach((id) => { busyIn[id] = t; });
+    });
+    const groups = store.state.departments.map((dept) => ({
+      dept,
+      list: store.usersInDept(dept.id),
+    })).filter((g) => g.list.length);
+    const unassigned = store.approvedUsers().filter((u) => !u.deptId && u.role !== "teacher");
+    UI.modal({
+      title: `${team} 조원 — ${dayName}요일 급식선도`,
+      desc: `${max}명까지 정할 수 있어요. 저장하면 ${team}가 서는 모든 주에 그대로 적용되고, 다음에 바꿀 때까지 유지됩니다.`,
+      body: h`
+        <div class="duty-pick">
+          <p class="dp-hint">${icon("info")} 다른 조에 들어간 학생은 조끼리 겹치지 않게 고를 수 없어요.</p>
+          ${groups.map((g) => h`
+            <div class="dp-group">
+              <div class="dp-label" data-dept="${g.dept.id}"><span class="dot"></span>${g.dept.name}</div>
+              ${g.list.map((u) => h`
+                <label class="dp-row ${busyIn[u.id] && !chosen.has(u.id) ? "is-busy" : ""}">
+                  <input type="checkbox" value="${u.id}" ${chosen.has(u.id) ? "checked" : ""} ${busyIn[u.id] && !chosen.has(u.id) ? "disabled" : ""}>
+                  ${UI.avatar(u, "avatar-sm")}
+                  <span class="dp-name">${u.name}<em>${busyIn[u.id] && !chosen.has(u.id) ? busyIn[u.id] + " 소속" : u.position}</em></span>
+                </label>`)}
+            </div>`)}
+          ${unassigned.length ? h`
+            <div class="dp-group">
+              <div class="dp-label"><span class="dot"></span>부서 없음</div>
+              ${unassigned.map((u) => h`
+                <label class="dp-row ${busyIn[u.id] && !chosen.has(u.id) ? "is-busy" : ""}">
+                  <input type="checkbox" value="${u.id}" ${chosen.has(u.id) ? "checked" : ""} ${busyIn[u.id] && !chosen.has(u.id) ? "disabled" : ""}>
+                  ${UI.avatar(u, "avatar-sm")}
+                  <span class="dp-name">${u.name}<em>${busyIn[u.id] && !chosen.has(u.id) ? busyIn[u.id] + " 소속" : (u.position || "학생회")}</em></span>
+                </label>`)}
+            </div>` : ""}
+        </div>`,
+      footer: h`
+        <button class="btn btn-secondary" data-modal-close="1">취소</button>
+        ${chosen.size ? h`<button class="btn btn-ghost" data-action="duty-clear" data-arg="${team}">조원 비우기</button>` : ""}
+        <button class="btn" data-action="duty-save" data-arg="${team}">${icon("check")} 저장</button>`,
+    });
+  }
+
+  A["duty-assign"] = (arg) => {
+    /* 날짜를 눌러도 그 요일의 조(팀) 편성을 연다 — 조원은 날짜가 아니라 조에 붙어 있다. */
+    const team = store.dutyTeamForDate(String(arg || ""));
+    if (!team) return UI.toast("주말에는 급식선도가 없어요", "warn");
+    dutyRosterModal(team);
+  };
+  A["duty-edit-team"] = (arg) => dutyRosterModal(String(arg || ""));
+  A["duty-save"] = (arg) => {
+    const team = String(arg || "");
+    const lunch = store.state.seondo.duty.lunch;
+    const max = lunch.perDay || 2;
+    let ids = U.qsa(".duty-pick input:checked").map((b) => b.value);
+    if (ids.length > max) return UI.toast(`한 조는 ${max}명까지예요`, "warn");
+    /* 조끼리 겹치지 않게 — 다른 조 명단에 있는 학생은 뺀다. */
+    const others = new Set();
+    lunch.teams.forEach((t) => { if (t !== team) store.dutyRoster(t).forEach((id) => others.add(id)); });
+    const dropped = ids.filter((id) => others.has(id));
+    if (dropped.length) ids = ids.filter((id) => !others.has(id));
+    store.setDutyRoster(team, ids);
+    UI.closeModal();
+    S.app.refresh();
+    if (dropped.length) UI.toast(`${dropped.length}명은 다른 조에 있어서 빼고 저장했어요. 조끼리 겹치지 않게 해 주세요.`, "warn");
+    else UI.toast(ids.length ? `${team} 조원 ${ids.length}명을 저장했어요 · 바꿀 때까지 그대로 적용돼요` : `${team} 조원을 비웠어요`);
+  };
+  A["duty-clear"] = (arg) => {
+    store.setDutyRoster(String(arg || ""), []);
+    UI.closeModal();
+    S.app.refresh();
+    UI.toast(`${arg} 조원을 비웠어요`);
+  };
+  A["duty-day"] = (arg) => UI.toast(`${U.dateLabel(arg)} 근무는 선도부가 정합니다`);
+
+  /* ── 아침선도 기록 (원본 SGMS morning.html 그대로) ────── */
+  A["morning-add"] = () => {
+    const id = (U.byId("mnId")?.value || "").trim();
+    const name = (U.byId("mnName")?.value || "").trim();
+    const radio = document.querySelector('input[name="mnReason"]:checked');
+    let reason = radio ? radio.value : "정복미착용";
+    let score = radio ? Number(radio.dataset.score || 0) : 1;
+    if (reason === "기타") {
+      reason = (U.byId("mnCustomReason")?.value || "").trim();
+      score = Number(U.byId("mnCustomScore")?.value || 0);
+      if (!reason || !score) return UI.toast("사유와 점수를 모두 입력해주세요.", "warn");
+    } else if (reason === "정복미착용") {
+      score = 1;
+    } else if (reason === "사복착용") {
+      score = 2;
+    }
+    const res = store.morningAdd({ studentId: id, studentName: name, reason, score });
+    if (!res.ok) return UI.toast(res.reason, "warn");
+    S.ui.morningReason = "정복미착용";
+    S.app.refresh();
+    UI.toast(`${res.record.studentName} · ${res.record.reason} ${res.record.score}점을 기록했어요`);
+  };
+  A["morning-del"] = (arg) => {
+    const rec = (store.state.seondo.morningRecords || []).find((r) => r.id === arg);
+    if (!rec) return;
+    UI.confirm({
+      title: "이 기록을 삭제할까요?",
+      desc: `${rec.studentName}(${rec.studentId}) · ${rec.reason} ${rec.score}점`,
+      confirmLabel: "삭제",
+      danger: true,
+      onConfirm() {
+        store.morningRemove(arg);
+        S.app.refresh();
+        UI.toast("기록을 삭제했어요");
+      },
+    });
+  };
+  A["morning-clear"] = () => {
+    UI.confirm({
+      title: "아침선도 기록을 모두 삭제할까요?",
+      desc: "이 작업은 되돌릴 수 없습니다.",
+      confirmLabel: "전체 삭제",
+      danger: true,
+      onConfirm() {
+        store.morningClear();
+        S.app.refresh();
+        UI.toast("아침선도 기록을 모두 지웠어요");
+      },
+    });
+  };
+
+  /* ── 급식선도 기록 (원본 SGMS lunch.html 그대로) ─────── */
+  const LUNCH_DELETE_PW = "0531"; /* 원본 lunch.html과 같은 전체 삭제 비밀번호 */
+  A["lunch-register"] = () => {
+    const id = (U.byId("luId")?.value || "").trim();
+    const name = (U.byId("luName")?.value || "").trim();
+    const res = store.lunchRegister({ studentId: id, studentName: name });
+    if (!res.ok) return UI.toast(res.reason, "warn");
+    S.app.refresh();
+    UI.toast(`${res.entry.studentName} · ${res.entry.count}회로 등록했어요`);
+  };
+  A["lunch-select"] = (arg) => {
+    S.ui.lunchSel = S.ui.lunchSel === arg ? null : arg;
+    S.app.refresh();
+  };
+  A["lunch-deselect"] = () => {
+    S.ui.lunchSel = null;
+    S.app.refresh();
+  };
+  A["lunch-plus"] = (arg) => {
+    const cur = store.lunchAdjust(arg, 1);
+    if (!cur) S.ui.lunchSel = null;
+    S.app.refresh();
+    if (cur) UI.toast(`${cur.studentName} · ${cur.count}회`);
+  };
+  A["lunch-minus"] = (arg) => {
+    const cur = store.lunchAdjust(arg, -1);
+    S.app.refresh();
+    if (!cur) {
+      S.ui.lunchSel = null;
+      S.app.refresh();
+      UI.toast("0회가 되어 목록에서 지웠어요");
+    } else {
+      UI.toast(`${cur.studentName} · ${cur.count}회`);
+    }
+  };
+  A["lunch-grant"] = (arg) => {
+    const entry = store.lunchEntry(arg);
+    if (!entry) return;
+    const penalty = Math.floor((entry.count || 0) / 2);
+    if (penalty === 0) return UI.toast("2회 이상이어야 벌점 1점을 부여할 수 있어요", "warn");
+    const remain = (entry.count || 0) % 2;
+    UI.confirm({
+      title: `${entry.studentName} 학생에게 벌점 ${penalty}점을 부여할까요?`,
+      desc: `처리 후 남는 횟수는 ${remain}회입니다.`,
+      confirmLabel: "부여",
+      onConfirm() {
+        const res = store.lunchGrant(arg);
+        if (!res.ok) return UI.toast(res.reason, "warn");
+        if (res.remain === 0) S.ui.lunchSel = null;
+        S.app.refresh();
+        UI.toast(`${res.name} · 벌점 ${res.penalty}점을 부여했어요 (남은 ${res.remain}회)`);
+      },
+    });
+  };
+  A["lunch-clear"] = () => {
+    UI.modal({
+      title: "급식선도 목록 전체 삭제",
+      desc: "원본 화면과 같이 비밀번호가 필요합니다. 이 작업은 되돌릴 수 없어요.",
+      body: h`
+        <div class="field">
+          <label class="label" for="luPw">비밀번호</label>
+          <input class="input" id="luPw" type="password" inputmode="numeric" placeholder="비밀번호" autocomplete="off">
+        </div>`,
+      footer: h`
+        <button class="btn btn-secondary" data-modal-close="1">취소</button>
+        <button class="btn btn-danger" data-action="lunch-clear-confirm">전체 삭제</button>`,
+    });
+  };
+  A["lunch-clear-confirm"] = () => {
+    const pw = (U.byId("luPw")?.value || "").trim();
+    if (pw !== LUNCH_DELETE_PW) return UI.toast("비밀번호가 틀렸습니다.", "warn");
+    store.lunchClear();
+    S.ui.lunchSel = null;
+    UI.closeModal();
+    S.app.refresh();
+    UI.toast("급식선도 목록을 모두 지웠어요");
+  };
+
+  /* ── 홍보부 ──────────────────────────────────────────── */
+  A["promo-req-advance"] = (arg) => { store.advanceRequest(arg); S.app.refresh(); };
+  A["promo-video-advance"] = (arg) => { store.advanceVideo(arg); S.app.refresh(); };
+  A["promo-add-post"] = () => {
+    UI.modal({
+      title: "콘텐츠 추가",
+      desc: "인스타그램·유튜브 게시 일정을 캘린더에 추가합니다.",
+      body: h`
+        <div class="field"><label class="label" for="postTitle">제목</label><input class="input" id="postTitle" placeholder="예: 체육제 응원 영상"></div>
+        <div class="field-row">
+          <div class="field"><label class="label" for="postChannel">채널</label><select class="select" id="postChannel"><option value="ig">인스타그램</option><option value="yt">유튜브</option></select></div>
+          <div class="field"><label class="label" for="postDate">게시일</label><input class="input" id="postDate" type="date" value="${U.ymd(U.day(3))}"></div>
+        </div>`,
+      footer: `<button class="btn btn-secondary" data-modal-close="1">취소</button><button class="btn" data-action="promo-post-save">추가</button>`,
+    });
+  };
+  A["promo-post-save"] = () => {
+    const title = U.byId("postTitle")?.value.trim();
+    if (!title) return UI.toast("제목을 입력해 주세요", "warn");
+    store.addPost({ title, channel: U.byId("postChannel").value, date: U.byId("postDate").value });
+    UI.closeModal();
+    S.app.refresh();
+    UI.toast("콘텐츠를 추가했어요");
+  };
+  A["promo-add-video"] = () => UI.toast("영상 추가는 실제 배포에서 동작합니다.");
+
+  /* ── 총무부 ──────────────────────────────────────────── */
+  A["budget-select"] = (arg) => {
+    S.ui.budgetEventId = arg;
+    const route = S.router.parse();
+    if (!route.tab || route.tab === "overview") S.router.go(`dept/budget/event`);
+    else S.app.refresh();
+  };
+  A["budget-add"] = (arg) => {
+    const label = U.byId("biLabel")?.value.trim();
+    const unit = Number(U.byId("biUnit")?.value);
+    const qty = Number(U.byId("biQty")?.value);
+    if (!label) return UI.toast("항목 이름을 입력해 주세요", "warn");
+    if (!unit || unit <= 0) return UI.toast("단가를 입력해 주세요", "warn");
+    store.addBudgetItem(arg, { label, unit, qty: qty || 1 });
+    S.app.refresh();
+    UI.toast("예산 항목을 추가했어요");
+  };
+  A["budget-del"] = (arg) => {
+    const [eventId, itemId] = String(arg).split("|");
+    store.removeBudgetItem(eventId, itemId);
+    S.app.refresh();
+  };
+  A["budget-toggle"] = (arg) => {
+    const [eventId, itemId] = String(arg).split("|");
+    store.toggleSpent(eventId, itemId);
+    S.app.refresh();
+  };
+  A["budget-export"] = () => UI.toast("예산표 내려받기는 실제 배포에서 동작합니다.");
+  A["budget-add-event"] = () => UI.toast("새 행사 예산은 총무부장이 추가합니다.");
+  /* 예산 합산 — 연간 총 예산 수정 · 합산표 CSV/인쇄 · 예산안으로 이동 */
+  A["budget-edit-total"] = () => {
+    UI.modal({
+      title: "학생회 총 예산",
+      desc: "올해 학생회 예산을 적으면 누적 사용액·잔액이 바로 다시 계산됩니다.",
+      body: h`
+        <div class="field">
+          <label class="label" for="bdTotal">총 예산 (원)</label>
+          <input class="input" id="bdTotal" inputmode="numeric" value="${store.budgetTotal()}" placeholder="예: 4500000">
+          <div class="helper">물품 주문 보고서의 합계금액과 비교해 사용률을 보여 줍니다.</div>
+        </div>`,
+      footer: h`<button class="btn btn-secondary" data-modal-close="1">취소</button>
+        <button class="btn" data-action="budget-save-total">저장</button>`,
+    });
+  };
+  A["budget-save-total"] = () => {
+    const v = Number(String(U.byId("bdTotal")?.value || "").replace(/[^\d]/g, ""));
+    if (!Number.isFinite(v)) return UI.toast("금액을 숫자로 적어 주세요", "warn");
+    store.setBudgetTotal(v);
+    UI.closeModal();
+    S.app.refresh();
+    UI.toast("총 예산을 저장했어요");
+  };
+  A["budget-open-report"] = (arg) => {
+    S.ui.orderReportId = arg;
+    S.router.go("dept/budget/workspace");
+  };
+  A["budget-summary-csv"] = () => {
+    if (!S.summaryCsv) return;
+    const rows = S.summaryRows();
+    S.downloadFile(`${store.state.budget?.year || new Date().getFullYear()}학년도 학생회 예산 합산.csv`, S.summaryCsv(rows, store.budgetTotal()), "text/csv;charset=utf-8");
+    UI.toast("합산표를 CSV로 내려받았어요");
+  };
+  A["budget-summary-print"] = () => {
+    UI.toast("인쇄 창에서 'PDF로 저장'을 고르면 파일로 받을 수 있어요");
+    setTimeout(() => window.print(), 150);
+  };
+
+  /* ── 총무부 · 물품 주문 보고서 ─────────────────────────── */
+  A["order-report-select"] = (arg) => {
+    S.ui.orderReportId = arg;
+    S.app.refresh();
+  };
+  A["order-add-report"] = () => {
+    UI.modal({
+      title: "새 물품 주문 보고서",
+      desc: "행사 이름을 적으면 「행사명 물품 주문 보고서」로 만들어집니다.",
+      body: h`
+        <div class="field">
+          <label class="label" for="orderEvent">행사명</label>
+          <input class="input" id="orderEvent" placeholder="예: 2026 체육제" autocomplete="off">
+          <div class="helper">나중에 보고서 안에서 언제든 고칠 수 있습니다.</div>
+        </div>`,
+      footer: `<button class="btn btn-secondary" data-modal-close="1">취소</button><button class="btn" data-action="order-report-create">만들기</button>`,
+    });
+  };
+  A["order-report-create"] = () => {
+    const name = U.byId("orderEvent")?.value.trim();
+    if (!name) return UI.toast("행사명을 입력해 주세요", "warn");
+    const rep = store.addOrderReport(name);
+    S.ui.orderReportId = rep.id;
+    UI.closeModal();
+    S.app.refresh();
+    UI.toast(`「${store.orderTitle(rep)}」를 만들었어요`);
+  };
+  A["order-add-row"] = (arg) => {
+    const row = store.addOrderRow(arg);
+    if (!row) return;
+    S.app.refresh();
+    const input = U.byId(`orName-${row.id}`);
+    if (input) input.focus();
+    UI.toast("항목을 추가했어요");
+  };
+  A["order-del-row"] = (arg) => {
+    const [reportId, rowId] = String(arg).split("|");
+    store.removeOrderRow(reportId, rowId);
+    S.app.refresh();
+    UI.toast("항목을 지웠어요");
+  };
+  A["order-total-reset"] = (arg) => {
+    const [reportId, rowId] = String(arg).split("|");
+    store.updateOrderRow(reportId, rowId, { total: null });
+    S.app.refresh();
+    UI.toast("수량 × 단가 + 배송비로 다시 계산했어요");
+  };
+  A["order-del-report"] = (arg) => {
+    const rep = store.orderReport(arg);
+    if (!rep) return;
+    UI.confirm({
+      title: "이 보고서를 삭제할까요?",
+      desc: `「${store.orderTitle(rep)}」와 항목 ${rep.rows.length}개가 함께 지워집니다. 되돌릴 수 없어요.`,
+      confirmLabel: "삭제",
+      danger: true,
+      onConfirm() {
+        store.removeOrderReport(arg);
+        S.ui.orderReportId = null;
+        S.app.refresh();
+        UI.toast("보고서를 삭제했어요");
+      },
+    });
+  };
+  A["order-csv"] = (arg) => {
+    const rep = store.orderReport(arg);
+    if (!rep) return;
+    S.exportOrderCsv(rep);
+    UI.toast("엑셀용 CSV를 만들었어요");
+  };
+  A["order-print"] = () => {
+    UI.toast("인쇄 창에서 'PDF로 저장'을 고르면 파일로 받을 수 있어요");
+    setTimeout(() => window.print(), 150);
+  };
+
+  /* ── 문예부 ──────────────────────────────────────────── */
+  A["poster-open"] = (arg) => S.views.posterModal(arg);
+  A["poster-download"] = (arg) => {
+    const p = store.poster(arg);
+    if (!p) return;
+    S.downloadPoster(p);
+    UI.toast("포스터 파일을 내려받았어요");
+  };
+  A["arts-req-advance"] = (arg) => {
+    const r = store.state.arts.requests.find((x) => x.id === arg);
+    if (!r) return;
+    r.status = r.status === "open" ? "working" : r.status === "working" ? "done" : "done";
+    store.save();
+    S.app.refresh();
+  };
+  A["arts-feedback-add"] = (arg) => {
+    const text = U.byId("fbText")?.value.trim();
+    if (!text) return UI.toast("피드백을 입력해 주세요", "warn");
+    store.state.arts.feedback.push({
+      id: U.uid("f"),
+      posterId: arg,
+      authorId: store.me().id,
+      text,
+      at: new Date().toISOString(),
+      version: "v2",
+    });
+    store.save();
+    S.app.refresh();
+    UI.toast("피드백을 남겼어요");
+  };
+  A["feedback-select"] = (arg) => { S.ui.feedbackPoster = arg; S.app.refresh(); };
+  A["arts-new"] = () => UI.toast("새 포스터 요청은 제작 요청 탭에서 받습니다.");
+
+  /* ── 기획부 ──────────────────────────────────────────── */
+  A["proposal-new"] = () => {
+    UI.modal({
+      title: "새 기획서",
+      desc: "템플릿을 고르면 기본 목차가 채워집니다.",
+      body: h`
+        <div class="field"><label class="label" for="npTitle">행사 이름</label><input class="input" id="npTitle" placeholder="예: 신입생 환영회"></div>
+        <div class="field"><label class="label" for="npTemplate">템플릿</label>
+          <select class="select" id="npTemplate">
+            <option value="sports">체육 행사</option>
+            <option value="concert">공연 · 음악회</option>
+            <option value="campaign">캠페인</option>
+            <option value="welcome">환영회</option>
+          </select>
+        </div>`,
+      footer: `<button class="btn btn-secondary" data-modal-close="1">취소</button><button class="btn" data-action="proposal-create">기획서 만들기</button>`,
+    });
+  };
+  A["proposal-create"] = () => {
+    const title = U.byId("npTitle")?.value.trim();
+    if (!title) return UI.toast("행사 이름을 입력해 주세요", "warn");
+    const p = store.addProposal({ title, template: U.byId("npTemplate").value });
+    UI.closeModal();
+    S.router.go(`dept/planning/${p.id}`);
+    S.app.refresh();
+    UI.toast("새 기획서를 만들었어요");
+  };
+  function readProposalForm() {
+    const val = (id) => U.byId(id)?.value;
+    const written = val("pfWritten");
+    return {
+      title: (val("pfTitle") || "").trim(),
+      place: val("pfPlace") || "",
+      eventDate: val("pfStart") || undefined,
+      endDate: val("pfEnd") || undefined,
+      teacher: val("pfTeacher") || "",
+      writtenAt: written ? new Date(written + "T09:00:00").toISOString() : undefined,
+      sections: {
+        purpose: (val("pfPurpose") || "").trim(),
+        content: (val("pfContent") || "").trim(),
+        effect: (val("pfEffect") || "").trim(),
+        requests: (val("pfRequests") || "").trim(),
+      },
+    };
+  }
+  A["proposal-save"] = (arg) => {
+    const form = readProposalForm();
+    if (!form.title) return UI.toast("행사명을 적어 주세요", "warn");
+    store.saveProposal(arg, form);
+    S.app.refresh();
+    UI.toast("임시 저장했어요");
+  };
+  A["proposal-print"] = () => {
+    UI.toast("인쇄 창에서 'PDF로 저장'을 고르면 파일로 받을 수 있어요");
+    setTimeout(() => window.print(), 150);
+  };
+  A["proposal-submit"] = (arg) => {
+    const p = store.proposal(arg);
+    if (!p) return;
+    const editing = S.router.parse().name === "dept" && S.router.parse().tab === arg;
+    if (editing && U.byId("pfTitle")) {
+      const form = readProposalForm();
+      if (!form.title) return UI.toast("행사명을 적어 주세요", "warn");
+      if (!form.sections.purpose) return UI.toast("시행목적을 적어 주세요", "warn");
+      store.saveProposal(arg, form);
+    }
+    UI.confirm({
+      title: "기획서를 제출할까요?",
+      desc: "제출하면 선생님 결재함으로 이동하고, 승인 전까지 수정할 수 있어요.",
+      confirmLabel: "제출",
+      onConfirm() {
+        store.submitProposal(arg);
+        UI.toast("선생님께 기획서를 제출했어요");
+        S.router.go("dept/planning/review");
+        S.app.refresh();
+      },
+    });
+  };
+  A["proposal-review"] = (arg) => {
+    const [id, preset] = String(arg).split("|");
+    const p = store.proposal(id);
+    if (!p) return;
+    UI.modal({
+      title: `${p.title} 결재`,
+      desc: "승인 또는 수정 요청을 남깁니다.",
+      size: "modal-lg",
+      body: h`
+        <div class="review-meta">${[U.dateLabel(p.eventDate), p.place].filter((t) => String(t || "").trim()).join(" · ")}</div>
+        <p class="muted" style="font-size:12.5px;line-height:1.65;margin-top:8px">${p.summary}</p>
+        <div class="field mt-16">
+          <label class="label" for="reviewText">피드백</label>
+          <textarea class="textarea" id="reviewText" placeholder="예: 안전 인원 부분을 보완해서 다시 올려주세요.">${p.feedback[p.feedback.length - 1]?.decision === "revision" ? p.feedback[p.feedback.length - 1].text : ""}</textarea>
+        </div>`,
+      footer: h`
+        <button class="btn btn-secondary" data-modal-close="1">취소</button>
+        <button class="btn btn-secondary" data-action="proposal-review-save" data-arg="${id}|revision">수정 요청</button>
+        <button class="btn" data-action="proposal-review-save" data-arg="${id}|approved">승인</button>`,
+    });
+  };
+  A["proposal-review-save"] = (arg) => {
+    const [id, decision] = String(arg).split("|");
+    const text = U.byId("reviewText")?.value.trim();
+    if (!text) return UI.toast("피드백을 남겨 주세요", "warn");
+    store.reviewProposal(id, decision, text);
+    UI.closeModal();
+    S.app.refresh();
+    UI.toast(decision === "approved" ? "기획서를 승인했어요" : "수정 요청을 보냈어요");
+  };
+
+  /* ── 메시지 ──────────────────────────────────────────── */
+  /* 새 메시지 처리 — 배지·알림 목록을 갱신하고, 다른 화면을 보고 있으면 인앱 배너를 띄운다. */
+  S.onIncomingMessage = function (payload) {
+    if (!payload) return;
+    const me = store.me();
+    if (!me || payload.sender?.id === me.id) return;
+    const route = S.router.parse();
+    const viewing = route.name === "messages" && route.param === payload.channel.id;
+    S.app.refresh();                      /* 배지·알림 개수 갱신 */
+    if (viewing) {
+      store.markRead(payload.channel.id);
+      return;
+    }
+    if (!store.messageAlerts() || store.isChannelMuted(payload.channel.id)) return;
+    const title = payload.channel.type === "dm" ? `${payload.sender?.name || "새"} 님` : store.channelTitle(payload.channel);
+    const text = `${payload.sender?.name || "학생회"}: ${payload.message.text}`;
+    UI.alertBanner({
+      title: `${title} 새 메시지`,
+      body: text,
+      onClick: () => S.router.go("messages/" + payload.channel.id),
+    });
+    if ("Notification" in window && Notification.permission === "granted") {
+      try {
+        new Notification(`${title} 새 메시지`, { body: text, tag: "sgms-" + payload.channel.id });
+      } catch (e) { /* 일부 브라우저는 페이지 알림을 막는다 — 인앱 배너로 대신한다 */ }
+    }
+  };
+
+  function sendMessage(channelId) {
+    const input = U.byId("msgInput");
+    const text = input?.value.trim();
+    if (!text) return;
+    store.sendMessage(channelId, text);
+    input.value = "";
+    S.app.refresh();
+    const body = U.byId("chatBody");
+    if (body) body.scrollTop = body.scrollHeight;
+  }
+  A["msg-send"] = (arg) => sendMessage(arg);
+  A.chat = (arg) => sendMessage(arg);
+  A["chat-info"] = (arg) => S.views.chatInfoModal(arg);
+  /* 방별 알림 끄기/켜기 · 브라우저 알림 허용 */
+  A["chat-mute"] = (arg) => {
+    const on = store.toggleChannelMute(arg);
+    UI.closeModal();
+    S.app.refresh();
+    UI.toast(on ? "이 대화 알림을 켰어요" : "이 대화 알림을 껐어요");
+  };
+  A["enable-browser-notify"] = () => {
+    if (!("Notification" in window)) return UI.toast("이 브라우저는 알림을 지원하지 않아요", "warn");
+    if (Notification.permission === "granted") return UI.toast("브라우저 알림이 이미 켜져 있어요");
+    Notification.requestPermission().then((p2) => {
+      UI.toast(p2 === "granted" ? "브라우저 알림을 켰어요" : "알림 권한이 허용되지 않았어요", p2 === "granted" ? "ok" : "warn");
+    }).catch(() => UI.toast("브라우저 알림을 켜지 못했어요", "warn"));
+  };
+  A["toggle-message-alerts"] = () => {
+    UI.closeMenu();
+    const on = store.setMessageAlerts(!store.messageAlerts());
+    S.app.refresh();
+    UI.toast(on ? "메시지 알림을 켰어요" : "메시지 알림을 껐어요");
+  };
+  /* 데모 — 지금 들어온 새 메시지처럼 배지·알림 기록·인앱 배너를 한 번에 확인한다. */
+  A["message-alert-test"] = () => {
+    UI.closeMenu();
+    const me = store.me();
+    if (!me) return UI.toast("로그인이 필요해요", "warn");
+    const list = store.channelsForMe();
+    const ch = list.find((c) => c.type === "dm") || list.find((c) => c.type === "group")
+      || list.find((c) => c.type === "dept") || list.find((c) => c.type === "all");
+    if (!ch) return UI.toast("알림을 보낼 대화가 없어요", "warn");
+    const others = store.participants(ch).filter((id) => id !== me.id);
+    const sender = store.user(others[0]) || store.approvedUsers().find((u) => u.id !== me.id);
+    const payload = store.incomingMessage(ch.id, sender?.id, "새 메시지 알림 테스트입니다. 위쪽 배너를 눌러 보세요.");
+    if (payload) S.onIncomingMessage(payload);
+  };
+  /* 스와이프로 드러난 삭제 버튼 — 확인 창을 한 번 거친 뒤 방과 메시지를 지운다. */
+  A["chat-delete"] = (arg) => {
+    const ch = store.channel(arg);
+    if (!ch) return;
+    if (!store.canDeleteChannel(ch)) return UI.toast("기본 채널은 삭제할 수 없어요", "warn");
+    const title = store.channelTitle(ch);
+    const group = ch.type === "group";
+    UI.confirm({
+      title: group ? "이 그룹방을 삭제할까요?" : "이 대화를 삭제할까요?",
+      desc: group
+        ? `‘${title}’ 그룹방과 대화가 목록에서 모두 사라져요. 되돌릴 수 없어요.`
+        : `${title} 님과의 1:1 대화와 메시지가 모두 사라져요. 되돌릴 수 없어요.`,
+      confirmLabel: "삭제",
+      danger: true,
+      onConfirm() {
+        const route = S.router.parse();
+        const wasOpen = route.name === "messages" && route.param === ch.id;
+        store.removeChannel(ch.id);
+        if (wasOpen) S.router.go("messages");
+        S.app.refresh();
+        UI.toast(group ? "그룹방을 삭제했어요" : "대화를 삭제했어요");
+      },
+    });
+  };
+  A["composer-attach"] = () => UI.toast("파일 첨부는 실제 Firebase Storage 연결 후 동작합니다.");
+
+  /* ── 새 대화 (1:1 · 프로젝트 그룹) ──────────────────── */
+  A["chat-new"] = () => {
+    if (!store.canChat()) return UI.toast("메시지는 학생회 임원과 선생님만 쓸 수 있어요", "warn");
+    S.ui.chatNew = { mode: "dm", name: "", picks: [] };
+    S.views.newChatModal();
+  };
+  A["chat-new-mode"] = (arg) => {
+    const st = S.ui.chatNew || (S.ui.chatNew = { mode: "dm", name: "", picks: [] });
+    const nameInput = U.byId("chatGroupName");
+    if (nameInput) st.name = nameInput.value;
+    const picks = U.qsa('input[name="chatPick"]:checked').map((b) => b.value);
+    if (picks.length) st.picks = picks;
+    st.mode = arg === "group" ? "group" : "dm";
+    UI.closeAll();
+    S.views.newChatModal();
+  };
+  A["chat-pick-dm"] = (arg) => {
+    const other = store.user(arg);
+    if (!other) return;
+    const had = store.dmWith(other.id);
+    const ch = store.createDm(other.id);
+    if (!ch) return;
+    S.ui.chatNew = null;
+    UI.closeAll();
+    S.router.go("messages/" + ch.id);
+    S.app.refresh();
+    UI.toast(had ? `${other.name} 님과의 대화로 이동했어요` : `${other.name} 님과의 1:1 대화를 열었어요`);
+  };
+  A["chat-create-group"] = () => {
+    const st = S.ui.chatNew || {};
+    const name = (U.byId("chatGroupName")?.value || st.name || "").trim();
+    const picks = U.qsa('input[name="chatPick"]:checked').map((b) => b.value);
+    if (!name) {
+      UI.toast("방 이름을 먼저 적어 주세요", "warn");
+      U.byId("chatGroupName")?.focus();
+      return;
+    }
+    if (!picks.length) return UI.toast("함께할 사람을 한 명 이상 골라 주세요", "warn");
+    const ch = store.createGroup(name, picks);
+    if (!ch) return;
+    S.ui.chatNew = null;
+    UI.closeAll();
+    S.router.go("messages/" + ch.id);
+    S.app.refresh();
+    UI.toast(`‘${name}’ 그룹방을 만들었어요 · ${ch.participantIds.length}명`);
+  };
+
+  /* ── 아카이브 ────────────────────────────────────────── */
+  A["archive-download"] = () => UI.toast("파일 다운로드는 실제 Storage 연결 후 동작합니다.");
+  A["archive-info"] = (arg) => S.views.archiveInfoModal(arg);
+  A["archive-upload"] = () => UI.toast("자료 업로드는 실제 Firebase Storage 연결 후 동작합니다.");
+  A["archive-list"] = () => UI.toast("목록 보기는 다음 버전에서 추가됩니다.");
+
+  /* ── 개인 D-Day · 시간표 ─────────────────────────────── */
+  A["dday-add"] = () => {
+    UI.modal({
+      title: "내 D-Day 추가",
+      desc: "수행평가·시험·과제를 개인 일정으로 등록합니다.",
+      body: h`
+        <div class="field"><label class="label" for="ddTitle">일정 이름</label><input class="input" id="ddTitle" placeholder="예: 동시대美 수행평가"></div>
+        <div class="field-row">
+          <div class="field"><label class="label" for="ddDate">날짜</label><input class="input" id="ddDate" type="date" value="${U.ymd(U.day(3))}"></div>
+          <div class="field"><label class="label" for="ddType">종류</label>
+            <select class="select" id="ddType"><option>수행평가</option><option>시험</option><option>과제</option><option>개인</option></select>
+          </div>
+        </div>
+        <div class="field"><label class="label" for="ddSubject">과목 <span class="faint">(선택)</span></label><input class="input" id="ddSubject" placeholder="예: 동시대 미술"></div>`,
+      footer: `<button class="btn btn-secondary" data-modal-close="1">취소</button><button class="btn" data-action="dday-save">추가</button>`,
+    });
+  };
+  A["dday-save"] = () => {
+    const title = U.byId("ddTitle")?.value.trim();
+    const date = U.byId("ddDate")?.value;
+    if (!title) return UI.toast("일정 이름을 입력해 주세요", "warn");
+    if (!date) return UI.toast("날짜를 선택해 주세요", "warn");
+    store.addPersonalEvent({ title, date, type: U.byId("ddType").value, subject: U.byId("ddSubject").value.trim() });
+    UI.closeModal();
+    S.app.refresh();
+    UI.toast("내 D-Day에 추가했어요");
+  };
+  A["dday-toggle"] = (arg) => { store.togglePersonalEvent(arg); S.app.refresh(); };
+  A["tt-view"] = (arg) => { S.ui.ttView = arg; S.app.refresh(); };
+  A["tt-grade"] = (arg) => {
+    const pref = store.timetablePref();
+    store.setTimetablePref(arg, pref.cls);
+    S.app.refresh();
+  };
+  A["tt-class"] = (arg) => {
+    const pref = store.timetablePref();
+    store.setTimetablePref(pref.grade, arg);
+    S.app.refresh();
+  };
+  A["tt-demo"] = () => {
+    const demo = store.timetableDemo();
+    store.setTimetablePref(demo.grade, demo.cls);
+    S.app.refresh();
+    UI.toast(`${store.classLabel(demo)} 예시 시간표로 돌아왔어요`);
+  };
+
+  /* ── 학교 소식 ─────────────────────────────────────────── */
+  A["school-news-view"] = (arg) => S.views.schoolNewsModal(arg);
+  A["school-info"] = () => {
+    const site = store.schoolSite() || {};
+    UI.modal({
+      title: site.name || "서울미술고등학교",
+      desc: "학교 대표 정보",
+      body: h`
+        <div>
+          ${UI.kv("주소", site.address || "—")}
+          ${UI.kv("대표전화", site.phoneNote || site.phone || "—")}
+          ${UI.kv("팩스", site.fax || "—")}
+          ${UI.kv("홈페이지", site.url || "seoul-art.sen.hs.kr")}
+        </div>
+        <p class="mt-12" style="font-size:11.5px;line-height:1.6;color:var(--gray-40)">
+          학교 공식 홈페이지 하단에 적힌 정보를 그대로 옮겼습니다. 방문 전에 홈페이지에서 다시 확인해 주세요.
+        </p>`,
+      footer: h`
+        <button class="btn btn-secondary" data-modal-close="1">닫기</button>
+        ${site.url ? h`<a class="btn" href="${site.url}" target="_blank" rel="noopener">${icon("external")} 홈페이지 열기</a>` : ""}`,
+    });
+  };
+
+  /* ── 학생 홈 히어로 · 공지 북마크 · 시간표 동기화 ─────── */
+  /* 배너를 누르면 공지사항 화면으로 가서 그 공지의 상세를 바로 연다. */
+  A["hero-open"] = () => {
+    const { items } = S.views.heroList();
+    if (!items.length) return;
+    const idx = ((S.ui.heroIndex || 0) % items.length + items.length) % items.length;
+    const notice = items[idx];
+    if (!notice) return;
+    S.ui.pendingNotice = notice.id;
+    if (S.router.current().name === "notices") {
+      S.ui.pendingNotice = null;
+      S.views.noticeModal(notice.id);
+    } else {
+      S.router.go("notices");
+    }
+  };
+  A["hero-next"] = () => {
+    const { items } = S.views.heroList();
+    if (items.length < 2) return;
+    S.ui.heroIndex = ((S.ui.heroIndex || 0) + 1) % items.length;
+    S.views.heroRefresh();
+  };
+  A["notice-bookmark"] = (arg) => {
+    const on = store.toggleNoticeBookmark(arg);
+    S.app.refresh();
+    UI.toast(on ? "북마크에 저장했어요" : "북마크를 해제했어요");
+  };
+  A["tt-sync"] = () => A["timetable-info"]();
+
+  /* ── 커뮤니티 ─────────────────────────────────────────── */
+  A["community-cat"] = (arg) => { S.ui.communityCat = arg; S.app.refresh(); };
+  A["community-write-cat"] = (arg) => { S.ui.communityWriteCat = arg; S.app.refresh(); };
+  A["community-open"] = (arg) => { store.viewPost(arg); S.router.go("community/" + arg); };
+  A["community-compose"] = () => {
+    S.ui.communityWriteCat = S.ui.communityWriteCat || "자유";
+    S.views.communityCompose();
+  };
+  A["community-post"] = () => {
+    const body = U.byId("cmBody")?.value.trim();
+    if (!body || body.length < 5) return UI.toast("5자 이상 적어 주세요", "warn");
+    const cleaned = store.cleanCommunityText(body);
+    store.addCommunityPost({ category: S.ui.communityWriteCat, body: cleaned.text });
+    UI.closeModal();
+    S.app.refresh();
+    UI.toast(cleaned.hit ? "일부 표현을 가리고 올렸어요" : "글을 올렸어요");
+  };
+  A["community-like"] = (arg) => { store.toggleLike(arg); S.app.refresh(); };
+  A["community-bookmark"] = (arg) => {
+    const on = store.toggleBookmark(arg);
+    S.app.refresh();
+    UI.toast(on ? "북마크에 저장했어요" : "북마크를 해제했어요");
+  };
+  A["community-hide"] = (arg) => {
+    store.hidePost(arg);
+    S.router.go("community");
+    UI.toast("이 글을 숨겼어요");
+  };
+  A["community-block"] = (arg) => {
+    const p = store.post(arg);
+    if (!p) return;
+    store.blockNick(p.nick);
+    S.router.go("community");
+    UI.toast(`${p.nick} 님의 글을 더 보지 않아요`, "warn");
+  };
+  A["comment-hide"] = (arg) => {
+    const [postId, commentId] = String(arg).split("|");
+    store.moderateComment(postId, commentId, "hide");
+    S.app.refresh();
+    UI.toast("댓글을 숨겼어요");
+  };
+  A["comment-block"] = (arg) => {
+    const [postId, commentId] = String(arg).split("|");
+    const p = store.post(postId);
+    const c = p?.comments.find((x) => x.id === commentId);
+    if (!c) return;
+    store.blockNick(c.nick);
+    S.app.refresh();
+    UI.toast(`${c.nick} 님의 댓글을 더 보지 않아요`, "warn");
+  };
+  A["comment-reply"] = (arg) => {
+    const [, nick] = String(arg).split("|");
+    const input = U.byId("commentBody");
+    if (!input) return;
+    input.value = `@${nick} `;
+    input.focus();
+    input.setSelectionRange(input.value.length, input.value.length);
+  };
+  A["comment-submit"] = (arg) => {
+    const input = U.byId("commentBody");
+    const body = input?.value.trim();
+    if (!body) return UI.toast("댓글을 입력해 주세요", "warn");
+    const cleaned = store.cleanCommunityText(body);
+    const me = store.me();
+    const anon = S.ui.commentAnon !== false;
+    const nick = anon || !me ? null : `${me.name}`;
+    store.addComment(arg, cleaned.text, nick ? { nick } : {});
+    S.app.refresh();
+    UI.toast(cleaned.hit ? "일부 표현을 가리고 등록했어요" : "댓글을 등록했어요");
+  };
+  A["community-comments"] = (arg) => S.router.go("community/" + arg);
+
+  A["community-report"] = (arg) => {
+    UI.modal({
+      title: "신고하기",
+      desc: "신고 내용은 인권부만 확인합니다.",
+      body: h`
+        <div class="report-reasons">
+          ${["욕설 · 비방", "개인정보 노출", "광고 · 도배", "허위 사실", "기타"].map((r, i) => h`
+            <label class="check" style="padding:8px 0;border-bottom:1px solid var(--line-soft)">
+              <input type="radio" name="reportReason" value="${r}" ${i === 0 ? "checked" : ""}>${r}
+            </label>`)}
+        </div>
+        <div class="callout mt-12">${icon("shield")}<div>신고 3회가 쌓이면 글이 자동으로 숨겨지고 인권부가 검토합니다.</div></div>`,
+      footer: `<button class="btn btn-secondary" data-modal-close="1">취소</button><button class="btn btn-danger" data-action="community-report-submit" data-arg="${arg}">신고 접수</button>`,
+    });
+  };
+  A["comment-report"] = (arg) => {
+    const [postId, commentId] = String(arg).split("|");
+    const reasonHtml = h`
+      <div class="report-reasons">
+        ${["욕설 · 비방", "개인정보 노출", "광고 · 도배", "허위 사실", "기타"].map((r, i) => h`
+          <label class="check" style="padding:8px 0;border-bottom:1px solid var(--line-soft)">
+            <input type="radio" name="commentReportReason" value="${r}" ${i === 0 ? "checked" : ""}>${r}
+          </label>`)}
+      </div>`;
+    UI.modal({
+      title: "댓글 신고",
+      desc: "신고 내용은 인권부만 확인합니다.",
+      body: h`${reasonHtml}<div class="callout mt-12">${icon("shield")}<div>신고 3회가 쌓이면 댓글이 자동으로 숨겨지고 인권부가 검토합니다.</div></div>`,
+      footer: `<button class="btn btn-secondary" data-modal-close="1">취소</button><button class="btn btn-danger" data-action="comment-report-submit" data-arg="${postId}|${commentId}">신고 접수</button>`,
+    });
+  };
+  A["comment-report-submit"] = (arg) => {
+    const [postId, commentId] = String(arg).split("|");
+    const reason = document.querySelector('input[name="commentReportReason"]:checked')?.value || "기타";
+    const c = store.reportComment(postId, commentId, reason);
+    UI.closeAll();
+    S.app.refresh();
+    UI.toast(c?.hidden ? "신고가 누적되어 댓글이 숨김 처리됐어요" : "댓글 신고를 접수했어요");
+  };
+
+  A["community-report-submit"] = (arg) => {
+    const reason = document.querySelector('input[name="reportReason"]:checked')?.value || "기타";
+    const p = store.reportPost(arg, reason);
+    UI.closeModal();
+    S.app.refresh();
+    UI.toast(p?.hidden ? "신고가 누적되어 인권부 검토로 넘겼어요" : "신고를 접수했어요. 인권부가 확인합니다.");
+  };
+
+  /* ── 인권부 익명 게시판 관리 ──────────────────────────── */
+  A.moderate = (arg) => {
+    const [id, action] = String(arg).split("|");
+    if (action === "delete") {
+      UI.confirm({
+        title: "글을 삭제할까요?",
+        desc: "삭제한 글은 학생 화면에서 사라지고 복구할 수 없습니다.",
+        confirmLabel: "삭제",
+        danger: true,
+        onConfirm() {
+          store.moderatePost(id, "delete");
+          S.app.refresh();
+          UI.toast("글을 삭제했어요");
+        },
+      });
+      return;
+    }
+    store.moderatePost(id, action);
+    S.app.refresh();
+    UI.toast(action === "hide" ? "글을 숨김 처리했어요" : action === "show" ? "다시 표시했어요" : "신고를 반려했어요");
+  };
+  A["moderate-comment"] = (arg) => {
+    const [postId, commentId, action] = String(arg).split("|");
+    if (action === "delete") {
+      UI.confirm({
+        title: "댓글을 삭제할까요?",
+        desc: "삭제한 댓글은 복구할 수 없습니다.",
+        confirmLabel: "삭제",
+        danger: true,
+        onConfirm() {
+          store.moderateComment(postId, commentId, "delete");
+          S.app.refresh();
+          UI.toast("댓글을 삭제했어요");
+        },
+      });
+      return;
+    }
+    store.moderateComment(postId, commentId, action);
+    S.app.refresh();
+    UI.toast(action === "hide" ? "댓글을 숨김 처리했어요" : action === "show" ? "다시 표시했어요" : "신고를 반려했어요");
+  };
+  A["banned-add"] = () => {
+    const w = U.byId("bannedWord")?.value.trim();
+    if (!w) return UI.toast("금칙어를 입력해 주세요", "warn");
+    store.addBannedWord(w);
+    S.app.refresh();
+    UI.toast("금칙어를 추가했어요");
+  };
+  A["banned-del"] = (arg) => { store.removeBannedWord(arg); S.app.refresh(); };
+
+  /* ── 관리자 ──────────────────────────────────────────── */
+  A["approve-open"] = (arg) => {
+    const u = store.user(arg);
+    if (!u) return;
+    UI.closeModal();
+    UI.modal({
+      title: `${u.name} 승인`,
+      desc: "부서와 직책을 배정하면 바로 워크스페이스가 열립니다.",
+      body: h`
+        <div class="row gap-10 mb-12">
+          ${UI.avatar(u, "avatar-lg")}
+          <div><div class="strong">${u.name}</div><div class="faint" style="font-size:11.5px">${u.studentId} · ${u.email}</div></div>
+        </div>
+        <div class="field">
+          <label class="label" for="apDept">부서</label>
+          <select class="select" id="apDept">
+            ${store.state.departments.map((d) => h`<option value="${d.id}" ${u.requestedDept === d.id ? "selected" : ""}>${d.name}</option>`)}
+          </select>
+        </div>
+        <div class="field-row">
+          <div class="field"><label class="label" for="apPosition">직책</label>
+            <select class="select" id="apPosition"><option>차장</option><option>부장</option></select>
+          </div>
+          <div class="field"><label class="label" for="apRole">권한</label>
+            <select class="select" id="apRole"><option value="member">구성원</option><option value="vice">관리자 (전체 열람)</option></select>
+          </div>
+        </div>
+        <div class="callout">${icon("info")}<div>승인 후에도 구성원 관리에서 부서·직책을 바꿀 수 있어요.</div></div>`,
+      footer: `<button class="btn btn-secondary" data-modal-close="1">취소</button><button class="btn" data-action="approve-confirm" data-arg="${u.id}">승인하고 부서 배정</button>`,
+    });
+  };
+  A["approve-confirm"] = (arg) => {
+    const deptId = U.byId("apDept").value;
+    const position = U.byId("apPosition").value;
+    const role = U.byId("apRole").value;
+    const u = store.approve(arg, { deptId, position, role });
+    UI.closeModal();
+    S.app.refresh();
+    UI.toast(`${u.name}님을 ${u.position}(으)로 승인했어요`);
+  };
+  A["reject-open"] = (arg) => {
+    const u = store.user(arg);
+    UI.modal({
+      title: `${u.name} 가입 거부`,
+      desc: "거부 사유는 학생에게 안내됩니다.",
+      body: h`<div class="field"><label class="label" for="rejectReason">사유</label><textarea class="textarea" id="rejectReason" style="min-height:80px" placeholder="예: 이번 학기 부서 정원이 마감되었습니다."></textarea></div>`,
+      footer: `<button class="btn btn-secondary" data-modal-close="1">취소</button><button class="btn btn-danger" data-action="reject-confirm" data-arg="${arg}">거부</button>`,
+    });
+  };
+  A["reject-confirm"] = (arg) => {
+    const reason = U.byId("rejectReason")?.value.trim() || "가입이 승인되지 않았습니다.";
+    store.reject(arg, reason);
+    UI.closeAll();
+    S.app.refresh();
+    UI.toast("가입을 거부했어요");
+  };
+  A["member-edit"] = (arg) => {
+    const u = store.user(arg);
+    if (!u) return;
+    UI.modal({
+      title: `${u.name} 정보`,
+      desc: u.email,
+      body: h`
+        <div class="field"><label class="label" for="meDept">부서</label>
+          <select class="select" id="meDept"><option value="">부서 없음</option>
+            ${store.state.departments.map((d) => h`<option value="${d.id}" ${u.deptId === d.id ? "selected" : ""}>${d.name}</option>`)}
+          </select>
+        </div>
+        <div class="field"><label class="label" for="mePosition">직책</label>
+          <input class="input" id="mePosition" list="mePositions" value="${u.position || ""}" placeholder="예: 선도부 차장">
+          <datalist id="mePositions"><option value="부장"></option><option value="차장"></option><option value="전교회장"></option><option value="전교부회장"></option></datalist>
+        </div>
+        <div class="field"><label class="label" for="meRole">권한</label>
+          <select class="select" id="meRole">
+            <option value="member" ${u.role === "member" ? "selected" : ""}>구성원</option>
+            <option value="vice" ${u.role === "vice" ? "selected" : ""}>관리자</option>
+          </select>
+        </div>`,
+      footer: `<button class="btn btn-secondary" data-modal-close="1">취소</button><button class="btn" data-action="member-save" data-arg="${u.id}">저장</button>`,
+    });
+  };
+  A["member-save"] = (arg) => {
+    store.updateUser(arg, {
+      deptId: U.byId("meDept").value || null,
+      position: U.byId("mePosition").value.trim(),
+      role: U.byId("meRole").value,
+    });
+    UI.closeModal();
+    S.app.refresh();
+    UI.toast("구성원 정보를 저장했어요");
+  };
+  A["new-year-prepare"] = () => {
+    UI.modal({
+      title: "2027학년도 준비",
+      desc: "학년도 전환은 모든 부서 데이터를 새 학년도로 넘기는 작업입니다.",
+      body: h`
+        <div class="timeline">
+          <div class="timeline-item ok"><b>1. 새 명렬표 업로드</b><div class="faint">2027학년도 학번·이름</div></div>
+          <div class="timeline-item"><b>2. 부서·직책 일괄 교체</b><div class="faint">졸업생 비활성 · 신입 임원 배정</div></div>
+          <div class="timeline-item"><b>3. 기록 넘기기</b><div class="faint">2026 기록은 읽기 전용 아카이브로</div></div>
+          <div class="timeline-item"><b>4. 새 학년도 시작</b><div class="faint">선도 기록·예산 집행 초기화</div></div>
+        </div>
+        <div class="callout callout-warn mt-16">${icon("alert")}<div>이 작업은 되돌릴 수 없습니다. 데모에서는 실제로 실행되지 않아요.</div></div>`,
+      footer: `<button class="btn btn-secondary" data-modal-close="1">닫기</button><button class="btn" disabled>준비 완료 (시험 후)</button>`,
+    });
+  };
+  A["roster-parse"] = () => {
+    const text = U.byId("rosterText")?.value || "";
+    try {
+      const map = U.parseRoster(text);
+      S.ui.rosterPreview = map;
+      S.app.refresh();
+      UI.toast(`${Object.keys(map).length}명을 인식했어요`);
+    } catch (e) {
+      UI.toast(e.message, "warn");
+    }
+  };
+  A["roster-save"] = () => {
+    const text = U.byId("rosterText")?.value;
+    let map = S.ui.rosterPreview;
+    if (text && text.trim()) {
+      try { map = U.parseRoster(text); } catch (e) { return UI.toast(e.message, "warn"); }
+    }
+    if (!map || !Object.keys(map).length) return UI.toast("먼저 명렬표를 붙여넣거나 미리보기를 눌러 주세요", "warn");
+    store.saveRoster(map);
+    S.ui.rosterPreview = null;
+    S.app.refresh();
+    UI.toast(`${Object.keys(map).length}명 명렬표를 저장했어요`);
+  };
+  A["roster-download"] = () => {
+    const text = JSON.stringify(store.state.roster, null, 2) + "\n";
+    downloadText("sgms-roster-demo.json", text);
+    UI.toast("현재 명렬표를 내려받았어요");
+  };
+
+  /* ── 검색 팔레트 ─────────────────────────────────────── */
+  function searchIndex() {
+    const items = [];
+    const pages = [
+      ["학생 홈", "home", "home"], ["오늘의 급식", "meals", "sun"], ["시간표", "timetable", "grid"],
+      ["학사일정", "calendar", "calendar"], ["우산 대여", "umbrella", "umbrella"], ["인권 Ask", "ask", "heart"],
+      ["내 벌점", "my-record", "file"], ["공지사항", "notices", "megaphone"], ["학교 소식", "school-news", "school"], ["서울미술고등학교+ 안내", "guide", "info"],
+    ];
+    pages.forEach(([t, route, ic]) => items.push({ group: "바로가기", title: t, type: "페이지", href: "#/" + route, icon: ic }));
+    if (store.isCouncilMember()) {
+      const canAll = store.canViewAll();
+      const myDept = store.dept(store.me()?.deptId);
+      items.push({ group: "바로가기", title: "학생회 워크스페이스", type: "페이지", href: "#/council", icon: "layers" });
+      items.push({ group: "바로가기", title: "메시지", type: "페이지", href: "#/messages/general", icon: "chat" });
+      items.push({ group: "바로가기", title: "아카이브", type: "페이지", href: "#/archive", icon: "archive" });
+      (canAll ? store.state.departments : [myDept].filter(Boolean)).forEach((d) => items.push({ group: "부서", title: d.name, type: "부서", href: "#/dept/" + d.id, icon: d.icon }));
+      if (canAll) {
+        store.state.planning.proposals.forEach((p) => items.push({ group: "기획서", title: p.title, type: "기획", href: "#/dept/planning/" + p.id, icon: "doc" }));
+        store.approvedUsers().forEach((u) => items.push({ group: "구성원", title: u.name, type: u.position || "임원", href: "#/admin/members", icon: "user" }));
+      }
+      if (store.isExecOfficer()) {
+        items.push({ group: "바로가기", title: "전 부서 제출물", type: "회장단 · 결재", href: "#/dept/exec/submissions", icon: "layers" });
+        store.submissions().forEach((s) => items.push({
+          group: "전 부서 제출물",
+          title: s.title,
+          type: `${s.kindLabel} · ${s.statusLabel}`,
+          href: s.href || "#/dept/exec/submissions",
+          icon: s.kind === "poster" ? "palette" : s.kind === "sports" ? "trophy" : s.kind === "order" ? "wallet" : "doc",
+        }));
+      }
+      store.state.archive.slice(0, 12).forEach((d) => items.push({ group: "아카이브", title: d.title, type: "파일", href: "#/archive", icon: "folder" }));
+    }
+    store.state.studentNotices.forEach((n) => items.push({ group: "소식", title: n.title, type: n.type, href: "#/notices", icon: "megaphone" }));
+    store.schoolFeed().forEach((n) => items.push({
+      group: "학교 소식",
+      title: n.title,
+      type: n.kind === "award" ? "수상" : "가정통신문",
+      href: "#/school-news",
+      icon: n.kind === "award" ? "trophy" : "doc",
+    }));
+    return items;
+  }
+
+  A["open-search"] = () => {
+    const m = UI.modal({
+      title: "",
+      className: "cmdk",
+      body: h`
+        <div class="cmdk-input">
+          ${icon("search")}
+          <input id="cmdkInput" placeholder="화면, 부서, 기획서, 파일 검색" autocomplete="off" aria-label="검색">
+          <kbd>ESC</kbd>
+        </div>
+        <div class="cmdk-list" id="cmdkList"></div>
+        <div class="cmdk-foot"><span><kbd>↑</kbd><kbd>↓</kbd> 이동</span><span><kbd>Enter</kbd> 열기</span><span>${icon("sparkle")} 서미고+ 검색</span></div>`,
+      onMount(wrap) {
+        const input = wrap.querySelector("#cmdkInput");
+        const list = wrap.querySelector("#cmdkList");
+        const all = searchIndex();
+        let active = 0;
+        let shown = all.slice(0, 8);
+
+        function update() {
+          const q = input.value.trim().toLowerCase();
+          const filtered = q ? all.filter((x) => (x.title + " " + x.type).toLowerCase().includes(q)) : all;
+          shown = filtered.slice(0, 30);
+          active = 0;
+          if (!shown.length) {
+            list.innerHTML = `<div class="empty" style="padding:28px"><p>검색 결과가 없습니다.</p></div>`;
+            return;
+          }
+          let lastGroup = "";
+          list.innerHTML = shown.map((x, i) => {
+            const group = x.group !== lastGroup ? `<div class="cmdk-group-label">${U.esc(x.group)}</div>` : "";
+            lastGroup = x.group;
+            return `${group}<button class="cmdk-item ${i === active ? "is-active" : ""}" data-action="cmdk-go" data-arg="${x.href}">
+              ${icon(x.icon)}<span>${U.esc(x.title)}</span><span class="cmdk-type">${U.esc(x.type)}</span></button>`;
+          }).join("");
+        }
+
+        input.addEventListener("input", update);
+        input.addEventListener("keydown", (e) => {
+          if (e.key === "ArrowDown") { e.preventDefault(); active = Math.min(shown.length - 1, active + 1); updateActive(); }
+          if (e.key === "ArrowUp") { e.preventDefault(); active = Math.max(0, active - 1); updateActive(); }
+          if (e.key === "Enter") {
+            e.preventDefault();
+            const item = shown[active];
+            if (item) {
+              m.close();
+              S.router.go(item.href.replace(/^#\//, ""));
+            }
+          }
+        });
+        function updateActive() {
+          const buttons = list.querySelectorAll(".cmdk-item");
+          buttons.forEach((b, i) => b.classList.toggle("is-active", i === active));
+          buttons[active]?.scrollIntoView({ block: "nearest" });
+        }
+        update();
+        input.focus();
+      },
+    });
+  };
+  A["cmdk-go"] = (href) => {
+    UI.closeModal();
+    S.router.go(String(href).replace(/^#\//, ""));
+  };
+
+  /* ============================================================
+     이벤트
+     ============================================================ */
+  function closestAction(el) {
+    return el.closest?.("[data-action]");
+  }
+
+  document.addEventListener("click", (e) => {
+    const actionEl = closestAction(e.target);
+    if (actionEl) {
+      const name = actionEl.getAttribute("data-action");
+      const arg = actionEl.getAttribute("data-arg") || "";
+      if (name && A[name]) {
+        e.preventDefault();
+        A[name](arg, actionEl, e);
+        return;
+      }
+    }
+    const menuEl = e.target.closest("[data-menu-action]");
+    if (menuEl) {
+      const name = menuEl.getAttribute("data-menu-action");
+      if (name && A[name]) {
+        e.preventDefault();
+        A[name](menuEl.getAttribute("data-arg") || "", menuEl, e);
+        return;
+      }
+    }
+    if (!e.target.closest(".menu")) UI.closeMenu();
+    if (UI.isModalOpen() && e.target.classList.contains("modal-scrim")) {
+      /* 모달 자체 처리 */
+    }
+  });
+
+  document.addEventListener("submit", (e) => {
+    const form = e.target.closest?.("[data-form]");
+    if (!form) return;
+    e.preventDefault();
+    const kind = form.getAttribute("data-form");
+    if (kind === "login") doLogin();
+    if (kind === "signup") doSignup();
+    if (kind === "morning") A["morning-add"]();
+    if (kind === "lunch") A["lunch-register"]();
+  });
+
+  function setLookup(el, ok, text) {
+    if (!el) return;
+    el.textContent = text;
+    el.classList.remove("ok", "err");
+    el.classList.add(ok ? "ok" : "err");
+  }
+
+  const debouncedRefresh = U.debounce((focus) => S.app.refresh({ focus }), 260);
+  const debouncedArchive = U.debounce(() => S.app.refresh({ focus: "archiveSearch" }), 300);
+  const debouncedMember = U.debounce(() => S.app.refresh({ focus: "memberSearch" }), 300);
+  const debouncedCommunity = U.debounce(() => S.app.refresh({ focus: "cmSearch" }), 280);
+  const debouncedFaq = U.debounce(() => S.app.refresh({ focus: "faqSearch" }), 280);
+  const orderSave = U.debounce(() => store.save(), 500);
+
+  document.addEventListener("input", (e) => {
+    const el = e.target;
+    const lookup = el.getAttribute?.("data-lookup");
+    if (lookup) {
+      const id = el.value.replace(/\D/g, "").slice(0, 5);
+      if (el.value !== id) el.value = id;
+      const name = store.nameOf(id);
+      if (lookup === "sd") {
+        if (id.length === 5) {
+          if (name) {
+            S.ui.sdLookup = { studentId: id, name };
+            setLookup(U.byId("sdLookup"), true, `${name} · 확인됨`);
+          } else {
+            S.ui.sdLookup = null;
+            setLookup(U.byId("sdLookup"), false, "명렬표에 없는 학번이에요");
+          }
+        } else {
+          S.ui.sdLookup = null;
+          U.byId("sdLookup").textContent = "학번을 입력하면 이름을 확인합니다.";
+          U.byId("sdLookup").classList.remove("ok", "err");
+        }
+      }
+      if (lookup === "mn" || lookup === "lu") {
+        const nameInput = U.byId(lookup === "mn" ? "mnName" : "luName");
+        const hint = U.byId(lookup === "mn" ? "mnLookup" : "luLookup");
+        if (id.length === 5) {
+          if (name) {
+            if (nameInput) nameInput.value = name;
+            setLookup(hint, true, `${name} · 확인됨`);
+          } else {
+            setLookup(hint, false, "명렬표에 없는 학번이에요");
+          }
+        } else if (hint) {
+          hint.textContent = "학번을 입력하면 명렬표에서 이름을 확인합니다.";
+          hint.classList.remove("ok", "err");
+        }
+      }
+      if (lookup === "umb") {
+        const ok = id.length === 5 && !!name;
+        S.ui.umbLookup = ok ? { studentId: id, name } : null;
+        const res = U.byId("umbLookup");
+        if (res) {
+          if (!id) { res.textContent = "학번을 입력하면 명렬표에서 이름을 확인합니다."; res.classList.remove("ok", "err"); }
+          else if (ok) setLookup(res, true, `${name} · 확인됨`);
+          else setLookup(res, false, "명렬표에 없는 학번이에요");
+        }
+        const btn = document.querySelector('[data-action="umb-rent"]');
+        if (btn) btn.disabled = !ok || !!store.umbrellaOf(id);
+      }
+      if (lookup === "umbReturn") {
+        const ok = id.length === 5 && !!name;
+        S.ui.umbReturnLookup = ok ? { studentId: id, name } : null;
+        const res = U.byId("umbReturnLookup");
+        if (res) {
+          if (!id) { res.textContent = "대여 기록이 있는 학번만 반납할 수 있어요."; res.classList.remove("ok", "err"); }
+          else if (ok) setLookup(res, true, `${name} · 확인됨`);
+          else setLookup(res, false, "명렬표에 없는 학번이에요");
+        }
+        const btn = document.querySelector('[data-action="umb-return"]');
+        if (btn) btn.disabled = !ok;
+      }
+      if (lookup === "signup" && id.length === 5) {
+        if (name) {
+          const input = U.byId("suName");
+          if (input && !input.value) input.value = name;
+          setLookup(U.byId("suLookup"), true, `${name} · 명렬표에서 확인했어요`);
+        } else {
+          setLookup(U.byId("suLookup"), false, "명렬표에 없는 학번이에요");
+        }
+      }
+      if (lookup === "roster" && id.length === 5) {
+        setLookup(U.byId("rosterLookup"), !!name, name ? `${name} · 확인됨` : "명렬표에 없는 학번이에요");
+      }
+      if (lookup === "studentProfile" && id.length === 5 && name) {
+        setLookup(U.byId("spLookup"), true, `${name} · 확인됨`);
+      }
+    }
+
+    if (el.id === "askText") {
+      const counter = U.byId("askCount");
+      if (counter) counter.textContent = el.value.length;
+    }
+
+    if (["suName", "suId", "suEmail", "suDept"].includes(el.id)) {
+      captureSignupDraft();
+    }
+    if (el.id === "cmBody") {
+      const c = U.byId("cmCount");
+      if (c) c.textContent = el.value.length;
+    }
+    if (el.getAttribute?.("data-filter") === "archive") {
+      S.ui.archiveFilters.q = el.value;
+      debouncedArchive();
+    }
+    if (el.getAttribute?.("data-filter") === "member") {
+      S.ui.memberFilter.q = el.value;
+      debouncedMember();
+    }
+    if (el.getAttribute?.("data-filter") === "community") {
+      S.ui.communityQuery = el.value;
+      debouncedCommunity();
+    }
+    if (el.getAttribute?.("data-filter") === "faq") {
+      S.ui.faqQuery = el.value;
+      debouncedFaq();
+    }
+    /* 체육부 진행 보고서 — 적는 대로 오른쪽 보고서에 바로 반영 */
+    const srKey = el.getAttribute?.("data-sr");
+    if (srKey) {
+      const out = document.querySelector(`[data-sr-out="${srKey}"]`);
+      if (out) out.textContent = el.value;
+    }
+    const pf = el.getAttribute?.("data-pf");
+    if (pf) {
+      const kd = (v) => {
+        if (!v) return "";
+        const [y, m, d] = String(v).split("-");
+        return `${y}년 ${m}월 ${d}일`;
+      };
+      const out = (key, text) => {
+        U.qsa(`[data-pf-out="${key}"]`).forEach((node) => { node.textContent = text; });
+      };
+      if (pf === "start" || pf === "end") {
+        const a = U.byId("pfStart")?.value || "";
+        const b = U.byId("pfEnd")?.value || a;
+        out("period", `${kd(a)}부터 ~ ${kd(b)}까지`);
+      } else if (pf === "written") {
+        out("written", kd(el.value));
+      } else {
+        out(pf, el.value);
+      }
+    }
+
+    /* 물품 주문 보고서 — 입력하는 즉시 오른쪽 서식·총액에 반영한다(화면을 다시 그리지 않음) */
+    const orKey = el.getAttribute?.("data-or");
+    if (orKey) {
+      const rep = store.orderReport(S.ui.orderReportId);
+      if (!rep) return;
+      const [rowId, field] = orKey.split("|");
+      if (!rowId) {
+        store.renameOrderReport(rep.id, el.value, { save: false });
+        const evSpan = document.querySelector('[data-orout="event"]');
+        if (evSpan) {
+          evSpan.textContent = String(el.value || "").replace(/\s*물품\s*주문\s*보고서\s*$/, "").trim();
+        }
+      } else {
+        const digits = (v) => String(v == null ? "" : v).replace(/[^\d]/g, "");
+        const patch = {};
+        if (field === "total") {
+          patch.total = digits(el.value) === "" ? null : Number(digits(el.value));
+        } else if (["qty", "unit", "ship"].includes(field)) {
+          patch[field] = digits(el.value) === "" ? 0 : Number(digits(el.value));
+        } else {
+          patch[field] = el.value;
+        }
+        const row = store.updateOrderRow(rep.id, rowId, patch, { save: false });
+        if (row) {
+          const setText = (key, text) => {
+            U.qsa(`[data-orout="${rowId}|${key}"]`).forEach((node) => {
+              node.textContent = text;
+            });
+          };
+          setText("name", row.name);
+          setText("option", row.option);
+          setText("site", row.site);
+          setText("qty", U.won(row.qty));
+          setText("unit", U.won(row.unit));
+          setText("ship", U.won(row.ship));
+          setText("total", U.won(store.orderRowTotal(row)));
+          setText("sum", `${U.won(store.orderRowTotal(row))}원`);
+          if (["qty", "unit", "ship"].includes(field)) {
+            const totalInput = U.byId(`orTotal-${rowId}`);
+            if (totalInput && row.total == null) totalInput.value = String(store.orderRowTotal(row));
+          }
+          if (field === "url") {
+            const linkBox = document.querySelector(`[data-orlink="${rowId}"]`);
+            if (linkBox) linkBox.innerHTML = String(S.orderLinkCell(row));
+          }
+          const flag = document.querySelector(`[data-orflag="${rowId}"]`);
+          if (flag) {
+            const manual = row.total != null;
+            flag.textContent = manual ? "직접 입력" : "자동";
+            flag.classList.toggle("is-manual", manual);
+          }
+          const rst = document.querySelector(`[data-orreset="${rowId}"]`);
+          if (rst) rst.classList.toggle("is-off", row.total == null);
+          const sumEl = document.querySelector('[data-orout="sum"]');
+          if (sumEl) sumEl.textContent = U.won(store.orderReportTotal(rep));
+        }
+      }
+      orderSave();
+    }
+  });
+
+  document.addEventListener("change", (e) => {
+    const el = e.target;
+    if (el.name === "chatPick") {
+      el.closest(".dp-row")?.classList.toggle("is-on", el.checked);
+      const picked = U.qsa('input[name="chatPick"]:checked');
+      if (S.ui.chatNew) S.ui.chatNew.picks = picked.map((b) => b.value);
+      const cnt = U.byId("chatPickCount");
+      if (cnt) cnt.textContent = `${picked.length}명 선택`;
+      return;
+    }
+    if (el.id === "orProposal") {
+      store.linkOrderProposal(S.ui.orderReportId, el.value || null);
+      UI.toast(el.value ? "기획안을 연결했어요" : "기획안 연결을 해제했어요");
+      S.app.refresh();
+      return;
+    }
+    if (el.id === "psFile") {
+      const file = el.files?.[0];
+      if (!file) return;
+      UI.toast("포스터 이미지를 준비하는 중이에요…");
+      U.compressImage(file, { max: 1200, quality: 0.78 })
+        .then((v) => {
+          S.ui.posterDraft = v;
+          S.app.refresh();
+          UI.toast(`이미지를 ${U.bytesLabel(v.bytes)}로 준비했어요`);
+        })
+        .catch((err) => UI.toast(err.message, "warn"));
+      return;
+    }
+    if (el.name === "mnReason") {
+      S.ui.morningReason = el.value;
+      const box = U.byId("mnCustomFields");
+      if (box) box.classList.toggle("hidden", el.value !== "기타");
+      document.querySelectorAll(".reason-opt").forEach((opt) => opt.classList.toggle("is-on", opt.contains(el)));
+      return;
+    }
+    if (el.id === "cmAnon") S.ui.commentAnon = el.checked;
+    if (el.id === "memberDept") { S.ui.memberFilter.dept = el.value; S.app.refresh({ focus: "memberSearch" }); }
+    if (el.id === "memberRole") { S.ui.memberFilter.role = el.value; S.app.refresh({ focus: "memberSearch" }); }
+    if (el.id === "subKind") { (S.ui.submissionFilter = S.ui.submissionFilter || {}).kind = el.value; S.app.refresh(); }
+    if (el.id === "subStatus") { (S.ui.submissionFilter = S.ui.submissionFilter || {}).status = el.value; S.app.refresh(); }
+    if (el.id === "signupPhoto") {
+      const file = el.files?.[0];
+      if (!file) return;
+      captureSignupDraft();
+      UI.toast("사진을 압축하는 중이에요…");
+      U.compressImage(file)
+        .then((v) => {
+          S.ui.signupVerification = v;
+          S.app.refresh();
+          UI.toast(`인증 사진을 ${U.bytesLabel(v.bytes)}로 압축했어요`);
+        })
+        .catch((err) => UI.toast(err.message, "warn"));
+      return;
+    }
+    if (el.id === "suDept") {
+      captureSignupDraft();
+    }
+    if (el.id === "rosterFile") {
+      const file = el.files?.[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        const text = String(reader.result || "");
+        const area = U.byId("rosterText");
+        if (area) area.value = text;
+        try {
+          const map = U.parseRoster(text);
+          S.ui.rosterPreview = map;
+          S.app.refresh();
+          UI.toast(`${file.name} · ${Object.keys(map).length}명을 인식했어요`);
+        } catch (err) {
+          UI.toast(err.message, "warn");
+        }
+      };
+      reader.readAsText(file);
+    }
+  });
+
+  /* 홈 배너 — 손가락이 닿아 있는 동안은 자동 넘김을 멈춘다 */
+  document.addEventListener("pointerdown", (e) => {
+    if (!e.target.closest?.(".hero-news")) return;
+    S.ui.heroPaused = true;
+    clearTimeout(S.ui.heroResume);
+  });
+  document.addEventListener("pointerup", () => {
+    if (!S.ui.heroPaused) return;
+    clearTimeout(S.ui.heroResume);
+    S.ui.heroResume = setTimeout(() => {
+      S.ui.heroPaused = false;
+    }, 4000);
+  });
+  document.addEventListener("pointercancel", () => {
+    S.ui.heroPaused = false;
+  });
+
+  /* 학생이 FAQ를 펼치면 조회 수를 하나 올린다(화면은 그대로 둔다). */
+  document.addEventListener("toggle", (e) => {
+    const el = e.target;
+    if (!el || !el.classList || !el.classList.contains("faq") || !el.open) return;
+    const id = el.getAttribute("data-faq-id");
+    if (id) store.faqView(id);
+  }, true);
+
+  document.addEventListener("keydown", (e) => {
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+      e.preventDefault();
+      A["open-search"]();
+      return;
+    }
+    if (e.key === "Escape") {
+      if (UI.closeModal()) return;
+      if (UI.isMenuOpen()) { UI.closeMenu(); return; }
+      if (S.ui.drawerOpen) { S.ui.drawerOpen = false; S.app.refresh(); }
+      return;
+    }
+    if (e.target.id === "msgInput" && e.key === "Enter" && !e.shiftKey) {
+      e.preventDefault();
+      const route = S.router.parse();
+      sendMessage(route.param || "general");
+      return;
+    }
+    if (e.target.id === "cmdkInput") return;
+  });
+
+  function downloadText(filename, text) {
+    const blob = new Blob([text], { type: "application/json;charset=utf-8" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => {
+      URL.revokeObjectURL(a.href);
+      a.remove();
+    }, 500);
+  }
+  S.downloadText = downloadText;
+
+  /* ============================================================
+     부트
+     ============================================================ */
+  S.router.onChange(() => render());
+
+  function boot() {
+    if (!location.hash) {
+      const target = store.me() ? (store.me().status === "approved" ? "#/home" : "#/pending") : "#/welcome";
+      history.replaceState(null, "", target);
+    }
+    render();
+    /* 로그인 상태가 아니면 학생 홈부터 시작 */
+    if (store.me()?.status === "pending" && ["council"].includes(S.router.parse().name)) {
+      S.router.go("pending");
+    }
+  }
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", boot);
+  } else {
+    boot();
+  }
+})();

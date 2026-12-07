@@ -1,0 +1,305 @@
+/* ============================================================
+   SGMS v2 — utilities
+   ============================================================ */
+(function () {
+  const S = (window.SGMS = window.SGMS || {});
+  const U = (S.util = {});
+
+  const RAW = Symbol("raw");
+  const ESC = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
+
+  U.esc = function (value) {
+    return String(value == null ? "" : value).replace(/[&<>"']/g, (c) => ESC[c]);
+  };
+  U.raw = (value) => ({ [RAW]: String(value == null ? "" : value) });
+
+  function renderValue(v) {
+    if (v == null || v === false || v === true) return "";
+    if (Array.isArray(v)) return v.map(renderValue).join("");
+    if (typeof v === "object") {
+      if (RAW in v) return v[RAW];
+      if (v.__isHtml) return String(v);
+    }
+    return U.esc(v);
+  }
+
+  /* 안전한 HTML 템플릿: ${값} 은 자동 이스케이프, 조각은 html`` 로 중첩 */
+  U.html = function (strings, ...values) {
+    let out = strings[0];
+    for (let i = 0; i < values.length; i++) {
+      out += renderValue(values[i]) + strings[i + 1];
+    }
+    /* String 객체에 표시를 남겨, 다른 html`` 안에서 다시 이스케이프되지 않게 한다. */
+    const safe = new String(out);
+    safe.__isHtml = true;
+    return safe;
+  };
+
+  U.cls = (...parts) => parts.filter(Boolean).join(" ");
+  U.uid = (prefix = "id") =>
+    prefix + "-" + Math.random().toString(36).slice(2, 8) + Date.now().toString(36).slice(-3);
+
+  U.won = (n) => Number(n || 0).toLocaleString("ko-KR");
+  U.pct = (a, b) => (b ? Math.max(0, Math.min(100, Math.round((a / b) * 100))) : 0);
+  U.clamp = (n, min, max) => Math.min(max, Math.max(min, n));
+  U.sum = (arr, fn = (x) => x) => arr.reduce((s, x) => s + (Number(fn(x)) || 0), 0);
+  U.byId = (id) => document.getElementById(id);
+  U.qs = (sel, root = document) => root.querySelector(sel);
+  U.qsa = (sel, root = document) => Array.from(root.querySelectorAll(sel));
+  U.debounce = (fn, ms = 200) => {
+    let t;
+    return (...args) => {
+      clearTimeout(t);
+      t = setTimeout(() => fn(...args), ms);
+    };
+  };
+
+  /* ── 날짜 ─────────────────────────────────────────────── */
+  const DAY = 86400000;
+  U.DAY = DAY;
+  U.startOfDay = (d) => {
+    const x = new Date(d);
+    x.setHours(0, 0, 0, 0);
+    return x;
+  };
+  U.addDays = (d, n) => {
+    const x = new Date(d);
+    x.setDate(x.getDate() + n);
+    return x;
+  };
+  /* 오늘 기준 offset일 뒤의 로컬 자정 Date */
+  U.day = (offset = 0) => U.addDays(U.startOfDay(new Date()), offset);
+  U.ymd = (d) => {
+    const x = new Date(d);
+    return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, "0")}-${String(
+      x.getDate()
+    ).padStart(2, "0")}`;
+  };
+  U.dateLabel = (d, withYear = false) => {
+    const x = new Date(d);
+    const base = `${x.getMonth() + 1}월 ${x.getDate()}일`;
+    return withYear ? `${x.getFullYear()}년 ${base}` : base;
+  };
+  U.dateFull = (d) => {
+    const x = new Date(d);
+    const dow = "일월화수목금토"[x.getDay()];
+    return `${x.getFullYear()}년 ${x.getMonth() + 1}월 ${x.getDate()}일 (${dow})`;
+  };
+  U.timeLabel = (d) => {
+    const x = new Date(d);
+    const h = x.getHours();
+    const m = String(x.getMinutes()).padStart(2, "0");
+    return `${h < 12 ? "오전" : "오후"} ${h % 12 || 12}:${m}`;
+  };
+  U.dday = (target) => {
+    const t = U.startOfDay(target).getTime();
+    const n = U.startOfDay(new Date()).getTime();
+    const diff = Math.round((t - n) / DAY);
+    if (diff === 0) return "오늘";
+    if (diff > 0) return "D-" + diff;
+    return "D+" + Math.abs(diff);
+  };
+  U.weekRange = () => {
+    const now = new Date();
+    let monday = U.addDays(U.startOfDay(now), -((now.getDay() + 6) % 7));
+    /* 주말에는 다음 학교 주(월~금)를 보여준다. */
+    if (now.getDay() === 0) monday = U.addDays(monday, 1);
+    if (now.getDay() === 6) monday = U.addDays(monday, 2);
+    return Array.from({ length: 5 }, (_, i) => U.addDays(monday, i));
+  };
+  U.relative = (iso) => {
+    const then = new Date(iso).getTime();
+    if (Number.isNaN(then)) return "";
+    const diff = Date.now() - then;
+    if (diff < 0) return U.dateLabel(iso);
+    const min = Math.floor(diff / 60000);
+    if (min < 1) return "방금";
+    if (min < 60) return min + "분 전";
+    const hr = Math.floor(min / 60);
+    if (hr < 24) return hr + "시간 전";
+    const day = Math.floor(hr / 24);
+    if (day === 1) return "어제";
+    if (day < 7) return day + "일 전";
+    return U.dateLabel(iso);
+  };
+  U.monthMatrix = (year, month) => {
+    /* 일요일 시작 6주 행렬 */
+    const first = new Date(year, month, 1);
+    const start = U.addDays(first, -first.getDay());
+    return Array.from({ length: 42 }, (_, i) => {
+      const d = U.addDays(start, i);
+      return { date: d, inMonth: d.getMonth() === month };
+    });
+  };
+
+  /* ── 사람 ─────────────────────────────────────────────── */
+  U.initial = (name) => String(name || "?").trim().charAt(0);
+  const AVATAR_TINTS = [
+    ["#eef0fa", "#3b4485"],
+    ["#f3eff8", "#6b4c8a"],
+    ["#f9eef2", "#96405a"],
+    ["#e9f4f4", "#2f6b70"],
+    ["#faf0e9", "#9a5a36"],
+    ["#eef5ec", "#4b6a48"],
+    ["#f8edec", "#8a3f3b"],
+    ["#eef0f2", "#4d5560"],
+  ];
+  U.avatarTint = (key) => {
+    let h = 0;
+    const s = String(key || "");
+    for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) % 997;
+    return AVATAR_TINTS[h % AVATAR_TINTS.length];
+  };
+  U.avatarStyle = (key) => {
+    const [bg, fg] = U.avatarTint(key);
+    return `background:${bg};color:${fg}`;
+  };
+
+  /* ── 명렬표 파서 (기존 students-service.js 로직 이식) ───── */
+  U.parseRoster = function (text) {
+    const raw = String(text || "").trim();
+    if (!raw) throw new Error("내용이 비어 있습니다.");
+    if (raw.startsWith("{") || raw.startsWith("[")) {
+      let parsed;
+      try {
+        parsed = JSON.parse(raw);
+      } catch (err) {
+        throw new Error("JSON 형식이 올바르지 않습니다.");
+      }
+      let source = parsed;
+      if (!Array.isArray(parsed) && parsed && typeof parsed === "object") {
+        source = parsed.map || parsed.students || parsed;
+      }
+      const map = {};
+      if (Array.isArray(source)) {
+        source.forEach((item) => {
+          if (!item || typeof item !== "object") return;
+          const id = String(item.studentId ?? item.id ?? item["학번"] ?? "").trim();
+          const name = String(item.studentName ?? item.name ?? item["이름"] ?? "").trim();
+          if (id && name) map[id] = name;
+        });
+      } else if (source && typeof source === "object") {
+        Object.entries(source).forEach(([id, name]) => {
+          const key = String(id).trim();
+          const value = String(name ?? "").trim();
+          if (key && value) map[key] = value;
+        });
+      }
+      return validate(map);
+    }
+    const map = {};
+    raw.split(/\r?\n/).forEach((line) => {
+      const m = line.trim().match(/^(\d{4,6})[\s,\t]+(.+)$/);
+      if (!m) return;
+      const name = m[2].trim();
+      if (name) map[m[1]] = name;
+    });
+    return validate(map);
+  };
+
+  function validate(map) {
+    const cleaned = {};
+    Object.entries(map).forEach(([id, name]) => {
+      const key = String(id).trim();
+      const value = String(name).trim();
+      if (!/^\d{4,6}$/.test(key)) return;
+      if (!value || value.length > 20) return;
+      cleaned[key] = value;
+    });
+    const count = Object.keys(cleaned).length;
+    if (!count) throw new Error("유효한 학번·이름 쌍이 없습니다.");
+    return cleaned;
+  }
+
+  /* ── 익명 커뮤니티 금칙어 ─────────────────────────────── */
+  U.PROFANITY = ["씨발", "시발", "씨바", "병신", "좆", "존나", "꺼져", "죽어버", "개새끼", "미친놈", "fuck", "shit", "bitch"];
+  U.cleanText = function (text) {
+    let hit = false;
+    let out = String(text || "");
+    U.PROFANITY.forEach((word) => {
+      const re = new RegExp(word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi");
+      if (re.test(out)) {
+        hit = true;
+        out = out.replace(re, (m) => m[0] + "*".repeat(Math.max(1, m.length - 1)));
+      }
+    });
+    return { text: out, hit };
+  };
+
+  /* ── 이미지 압축 (업로드 전 클라이언트에서 축소) ───────── */
+  U.compressImage = function (file, { max = 1000, quality = 0.72 } = {}) {
+    return new Promise((resolve, reject) => {
+      if (!file || !/^image\//.test(file.type)) {
+        reject(new Error("이미지 파일만 올릴 수 있어요."));
+        return;
+      }
+      if (file.size > 10 * 1024 * 1024) {
+        reject(new Error("10MB 이하 사진만 올릴 수 있어요."));
+        return;
+      }
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error("사진을 읽지 못했어요."));
+      reader.onload = () => {
+        const img = new Image();
+        img.onerror = () => reject(new Error("이미지를 열지 못했어요."));
+        img.onload = () => {
+          const ratio = Math.min(1, max / Math.max(img.width, img.height));
+          const w = Math.round(img.width * ratio);
+          const h = Math.round(img.height * ratio);
+          const canvas = document.createElement("canvas");
+          canvas.width = w;
+          canvas.height = h;
+          const ctx = canvas.getContext("2d");
+          ctx.drawImage(img, 0, 0, w, h);
+          let dataUrl;
+          try {
+            dataUrl = canvas.toDataURL("image/jpeg", quality);
+          } catch (e) {
+            reject(new Error("이미지를 변환하지 못했어요."));
+            return;
+          }
+          let bytes = Math.round((dataUrl.length - "data:image/jpeg;base64,".length) * 0.75);
+          let finalUrl = dataUrl;
+          let finalType = "image/jpeg";
+          /* 이미 작은 PNG(화면 캡처)는 다시 압축하면 오히려 커질 수 있어 원본을 유지한다. */
+          if (bytes >= file.size * 0.95 && file.type === "image/png") {
+            finalUrl = String(reader.result);
+            finalType = file.type;
+            bytes = file.size;
+          }
+          resolve({ dataUrl: finalUrl, bytes, width: w, height: h, originalBytes: file.size, name: file.name, type: finalType });
+        };
+        img.src = String(reader.result);
+      };
+      reader.readAsDataURL(file);
+    });
+  };
+  U.bytesLabel = (n) => (n > 1024 * 1024 ? (n / 1024 / 1024).toFixed(1) + "MB" : Math.max(1, Math.round(n / 1024)) + "KB");
+
+  /* ── 상태 표기 ────────────────────────────────────────── */
+  U.STATUS = {
+    pending: ["승인 대기", "badge-warn"],
+    approved: ["승인됨", "badge-ok"],
+    rejected: ["거부됨", "badge-danger"],
+    draft: ["임시 저장", "badge-neutral"],
+    submitted: ["검토 요청", "badge-info"],
+    revision: ["수정 요청", "badge-warn"],
+    review: ["검토중", "badge-warn"],
+    approvedDoc: ["승인 완료", "badge-ok"],
+    new: ["미답변", "badge-warn"],
+    done: ["답변 완료", "badge-ok"],
+    planned: ["예정", "badge-info"],
+    working: ["제작중", "badge-warn"],
+    published: ["게시 완료", "badge-ok"],
+    open: ["진행중", "badge-info"],
+    closed: ["마감", "badge-neutral"],
+    rent: ["대여중", "badge-warn"],
+    overdue: ["연체", "badge-danger"],
+    free: ["대여 가능", "badge-ok"],
+  };
+  U.badge = (key, label) => {
+    const [text, cls] = U.STATUS[key] || [label || key, "badge-neutral"];
+    return `<span class="badge ${cls}">${U.esc(label || text)}</span>`;
+  };
+  U.ddayClass = (days) => (days <= 2 ? "soon" : days <= 5 ? "mid" : "");
+})();

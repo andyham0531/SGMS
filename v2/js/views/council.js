@@ -1,0 +1,483 @@
+/* ============================================================
+   SGMS v2 — 학생회 워크스페이스 홈 · 결재함
+   ============================================================ */
+(function () {
+  const S = (window.SGMS = window.SGMS || {});
+  const U = S.util;
+  const UI = S.ui;
+  const store = S.store;
+  const h = U.html;
+  const icon = S.icon;
+
+  S.views = S.views || {};
+
+  /* 학생회 일정 한 줄 — 기존 SGMS 일정의 제목·장소·담당·메모를 그대로 보여 준다. */
+  function scheduleRow(e, { past = false, withWeekday = false, showTag = true } = {}) {
+    const d = new Date(e.date);
+    const meta = [
+      withWeekday ? "일월화수목금토"[d.getDay()] + "요일" : "",
+      e.owner ? "담당 " + e.owner : "",
+      e.place || "",
+      e.memo || "",
+    ].filter(Boolean).join(" · ") || "학생회 공통";
+    return h`
+      <div class="event-row">
+        <div class="event-date"><span class="d">${d.getDate()}</span><span class="m">${d.getMonth() + 1}월</span></div>
+        <div class="event-body">
+          <div class="event-title">${e.title}</div>
+          <div class="event-meta">${meta}</div>
+        </div>
+        ${showTag ? h`<span class="badge ${past ? "badge-neutral" : "badge-info"}">${past ? "지난 일정" : U.dday(e.date)}</span>` : ""}
+      </div>`;
+  }
+
+  const WEEK = ["일", "월", "화", "수", "목", "금", "토"];
+  const pad2 = (n) => String(n).padStart(2, "0");
+
+  /* 학사일정 — 학교 기본 일정(기간 일정이면 그 사이 날짜 모두에 걸어 둠) */
+  const schoolSpan = (e) => {
+    const a = String(e.start).slice(0, 10);
+    const b = String(e.end).slice(0, 10);
+    return a === b ? "" : `${Number(a.slice(5, 7))}/${Number(a.slice(8, 10))}–${Number(b.slice(5, 7))}/${Number(b.slice(8, 10))}`;
+  };
+
+  /* 급식선도 당번 — 근무 일정의 A~H조 편성에서 그대로 가져온다(달력 자동 레이어). */
+  function dutyOn(dateKey) {
+    const d = new Date(dateKey + "T00:00:00");
+    const dow = d.getDay();
+    if (dow < 1 || dow > 5) return null;
+    const team = store.dutyTeamForDate(dateKey);
+    if (!team) return null;
+    const members = store.dutyRoster(team).map((id) => store.user(id)).filter(Boolean);
+    return { team, members, friday: dow === 5 };
+  }
+
+  function monthCursor() {
+    if (!S.ui.csMonth) {
+      const now = new Date();
+      S.ui.csMonth = { year: now.getFullYear(), month: now.getMonth() };
+    }
+    return S.ui.csMonth;
+  }
+
+  /* 날짜 창 — 통합 일정 창(학사일정 · 급식선도 당번 · 학생회 일정 + 등록·수정·삭제)으로 넘긴다. */
+  S.views.scheduleDayModal = function (dateKey) {
+    S.views.dayScheduleModal(dateKey, { context: "council" });
+  };
+
+  S.views.councilSchedule = function () {
+    const me = store.me();
+    if (!me) {
+      S.router.go("login", { replace: true });
+      return "";
+    }
+    if (me.status === "pending") return S.views.pendingScreen();
+    if (!store.isCouncilMember()) {
+      return h`${UI.pageHead({ eyebrow: "학생회", title: "학생회 일정", sub: "승인된 학생회 임원만 열 수 있어요." })}
+        <div class="card card-pad">${UI.empty("lock", "아직 학생회 임원이 아니에요", "학생회 소속이라면 가입할 때 부서를 선택하거나, 관리자에게 부서 배정을 요청해 주세요.", `<a class="btn btn-secondary" href="#/home">학생 홈으로</a>`)}</div>`;
+    }
+
+    const all = store.councilEvents();
+    const schoolAll = store.schoolSchedule();
+    const todayKey = U.ymd(new Date());
+    const cur = monthCursor();
+    const cells = U.monthMatrix(cur.year, cur.month);
+    const inThisMonth = (iso) => {
+      const d = new Date(String(iso).slice(0, 10) + "T00:00:00");
+      return d.getFullYear() === cur.year && d.getMonth() === cur.month;
+    };
+    const monthCount = all.filter((e) => inThisMonth(e.date)).length;
+    const schoolMonthCount = schoolAll.filter((e) => inThisMonth(e.start) || inThisMonth(e.end) || (String(e.start) < `${cur.year}-${pad2(cur.month + 1)}-01` && String(e.end) > `${cur.year}-${pad2(cur.month + 1)}-31`)).length;
+    const byDate = {};
+    all.forEach((e) => {
+      (byDate[e.date] = byDate[e.date] || []).push(e);
+    });
+    /* 학사일정 레이어 — 기간 일정은 걸친 날짜 전부에 캐칩을 그린다. */
+    const schoolByDate = {};
+    schoolAll.forEach((e) => {
+      const a = new Date(String(e.start).slice(0, 10) + "T00:00:00");
+      const b = new Date(String(e.end).slice(0, 10) + "T00:00:00");
+      for (let d = a; d <= b; d = U.addDays(d, 1)) {
+        const key = U.ymd(d);
+        (schoolByDate[key] = schoolByDate[key] || []).push(e);
+      }
+    });
+
+    /* 다가오는 일정 — 학사일정과 학생회 일정을 날짜 순으로 섮는다. */
+    const upcomingSchool = schoolAll
+      .map((e) => ({ kind: "school", e, date: String(e.end).slice(0, 10) >= todayKey ? (String(e.start).slice(0, 10) < todayKey ? todayKey : String(e.start).slice(0, 10)) : null }))
+      .filter((x) => x.date && x.date >= todayKey)
+      .sort((a, b) => a.date.localeCompare(b.date));
+    const upcomingCouncil = all.filter((e) => e.date >= todayKey).map((e) => ({ kind: "council", e, date: e.date }));
+    const upcoming = [...upcomingSchool, ...upcomingCouncil].sort((a, b) => a.date.localeCompare(b.date)).slice(0, 6);
+    const past = all.filter((e) => e.date < todayKey).reverse().slice(0, 3);
+
+    return h`
+      ${UI.pageHead({
+        eyebrow: "학생회 워크스페이스 · 일정",
+        title: "학생회 일정",
+        sub: "학사일정(학교 기본)과 급식선도 당번 위에 학생회 일정을 얹어 함께 봅니다. 학생회 일정만 추가·수정·삭제할 수 있어요.",
+        actions: h`
+          <a class="btn btn-secondary btn-sm" href="#/calendar">${icon("calendar")} 학사일정 전체</a>
+          <button class="btn btn-sm" data-action="cs-new">${icon("plus")} 새 일정</button>`,
+      })}
+
+      <section class="cal-card">
+        <div class="cal-nav">
+          <button class="cal-nav-btn" data-action="cs-month" data-arg="-1" aria-label="이전 달">‹</button>
+          <div class="cal-month">
+            <b>${cur.year}. ${pad2(cur.month + 1)}</b>
+            <span class="badge badge-neutral">학사 ${schoolMonthCount} · 학생회 ${monthCount}</span>
+          </div>
+          <div class="row gap-6">
+            <button class="cal-today-btn" data-action="cs-today">오늘</button>
+            <button class="cal-nav-btn" data-action="cs-month" data-arg="1" aria-label="다음 달">›</button>
+          </div>
+        </div>
+        <div class="cal-week">
+          ${WEEK.map((w, i) => h`<span class="cal-wd ${i === 0 ? "sun" : i === 6 ? "sat" : ""}">${w}</span>`)}
+        </div>
+        <div class="cal-grid is-layered">
+          ${cells.map(({ date, inMonth }) => {
+            const key = U.ymd(date);
+            const items = byDate[key] || [];
+            const schoolItems = schoolByDate[key] || [];
+            const isToday = key === todayKey;
+            const wd = date.getDay();
+            const duty = dutyOn(key);
+            const total = items.length + schoolItems.length + (duty ? 1 : 0);
+            const shown = [];
+            if (schoolItems.length) shown.push({ kind: "school", e: schoolItems[0] });
+            if (duty) shown.push({ kind: "duty", duty });
+            items.slice(0, Math.max(0, 2 - shown.length)).forEach((e) => shown.push({ kind: "council", e }));
+            return h`
+              <button class="cal-cell ${inMonth ? "" : "is-out"} ${isToday ? "is-today" : ""} ${total ? "has-event" : ""} ${schoolItems.length ? "has-school" : ""}"
+                data-action="cs-day" data-arg="${key}" aria-label="${date.getMonth() + 1}월 ${date.getDate()}일 · 학사 ${schoolItems.length}건 · 급식 ${duty ? 1 : 0}건 · 학생회 ${items.length}건">
+                <span class="cal-d ${wd === 0 ? "sun" : wd === 6 ? "sat" : ""}">${date.getDate()}</span>
+                ${shown.map(({ kind, e, duty: d }) => (kind === "school"
+                  ? h`<span class="cal-chip is-school" title="학사일정 · ${e.title}">${e.title}</span>`
+                  : kind === "duty"
+                    ? h`<span class="cal-chip is-duty" title="급식선도 ${d.team} · ${d.members.map((m) => m.name).join(" ") || "조원 미배정"}">${d.team}</span>`
+                    : h`<span class="cal-chip ${e.place ? "" : "is-plain"}" title="학생회 일정 · ${e.title}">${e.title}</span>`))}
+                ${total > shown.length ? h`<span class="cal-more">+${total - shown.length}</span>` : ""}
+              </button>`;
+          })}
+        </div>
+        <div class="cal-legend">
+          <span><i class="lg-dot is-school"></i>학사일정</span>
+          <span><i class="lg-dot is-duty"></i>급식선도 당번 <span class="cal-lock-note">(자동)</span></span>
+          <span><i class="lg-dot is-council"></i>학생회 일정</span>
+          <span><i class="lg-dot is-today"></i>오늘</span>
+          <span class="cal-help">${icon("info")} 칸을 누르면 학사일정과 학생회 일정을 함께 볼 수 있어요</span>
+        </div>
+      </section>
+
+      <div class="sec-head mt-24">
+        <div><h2>다가오는 일정</h2><div class="sec-sub">학사일정과 학생회 일정을 날짜 순으로 모아 보여 드려요.</div></div>
+        <span class="badge badge-neutral">${all.filter((e) => e.date >= todayKey).length}건 예정</span>
+      </div>
+      <div class="cs-upcoming">
+        ${upcoming.length ? upcoming.map(({ kind, e, date }) => {
+          const d = new Date(date + "T00:00:00");
+          if (kind === "school") {
+            return h`
+              <button class="cs-up-item is-school" data-action="cs-jump" data-arg="${date}">
+                <span class="cs-up-date is-school"><b>${d.getDate()}</b><span>${d.getMonth() + 1}월</span></span>
+                <span class="cs-up-body">
+                  <span class="cs-up-title">${e.title}</span>
+                  <span class="cs-up-meta">${[e.category, e.desc].filter(Boolean).join(" · ") || "학사일정"}</span>
+                </span>
+                <span class="badge badge-danger">학사</span>
+              </button>`;
+          }
+          return h`
+            <button class="cs-up-item" data-action="cs-jump" data-arg="${e.date}">
+              <span class="cs-up-date"><b>${d.getDate()}</b><span>${d.getMonth() + 1}월</span></span>
+              <span class="cs-up-body">
+                <span class="cs-up-title">${e.title}</span>
+                <span class="cs-up-meta">${[e.time, e.place, e.owner ? "담당 " + e.owner : ""].filter(Boolean).join(" · ") || "학생회 공통"}</span>
+              </span>
+              <span class="badge badge-info">${U.dday(e.date)}</span>
+            </button>`;
+        }) : h`<div class="card card-pad">${UI.empty("calendar", "예정된 일정이 없어요", "위 달력에서 날짜를 고르고 첫 일정을 등록해 보세요.")}</div>`}
+      </div>
+
+      ${past.length ? h`
+        <div class="sec-head mt-24"><div><h2>지난 일정</h2><div class="sec-sub">최근 3건</div></div></div>
+        <div class="cs-upcoming is-past">
+          ${past.map((e) => {
+            const d = new Date(e.date + "T00:00:00");
+            return h`
+              <button class="cs-up-item" data-action="cs-jump" data-arg="${e.date}">
+                <span class="cs-up-date"><b>${d.getDate()}</b><span>${d.getMonth() + 1}월</span></span>
+                <span class="cs-up-body">
+                  <span class="cs-up-title">${e.title}</span>
+                  <span class="cs-up-meta">${[e.time, e.place, e.owner ? "담당 " + e.owner : ""].filter(Boolean).join(" · ") || "학생회 공통"}</span>
+                </span>
+                <span class="badge badge-neutral">지난 일정</span>
+              </button>`;
+          })}
+        </div>` : ""}
+    `;
+  };
+
+  /* 학생회 홈 상단 인사 히어로 — 학생 홈 머리글의 「교표 + 이름 인사」를
+     학생회 공간의 히어로로 키웠다. 카드 오른쪽 아래에 교표를 옅게 깔고,
+     앞에는 오늘 날짜·이름 인사·직책/부서 칩만 둔다. */
+  function councilHero({ me, dept, isReadOnly, pending }) {
+    const teacher = store.isTeacher();
+    const role = teacher ? "선생님" : me.position || store.roleLabel(me.role);
+    const second = teacher ? me.position : dept ? dept.name : "";
+    const sub = isReadOnly
+      ? "지난 학년도 기록을 읽기 전용으로 보고 있어요."
+      : teacher
+        ? "오늘의 선도 기록과 부서별 결재를 한자리에서 확인하세요."
+        : "모든 부서가 함께 보는 일정과 오늘의 선도를 모았어요. 부서 도구는 '내 부서'에서 열립니다.";
+    return h`
+      <section class="ch-hero council-shared" aria-label="학생회 홈 인사">
+        <img class="ch-watermark" src="assets/sahs-emblem.png" alt="" aria-hidden="true" draggable="false">
+        <div class="ch-main">
+          <span class="ch-mark"><img src="assets/sahs-emblem.png" alt="서울미술고등학교 교표" draggable="false"></span>
+          <div class="ch-text">
+            <div class="ch-eyebrow">${U.dateFull(new Date())} · 학생회 워크스페이스</div>
+            <h1 class="ch-greet">${me.name} 님, 안녕하세요!</h1>
+            <div class="ch-chips">
+              <span class="ch-chip is-role">${role}</span>
+              ${second ? h`<span class="ch-chip" ${dept && !teacher ? h`data-dept="${dept.id}"` : ""}><span class="ch-dot"></span>${second}</span>` : ""}
+              ${isReadOnly ? h`<span class="ch-chip is-quiet">${store.state.meta.viewYear}학년도 기록</span>` : ""}
+            </div>
+            <p class="ch-sub">${sub}</p>
+          </div>
+        </div>
+        ${store.canApprove() && pending.length ? h`
+          <div class="ch-actions">
+            <a class="btn btn-sm" href="#/admin/approvals">${icon("userPlus")} 가입 승인 ${pending.length}건</a>
+          </div>` : ""}
+      </section>`;
+  }
+
+  S.views.council = function () {
+    const me = store.me();
+    if (!me) {
+      S.router.go("login", { replace: true });
+      return "";
+    }
+    if (me.status === "pending") return S.views.pendingScreen();
+    if (!store.isCouncilMember()) {
+      return h`${UI.pageHead({ eyebrow: "학생회", title: "학생회 워크스페이스", sub: "승인된 학생회 임원만 열 수 있어요." })}
+        <div class="card card-pad">${UI.empty("lock", "아직 학생회 임원이 아니에요", "학생회 소속이라면 가입할 때 부서를 선택하거나, 관리자에게 부서 배정을 요청해 주세요.", `<a class="btn btn-secondary" href="#/home">학생 홈으로</a>`)}</div>`;
+    }
+    if (me.status === "rejected") return S.views.rejectedScreen();
+
+    const st = store.state;
+    const pending = store.pendingUsers();
+    const myDept = store.dept(me.deptId);
+    const isReadOnly = store.isReadOnly();
+    const canWrite = !isReadOnly && !store.isTeacher();
+    const today = U.ymd(new Date());
+    const todayRecords = st.seondo.records.filter((r) => r.date === today);
+    /* 학생회 일정 — 기존 SGMS 웹(schedule_events)에서 그대로 옮긴 실제 일정.
+       예정된 일정이 있으면 그것부터, 없으면 최근 지난 일정을 보여 준다. */
+    const schedule = store.councilEventsSplit();
+    const shownEvents = schedule.upcoming.length
+      ? schedule.upcoming.slice(0, 4)
+      : schedule.past.slice(0, 4);
+    const dutyPlan = S.duty.todayPlan();
+    const lunch = dutyPlan.lunch;
+    const lunchWho = lunch.members.length
+      ? lunch.members.map((m) => m.name).join(" · ")
+      : lunch.grade + "학년 · 2명";
+    const canAll = store.canViewAll();
+
+    return h`
+      ${councilHero({ me, dept: myDept, isReadOnly, pending })}
+      ${isReadOnly ? h`<div class="readonly-bar">${icon("lock")}<div>${st.meta.viewYear}학년도 기록을 읽기 전용으로 보고 있어요. 새 기록은 지금 학년도에서만 남길 수 있습니다.</div><button class="btn btn-secondary btn-sm" data-action="year-current">2026학년도로</button></div>` : ""}
+
+      <div class="stack-16 council-shared">
+          <a class="cq-btn is-meal is-wide is-hero" href="#/council/lunch">
+            <img class="cq-watermark" src="assets/sahs-emblem.png" alt="" aria-hidden="true" draggable="false">
+            <span class="cq-ic">${icon("meal")}</span>
+            <span class="cq-text">
+              <span class="cq-today">${lunch.off ? "주말 · 다음 수업일" : "오늘 " + lunch.pair}</span>
+              <b>급식선도</b>
+              <em>${lunch.off
+                ? "오늘은 급식선도가 없어요. 다음 수업일에 다시 열립니다."
+                : `${lunch.start} – ${lunch.end} · ${lunchWho}`}</em>
+            </span>
+            <span class="cq-go"><span>기록하기</span>${icon("arrowRight")}</span>
+          </a>
+          <section class="card">
+            <div class="card-head">
+              <div><h2 class="section-title">학생회 일정</h2><div class="section-desc">학사일정을 바탕에 깔고 그 위에 학생회 일정을 얹어 함께 봅니다.</div></div>
+              <a class="sec-link" href="#/council/schedule">전체 ${icon("chevronRight")}</a>
+            </div>
+            <div class="card-body" style="padding-top:6px">
+              ${!schedule.upcoming.length ? h`<div class="cs-note">${icon("info")}<span>예정된 일정이 아직 없어서 최근 지난 일정을 보여 드려요. 새 일정이 등록되면 맨 위에 나옵니다.</span></div>` : ""}
+              ${shownEvents.length ? shownEvents.map((e) => scheduleRow(e, { past: !schedule.upcoming.length })) : UI.empty("calendar", "등록된 학생회 일정이 없어요", "새 일정이 잡히면 여기에 가장 먼저 보여요.")}
+            </div>
+            <div class="panel-foot">
+              <span class="faint" style="font-size:11px">학생회 일정 ${store.councilEvents().length}건 · 다가오는 일정 ${schedule.upcoming.length}건</span>
+              <span class="grow"></span>
+              <a class="sec-link" href="#/council/schedule">학생회 일정 전체 ${icon("arrowRight")}</a>
+            </div>
+          </section>
+
+          ${S.duty.widgets.todayCard()}
+        </div>
+    `;
+  };
+
+  /* ============================================================
+     선생님 · 관리자 결재함
+     ============================================================ */
+  S.views.teacher = function () {
+    const me = store.me();
+    if (!me || me.status !== "approved") return S.views.council();
+    if (!store.canViewAll()) {
+      return h`
+        ${UI.pageHead({ eyebrow: "학생회", title: "결재함", sub: "결재함은 선생님과 학생회 관리자만 볼 수 있어요." })}
+        <div class="card card-pad">${UI.empty("lock", "접근 권한이 없습니다", "선생님 또는 관리자 계정으로 로그인해 주세요.")}</div>`;
+    }
+    const route = S.router.current();
+    const tab = route.tab || route.param || "inbox";
+    const isExec = store.isExecOfficer();
+    const proposals = store.state.planning.proposals;
+    const submitted = proposals.filter((p) => p.status === "submitted");
+    const done = proposals.filter((p) => ["approved", "revision"].includes(p.status));
+    const drafts = proposals.filter((p) => p.status === "draft");
+    const list = tab === "done" ? done : tab === "drafts" ? drafts : submitted;
+    const tabDefs = [
+      ["inbox", "검토 대기", submitted.length],
+      ["done", "처리 완료", done.length],
+      ["drafts", "임시 저장", drafts.length],
+    ];
+    if (isExec) tabDefs.push(["submissions", "전 부서 제출물", store.submissions().length]);
+
+    const head = h`
+      ${UI.pageHead({
+        eyebrow: "학생회 워크스페이스",
+        title: "결재함",
+        sub: isExec
+          ? "모든 부서의 기획안·보고서·포스터·예산안을 확인하고 검토 의견을 남깁니다."
+          : "기획부가 올린 행사 기획서를 확인하고 승인·피드백을 남깁니다.",
+        actions: h`<span class="badge badge-info">${store.isTeacher() ? "교사 계정" : isExec ? "회장단 · 관리자" : "관리자 미리보기"}</span>`,
+      })}
+      <div class="tabs mt-20">
+        ${tabDefs.map(([id, label, count]) => h`
+          <button class="tab ${tab === id ? "is-active" : ""}" data-action="teacher-tab" data-arg="${id}">
+            ${label}<span class="tab-count">${count}</span>
+          </button>`)}
+      </div>`;
+
+    /* 회장단 — 모든 부서의 제출물을 부서별 · 상태별로 */
+    if (isExec && tab === "submissions") {
+      return h`${head}${S.views.execSubmissionsPanel({ compact: true })}`;
+    }
+
+    return h`
+      ${head}
+
+      ${store.isTeacher() && store.pendingPosters().length ? h`
+        <div class="sec-head mt-20">
+          <div><h2>선생님 승인 — 포스터</h2><div class="sec-sub">문예부 포스터는 선생님만 승인합니다. 가입·부서 승인과 따로 처리됩니다.</div></div>
+          <span class="badge badge-info">${store.pendingPosters().length}건</span>
+        </div>
+        <section class="card teacher-approve">
+          <div class="card-body" style="padding-top:10px">
+            <div class="stack-12">${store.pendingPosters().map(S.posterApprovalCard)}</div>
+          </div>
+        </section>` : ""}
+
+      ${store.pendingSportsReports().length ? h`
+        <div class="sec-head mt-20">
+          <div><h2>체육부 진행 보고서</h2><div class="sec-sub">체육대회 운영 계획을 확인하고 승인합니다.</div></div>
+          <span class="badge badge-info">${store.pendingSportsReports().length}건</span>
+        </div>
+        <section class="card">
+          <div class="card-body" style="padding-top:6px">
+            ${store.pendingSportsReports().map((r) => h`
+              <div class="list-row">
+                <span class="mini-dept-ic" style="width:30px;height:30px" data-dept="sports">${icon("doc")}</span>
+                <div class="main">
+                  <div class="title">${r.title}</div>
+                  <div class="sub">${[U.dateLabel(r.date), r.place, (r.order || []).length + "단계", (r.events || []).length + "종목"].filter(Boolean).join(" · ")}</div>
+                </div>
+                <div class="end">
+                  <a class="btn btn-secondary btn-sm" href="#/dept/sports/report">보고서 보기</a>
+                  <button class="btn btn-sm" data-action="sports-report-review" data-arg="${r.id}">검토</button>
+                </div>
+              </div>`)}
+          </div>
+        </section>` : ""}
+      <div class="split-main mt-16">
+        <div class="stack-16">
+          ${list.length === 0 ? h`<div class="card card-pad">${UI.empty("checkCircle", "처리할 기획서가 없어요", "새 기획서가 제출되면 이곳에 표시됩니다.")}</div>` : list.map((p) => {
+            const owner = store.user(p.ownerId);
+            const dept = store.dept(p.deptId);
+            /* 빈 값(장소 미정 등)은 빼고 점(·)으로 잇는다 — 끝에 · 가 남지 않게. */
+            const meta = [
+              dept?.name || "기획부",
+              owner?.name || "—",
+              `${U.dateLabel(p.eventDate)} ${U.dday(p.eventDate)}`.trim(),
+              p.place,
+            ].filter((t) => String(t || "").trim());
+            return h`
+              <article class="review-card">
+                <div class="review-top">
+                  <div>
+                    <div class="row gap-8" style="flex-wrap:wrap">
+                      <h3 class="review-title">${p.title}</h3>
+                      ${UI.badge(p.status === "submitted" ? "submitted" : p.status === "approved" ? "approvedDoc" : p.status === "revision" ? "revision" : "draft")}
+                    </div>
+                    <div class="review-meta">
+                      ${meta.map((t, i) => h`${i ? h`<span class="dot-sep">·</span>` : ""}<span>${t}</span>`)}
+                    </div>
+                  </div>
+                  <a class="btn btn-secondary btn-sm" href="#/dept/planning/${p.id}">기획서 보기</a>
+                </div>
+                <p class="review-summary">${p.summary}</p>
+                ${p.feedback.length ? h`
+                  <div class="fb-inline">
+                    <b>최근 피드백</b>
+                    <span>${p.feedback[p.feedback.length - 1].text}</span>
+                  </div>` : ""}
+                <div class="review-foot">
+                  <span class="faint" style="font-size:11px">${p.submittedAt ? U.relative(p.submittedAt) + " 제출" : "임시 저장"}</span>
+                  <span class="grow"></span>
+                  ${p.status === "submitted" ? h`
+                    <button class="btn btn-secondary btn-sm" data-action="proposal-review" data-arg="${p.id}|revision">수정 요청</button>
+                    <button class="btn btn-sm" data-action="proposal-review" data-arg="${p.id}|approved">승인</button>` : h`
+                    <span class="badge badge-neutral">처리 완료</span>`}
+                </div>
+              </article>`;
+          })}
+
+          <section class="card card-pad">
+            <div class="kicker">결재 처리 기준</div>
+            <ul class="rule-list mt-8">
+              <li>안전 인원과 우천 대비가 적혀 있는지 확인</li>
+              <li>예산이 배정 범위 안에 있는지 확인</li>
+              <li>수정 요청 시 <b>구체적인 항목</b>을 적어 주세요</li>
+              <li>승인 후에는 읽기 전용으로 보관됩니다</li>
+            </ul>
+          </section>
+        </div>
+
+        <div class="stack-16">
+          <section class="card">
+            <div class="card-head"><h2 class="section-title">부서 바로가기</h2></div>
+            <div class="card-body" style="padding-top:6px">
+              ${store.state.departments.map((d) => h`
+                <a class="list-row dept-link-row" href="#/dept/${d.id}" data-dept="${d.id}">
+                  <span class="mini-dept-ic" style="width:30px;height:30px" data-dept="${d.id}">${icon(d.icon)}</span>
+                  <div class="main"><div class="title">${d.name}</div><div class="sub">${store.leadOf(d.id)?.name || "부서장 미정"} ${store.leadTitle(d.id)} · ${store.usersInDept(d.id).length}명</div></div>
+                  ${icon("chevronRight")}
+                </a>`)}
+            </div>
+          </section>
+          <div class="callout">${icon("lock")}<div>선생님 계정은 기획서 열람·승인과 부서 현황만 볼 수 있고, 학생 개인 기록(벌점·우산 이력)은 열람하지 않습니다.</div></div>
+        </div>
+      </div>
+    `;
+  };
+})();

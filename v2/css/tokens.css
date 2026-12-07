@@ -1,0 +1,93 @@
+/* ============================================================
+   SGMS v2 — Design tokens
+   서울미술고등학교 학생회 통합 웹 (local prototype)
+
+   색 체계는 「서울미술고등학교 Symbol Guide」의
+   메인 컬러 DIC-2412s*1 (#32387A · 딥 인디고) · gray-70 · gray-40 을 기준으로 한다.
+   원색에 가까운 밝은 파랑 대신, 채도를 낮춘 딥 인디고와 중성 회색을 써서
+   장시간 화면을 봐도 눈이 피로하지 않은 대비를 만든다.
+
+   v3 (실사용 피드백) — 흰 카드가 흰 바탕에 묻히는 문제를 고치기 위해
+   ① 바탕을 한 단계 푸른 회색으로 내리고 ② 카드 경계와 그림자를 또렷하게,
+   ③ 보조 텍스트 명도를 올려 대비를 확보했다.
+   ============================================================ */
+
+:root {
+  /* ── Brand · DIC-2412s*1 ─────────────────────────────── */
+  --brand-50: #f6f7fc;
+  --brand-100: #eef0fa;   /* soft tint · 선택 상태 바탕 */
+  --brand-200: #dee2f5;
+  --brand-300: #c1c8e8;
+  --brand-400: #98a1d4;
+  --brand-500: #6b76b9;
+  --brand-600: #4d5798;
+  --brand-700: #32387a;   /* primary · DIC-2412s*1 */
+  --brand-fill: #32387a;  /* 채워진 버튼·칩 배경 (테마별로 달라진다) */
+  --brand-800: #2a2f6a;
+  --brand-900: #23285c;   /* pressed */
+  --brand-950: #171a3e;
+
+  /* ── Neutral (Symbol Guide gray 계열) ─────────────────── */
+  --ink: #191c26;         /* 제목·본문 */
+  --ink-2: #2f333f;       /* 카드 본문 */
+  --gray-70: #4b505c;     /* 보조 텍스트 — 흰 바탕 8.6:1 */
+  --gray-40: #5f6472;     /* 라벨·메타 — 흰 바탕 6.6:1 / 바탕 위 5.9:1 */
+  --gray-35: #8d93a1;     /* 장식·비활성 */
+  --line: #dce1ec;        /* 카드·구분선 1px (바탕 위에서도 보이는 농도) */
+  --line-soft: #e9edf5;   /* 목록 안쪽 옅은 구분선 */
+  --line-strong: #c9d0e0; /* 입력·버튼 테두리 */
+  --bg: #eef1f7;          /* 화면 바탕 — 푸른 기가 도는 회색 */
+  --bg-deep: #e7ebf4;     /* 사이드바·상단바가 바탕과 만나는 면 */
+  --surface: #ffffff;     /* 카드 */
+  --surface-2: #f7f9fc;
+  --surface-3: #eff2f8;
+
+  /* ── 상태색 (뜨지 않는 톤) ────────────────────────────── */
+  --ok: #0e6f57;
+  --ok-soft: #e6f4ef;
+  --warn: #8a5a0d;
+  --warn-soft: #fbf1df;
+  --danger: #9d2f28;
+  --danger-soft: #fbedea;
+  --info: #3b4a8c;
+  --info-soft: #eef0fa;
+
+  /* ── 부서 (식별용 저채도 악센트) ──────────────────────── */
+  --dc: var(--brand-700);
+  --dc-soft: var(--brand-100);
+
+  /* ── 형태 ─────────────────────────────────────────────── */
+  --r-xs: 6px;
+  --r-sm: 8px;
+  --r-md: 10px;
+  --r-lg: 14px;
+  --r-xl: 16px;
+  --r-2xl: 22px;
+  --r-pill: 999px;
+
+  /* ── 그림자 ───────────────────────────────────────────── */
+  --shadow-xs: 0 1px 2px rgba(22, 25, 60, 0.06);
+  --shadow-sm: 0 1px 2px rgba(22, 25, 60, 0.05), 0 2px 6px rgba(22, 25, 60, 0.05);
+  --shadow-card: 0 1px 2px rgba(22, 25, 60, 0.05), 0 6px 18px -14px rgba(22, 25, 60, 0.22);
+  --shadow-md: 0 2px 6px rgba(22, 25, 60, 0.06), 0 14px 28px -18px rgba(22, 25, 60, 0.24);
+  --shadow-lg: 0 18px 44px -24px rgba(22, 25, 60, 0.34), 0 6px 14px rgba(22, 25, 60, 0.06);
+
+  /* ── 타이포 ───────────────────────────────────────────── */
+  --font-sans: "Pretendard", "Pretendard Variable", -apple-system, BlinkMacSystemFont,
+    "Apple SD Gothic Neo", "Malgun Gothic", "Segoe UI", Roboto, sans-serif;
+  --font-mono: "SF Mono", ui-monospace, "JetBrains Mono", Menlo, monospace;
+
+  /* ── 레이아웃 ─────────────────────────────────────────── */
+  --sidebar-w: 264px;
+  --topbar-h: 60px;
+  --page-max: 1280px;
+}
+
+/* 부서별 식별 색 — 딥 인디고 계열과 같은 채도로 맞춘 저채도 악센트 */
+[data-dept="seondo"]   { --dc: #36427f; --dc-soft: #eaeefb; }
+[data-dept="rights"]   { --dc: #62447f; --dc-soft: #f1ecf7; }
+[data-dept="promo"]    { --dc: #8b3a54; --dc-soft: #f9edf1; }
+[data-dept="budget"]   { --dc: #2a6266; --dc-soft: #e7f3f3; }
+[data-dept="arts"]     { --dc: #8d5230; --dc-soft: #f9efe8; }
+[data-dept="planning"] { --dc: #456141; --dc-soft: #ecf4ea; }
+[data-dept="sports"]   { --dc: #803a36; --dc-soft: #f7eceb; }

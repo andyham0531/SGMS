@@ -1,0 +1,886 @@
+/* ============================================================
+   SGMS v2 — 전교생 화면 (학생 홈 · 급식 · 시간표 · 일정 · 우산 · Ask · 내 기록 · 소식)
+   ============================================================ */
+(function () {
+  const S = (window.SGMS = window.SGMS || {});
+  const U = S.util;
+  const UI = S.ui;
+  const store = S.store;
+  const h = U.html;
+  const icon = S.icon;
+
+  const DOW = ["일", "월", "화", "수", "목", "금", "토"];
+  const mod = (n, m) => ((n % m) + m) % m;
+
+  function isSchoolDay(d = new Date()) {
+    return d.getDay() !== 0 && d.getDay() !== 6;
+  }
+
+  function currentPeriodIndex() {
+    const now = new Date();
+    if (!isSchoolDay(now)) return -1;
+    const mins = now.getHours() * 60 + now.getMinutes();
+    let idx = -1;
+    (store.state.timetable.days[0]?.periods || []).forEach((p, i) => {
+      const [hh, mm] = p.time.split(":").map(Number);
+      if (mins >= hh * 60 + mm) idx = i;
+    });
+    return idx;
+  }
+
+  function nextPeriod() {
+    const today = store.timetableToday();
+    if (!today) return null;
+    const periods = today.periods;
+    const idx = isSchoolDay() ? currentPeriodIndex() : -1;
+    if (idx < 0) return periods[0];
+    if (idx >= periods.length - 1) return null;
+    return periods[idx + 1];
+  }
+
+  function upcomingEvents(limit = 4) {
+    const list = [...store.state.schoolSchedule]
+      .filter((e) => new Date(e.end) >= U.startOfDay(new Date()))
+      .sort((a, b) => new Date(a.start) - new Date(b.start));
+    return list.slice(0, limit);
+  }
+
+  function mealMenu(items) {
+    return h`<ul class="meal-menu">${items.map((m) => h`<li>${m}</li>`)}</ul>`;
+  }
+
+  function examEvent() {
+    return store.state.schoolSchedule.find((e) => e.category === "시험") || null;
+  }
+
+  /* ── 학교 공식 홈페이지 소식 (가정통신문 · 수상) ─────── */
+  const FEED_KIND = {
+    letter: { label: "가정통신문", icon: "doc", cls: "" },
+    award: { label: "수상", icon: "trophy", cls: "award" },
+  };
+
+  function feedRow(n) {
+    const k = FEED_KIND[n.kind] || FEED_KIND.letter;
+    const tag = n.kind === "award" ? n.result || "" : n.no || "";
+    return h`
+      <button class="sf-row" data-action="school-news-view" data-arg="${n.id}">
+        <span class="sf-ic ${k.cls}">${icon(k.icon)}</span>
+        <span class="sf-body">
+          <span class="sf-title">${n.kind === "award" && n.major ? h`<em class="sf-major">${n.major}</em>` : ""}${n.title}</span>
+          <span class="sf-meta">
+            ${tag ? h`<span class="sf-tag ${k.cls}">${tag}</span>` : ""}
+            <span class="sf-date">${U.dateLabel(n.date, true)}</span>
+          </span>
+        </span>
+        <span class="sf-go">${icon("chevronRight")}</span>
+      </button>`;
+  }
+
+  /* ============================================================
+     학생 홈
+     ============================================================ */
+  S.views = S.views || {};
+
+  /* ── 홈 배너: 중요 공지(고정) 를 보여 주고, 여럿이면 자동으로 넘긴다 ── */
+  S.views.heroList = function () {
+    const notices = store.sortedNotices();
+    const pinned = notices.filter((n) => n.pinned);
+    return { items: (pinned.length ? pinned : notices).slice(0, 5), pinned: pinned.length > 0 };
+  };
+  S.views.heroCard = function (items, index, isPinned) {
+    if (!items.length) return "";
+    const i = ((index || 0) % items.length + items.length) % items.length;
+    const hero = items[i];
+    const dept = store.dept(hero.deptId);
+    const preview = String(hero.body).replace(/\s+/g, " ");
+    return h`
+      <div class="hero-news" data-action="hero-open" role="button" tabindex="0" aria-label="${isPinned ? "중요 공지" : "새 소식"}: ${hero.title}">
+        <span class="hn-label">${icon("pin")} ${isPinned ? "중요 공지" : "새 소식"}${dept ? h`<span class="hn-dept">${dept.name}</span>` : ""}</span>
+        <span class="hn-title">${hero.title}</span>
+        <span class="hn-preview">${preview}</span>
+        <span class="hn-foot">
+          <span class="hn-count" role="button" tabindex="0" data-action="hero-next" aria-label="다음 중요 공지">${i + 1} / ${items.length}</span>
+          <span class="hn-more">자세히 보기 ${icon("chevronRight")}</span>
+        </span>
+      </div>`;
+  };
+  S.views.heroRefresh = function () {
+    const slot = document.querySelector(".hero-slot");
+    if (!slot) return;
+    const { items, pinned } = S.views.heroList();
+    slot.innerHTML = items.length ? String(S.views.heroCard(items, S.ui.heroIndex, pinned)) : "";
+  };
+
+  S.views.home = function () {
+    const me = store.me();
+    const guest = !me;
+    const student = store.state.student;
+    const { items: heroItems, pinned: heroPinned } = S.views.heroList();
+    const heroIndex = heroItems.length ? mod(S.ui.heroIndex || 0, heroItems.length) : 0;
+    /* 학교 생활 타일 — 순서는 사용자 지정(2026-12-07 #2332):
+       공지사항 · 급식 / 시간표 · 학사일정 / 건의함 · 커뮤니티 / 우산 대여 · 내 벌점
+       (학교 홈페이지 가정통신문·수상 소식은 공지사항 안에서 본다.) */
+    const tiles = [
+      { label: "공지사항", href: "#/notices", icon: "megaphone", tone: "brand" },
+      { label: "급식", href: "#/meals", icon: "meal", tone: "arts" },
+      { label: "시간표", href: "#/timetable", icon: "grid", tone: "seondo" },
+      { label: "학사일정", href: "#/calendar", icon: "calendar", tone: "promo" },
+      { label: "건의함", href: "#/ask", icon: "heart", tone: "rights" },
+      { label: "커뮤니티", href: "#/community", icon: "chat", tone: "planning" },
+      { label: "우산 대여", href: "#/umbrella", icon: "umbrella", tone: "budget" },
+      { label: "내 벌점", href: "#/my-record", icon: "shield", tone: "sports" },
+    ];
+    return h`
+      <div class="app-screen home-screen">
+        <header class="home-head">
+          <span class="hh-mark"><img src="assets/sahs-emblem.png" alt="" aria-hidden="true"></span>
+          <div class="hh-text">
+            <div class="hh-name">서울미술고등학교+</div>
+            <div class="hh-sub">${guest ? "로그인이 필요합니다." : `${me.name} · ${student.className}`}</div>
+          </div>
+          ${guest
+            ? h`<a class="hh-login" href="#/welcome">로그인 ${icon("logout")}</a>`
+            : store.isCouncilMember()
+              ? UI.profileSwitch(me, "student")
+              : h`<button class="hh-profile" data-action="account-menu">${UI.avatar(me, "avatar-sm")}<span>${me.name}</span></button>`}
+        </header>
+
+        <div class="hero-slot">${heroItems.length ? S.views.heroCard(heroItems, heroIndex, heroPinned) : ""}</div>
+
+        <h2 class="home-sec">학교 생활</h2>
+        <div class="tile-grid">
+          ${tiles.map((t) => h`
+            <a class="home-tile" href="${t.href}" data-tone="${t.tone}">
+              <span class="tile-ic">${icon(t.icon)}</span>
+              <span class="tile-label">${t.label}</span>
+            </a>`)}
+        </div>
+      </div>`;
+  };
+
+  /* ============================================================
+     급식
+     ============================================================ */
+  S.views.meals = function () {
+    const meals = store.state.meals;
+    const today = store.mealToday(0) || meals[0];
+    const now = new Date();
+    return h`
+      ${UI.pageHead({
+        eyebrow: "학생 서비스",
+        title: "오늘의 급식",
+        sub: "NEIS 교육정보 개방 포털의 급식 정보를 매일 아침 자동으로 가져옵니다.",
+        actions: h`<a class="btn btn-secondary btn-sm" href="#/calendar">${icon("calendar")} 학사일정</a>`,
+      })}
+      <div class="meal-hero card">
+        <div class="meal-hero-head">
+          <div>
+            <div class="kicker">TODAY · ${U.dateFull(now)}</div>
+            <h2 class="meal-hero-title">${today ? "오늘은 " + today.lunch[2] + "이 나와요" : "급식 정보가 없습니다"}</h2>
+          </div>
+          <span class="badge badge-ok"><span class="dot"></span>NEIS 연동</span>
+        </div>
+        <div class="meal-three">
+          ${[
+            ["조식", today?.breakfast, today?.kcal, "08:00"],
+            ["중식", today?.lunch, today?.lunchKcal, "12:40"],
+            ["석식", today?.dinner, today?.dinnerKcal, "17:30"],
+          ].map(([label, list, kcal, time]) => h`
+            <div class="meal-block ${label === "중식" ? "main" : ""}">
+              <div class="meal-block-head"><span>${label}</span><span class="faint">${time}</span></div>
+              ${mealMenu(list || [])}
+              <div class="meal-block-foot">${kcal || "—"} kcal</div>
+            </div>`)}
+        </div>
+      </div>
+
+      <div class="sec-head mt-24">
+        <div><h2>이번 주 급식</h2><div class="sec-sub">월요일부터 금요일까지</div></div>
+        <span class="badge badge-neutral">알레르기 번호는 하단 안내 참고</span>
+      </div>
+      <div class="card table-wrap">
+        <table class="table meal-week">
+          <thead>
+            <tr><th>요일</th><th>조식</th><th>중식</th><th>석식</th><th class="num">열량</th></tr>
+          </thead>
+          <tbody>
+            ${meals.map((m) => {
+              const d = new Date(m.date);
+              const isToday = m.date === U.ymd(now);
+              return h`
+                <tr class="${isToday ? "is-today" : ""}">
+                  <td class="t-strong">${DOW[d.getDay()]}<span class="faint" style="font-size:11px"> ${d.getMonth() + 1}/${d.getDate()}</span></td>
+                  <td>${m.breakfast.join(", ")}</td>
+                  <td class="t-strong">${m.lunch.join(", ")}</td>
+                  <td>${m.dinner.join(", ")}</td>
+                  <td class="num">${m.lunchKcal}</td>
+                </tr>`;
+            })}
+          </tbody>
+        </table>
+      </div>
+      <div class="callout callout-muted mt-16">
+        ${icon("info")}
+        <div>알레르기 유발 식품 번호 — 1 난류 · 2 우유 · 5 대두 · 6 밀 · 9 새우 · 10 돼지고기 · 13 아황산류. 급식 정보는 NEIS 오픈 API(무료)에서 가져오며, 실제 메뉴는 학교 사정에 따라 달라질 수 있습니다.</div>
+      </div>
+    `;
+  };
+
+  /* ============================================================
+     시간표
+     ============================================================ */
+  S.views.timetable = function () {
+    const tt = store.state.timetable;
+    const todayYmd = U.ymd(new Date());
+    const nowIdx = currentPeriodIndex();
+    const pref = store.timetablePref();
+    const demoClass = store.timetableDemo();
+    const isDemo = pref.grade === demoClass.grade && pref.cls === demoClass.cls;
+    const prefLabel = store.classLabel(pref);
+    const demoLabel = store.classLabel(demoClass);
+    const gradePills = [1, 2, 3].map((g) => h`
+      <button class="num-pill ${pref.grade === g ? "is-active" : ""}" data-action="tt-grade" data-arg="${g}" aria-pressed="${pref.grade === g ? "true" : "false"}">${g}</button>`);
+    const classPills = [1, 2, 3, 4, 5, 6].map((c) => h`
+      <button class="num-pill ${pref.cls === c ? "is-active" : ""}" data-action="tt-class" data-arg="${c}" aria-pressed="${pref.cls === c ? "true" : "false"}">${c}</button>`);
+
+    return h`
+      <div class="app-screen">
+        <div class="app-bar">
+          <div class="app-bar-main">
+            <h1 class="app-bar-title">나의 시간표</h1>
+            <span class="app-bar-sub">${prefLabel} · ${isDemo ? "이번 주" : "컴시간 알리미 연동 준비"}</span>
+          </div>
+        </div>
+
+        <div class="tt-toolbar">
+          <div class="tt-pickers">
+            <div class="tt-pick-group"><span class="tp-label">학년</span><div class="num-pills">${gradePills}</div></div>
+            <div class="tt-pick-group"><span class="tp-label">반</span><div class="num-pills">${classPills}</div></div>
+          </div>
+          <button class="sync-btn" data-action="tt-sync">${icon("refresh")} 나이스 동기화</button>
+        </div>
+
+        ${!isSchoolDay() ? h`<div class="callout mb-12">${icon("sun")}<div>오늘은 주말이라 수업이 없어요. <b>다음 주 시간표</b>를 보여드려요.</div></div>` : ""}
+
+        ${isDemo ? h`
+          <div class="ttg-card">
+            <div class="ttg-head">
+              <span class="ttg-corner"></span>
+              ${tt.days.map((d) => {
+                const dt = new Date(d.date);
+                return h`<span class="ttg-dow ${d.date === todayYmd ? "is-today" : ""}">${DOW[dt.getDay()]}</span>`;
+              })}
+            </div>
+            ${Array.from({ length: 7 }, (_, p) => h`
+              <div class="ttg-row">
+                <span class="ttg-period">${p + 1}</span>
+                ${tt.days.map((d) => {
+                  const cell = d.periods[p];
+                  const isToday = d.date === todayYmd;
+                  const isNow = isToday && p === nowIdx;
+                  return h`<div class="ttg-cell ${cell ? "" : "is-empty"} ${isToday ? "is-today" : ""} ${isNow ? "is-now" : ""}">
+                    ${cell ? h`<b>${cell.subject}</b><span>${cell.room}</span>${cell.moving ? h`<em>이동</em>` : ""}` : ""}
+                  </div>`;
+                })}
+              </div>`)}
+          </div>` : h`
+          <section class="card card-pad">
+            ${UI.empty("grid", `${prefLabel} 시간표는 아직 없어요`,
+              `컴시간 알리미 연동이 끝나면 고른 학급 시간표가 자동으로 채워집니다. 지금은 ${demoLabel} 예시로 보여드릴 수 있어요.`,
+              `<button class="btn" data-action="tt-demo">${demoLabel} 예시 보기</button>`)}
+          </section>`}
+
+        <p class="app-foot-note">${icon("info")}시간표는 컴시간 알리미에서, 학사일정은 나이스에서 받아와 함께 동기화할 예정이에요. 지금은 ${demoLabel} 예시 데이터입니다.</p>
+      </div>`;
+  };
+
+  /* ============================================================
+     학사일정
+     ============================================================ */
+  S.views.calendar = function () {
+    const base = S.ui.calMonth || { year: new Date().getFullYear(), month: new Date().getMonth() };
+    const cells = U.monthMatrix(base.year, base.month);
+    const cat = S.ui.calCategory || "전체";
+    const view = S.ui.calView === "list" ? "list" : "month";
+    const cats = ["전체", "학사", "시험", "행사", "학생회", "내 일정"];
+    const personal = store.state.personalEvents || [];
+    const showPersonal = cat === "전체" || cat === "내 일정";
+    /* 학생 일정은 학사일정(학교)과 내 D-Day만 — 학생회 내부 일정은 학생회 워크스페이스에서만 본다. */
+    const schoolAll = store.schoolSchedule().filter((e) => cat !== "내 일정" && (cat === "전체" || e.category === cat));
+    const schoolOn = (ymd) => schoolAll.filter((e) => ymd >= String(e.start).slice(0, 10) && ymd <= String(e.end).slice(0, 10));
+    const personalOn = (ymd) => (showPersonal ? personal.filter((e) => e.date === ymd) : []);
+    const todayKey = U.ymd(new Date());
+    const monthPrefix = `${base.year}-${String(base.month + 1).padStart(2, "0")}`;
+
+    /* 이번 달 목록 — 달력과 같은 자료를 날짜 순으로 */
+    const agenda = [];
+    cells.filter((c) => c.inMonth).forEach(({ date }) => {
+      const key = U.ymd(date);
+      schoolOn(key).forEach((e) => agenda.push({ kind: "school", key, e }));
+      personalOn(key).forEach((e) => agenda.push({ kind: "personal", key, e }));
+    });
+    const agendaByDate = {};
+    agenda.forEach((item) => { (agendaByDate[item.key] = agendaByDate[item.key] || []).push(item); });
+
+    const upcoming = store.schoolSchedule()
+      .map((e) => ({ kind: "school", e, date: String(e.end).slice(0, 10) >= todayKey ? (String(e.start).slice(0, 10) < todayKey ? todayKey : String(e.start).slice(0, 10)) : null }))
+      .filter((x) => x.date)
+      .sort((a, b) => a.date.localeCompare(b.date))
+      .slice(0, 6);
+
+    return h`
+      ${UI.pageHead({
+        eyebrow: "학생 서비스",
+        title: "학사일정",
+        sub: "학사일정과 내 D-Day를 한 달력에서 봅니다. 날짜를 누르면 그날 일정을 볼 수 있어요.",
+      })}
+      <div class="chip-row mb-16">
+        ${cats.map((c) => h`<button class="chip ${cat === c ? "is-active" : ""}" data-action="cal-filter" data-arg="${c}">${c}</button>`)}
+      </div>
+
+      <div class="split-main">
+        <section class="card cal-card">
+          <div class="cal-toolbar">
+            <div class="row gap-8">
+              <button class="icon-btn" data-action="cal-month" data-arg="-1" aria-label="이전 달">${icon("chevronLeft")}</button>
+              <h2 class="cal-title">${base.year}년 ${base.month + 1}월</h2>
+              <button class="icon-btn" data-action="cal-month" data-arg="1" aria-label="다음 달">${icon("chevronRight")}</button>
+            </div>
+            <div class="row gap-8">
+              <div class="seg seg-sm">
+                <button class="${view === "month" ? "is-active" : ""}" data-action="cal-view" data-arg="month">월간</button>
+                <button class="${view === "list" ? "is-active" : ""}" data-action="cal-view" data-arg="list">목록</button>
+              </div>
+              <button class="btn btn-ghost btn-sm" data-action="cal-today">오늘</button>
+            </div>
+          </div>
+
+          ${view === "month" ? h`
+            <div class="cal">
+              <div class="cal-head">
+                ${DOW.map((d, i) => h`<div class="cal-dow ${i === 0 ? "sun" : ""}">${d}</div>`)}
+              </div>
+              <div class="cal-grid is-titled">
+                ${cells.map(({ date, inMonth }) => {
+                  const ymd = U.ymd(date);
+                  const sch = schoolOn(ymd);
+                  const per = personalOn(ymd);
+                  const chips = [
+                    ...sch.map((e) => ({ kind: "school", title: e.title })),
+                    ...per.map((e) => ({ kind: "personal", title: e.title })),
+                  ];
+                  return h`<button class="cal-cell ${inMonth ? "" : "out"} ${ymd === todayKey ? "today" : ""} ${sch.length ? "has-school" : ""}"
+                    data-action="cal-day" data-arg="${ymd}" aria-label="${date.getMonth() + 1}월 ${date.getDate()}일 · 일정 ${chips.length}건">
+                    <div class="cal-n"><span>${date.getDate()}</span></div>
+                    <div class="cal-items">
+                      ${chips.slice(0, 2).map((c) => h`<span class="cal-chip ${c.kind}">${c.title}</span>`)}
+                      ${chips.length > 2 ? h`<span class="cal-more">+${chips.length - 2}</span>` : ""}
+                    </div>
+                  </button>`;
+                })}
+              </div>
+              <div class="cal-legend is-inline">
+                <span><i class="lg-dot is-school"></i>학사일정</span>
+                <span><i class="lg-dot is-personal"></i>내 일정</span>
+              </div>
+            </div>`
+          : h`
+            <div class="cal-agenda">
+              ${Object.keys(agendaByDate).sort().length ? Object.keys(agendaByDate).sort().map((key) => h`
+                <div class="ag-day">
+                  <div class="ag-date"><b>${Number(key.slice(5, 7))}/${Number(key.slice(8, 10))}</b><span>${DOW[new Date(key + "T00:00:00").getDay()]}</span></div>
+                  <div class="ag-items">
+                    ${agendaByDate[key].map((it) => h`
+                      <button class="ag-item" data-action="cal-day" data-arg="${key}">
+                        <span class="cal-chip ${it.kind}">${it.e.title}</span>
+                        <span class="ag-meta">${it.kind === "school" ? it.e.category || "학사" : "내 일정"}</span>
+                      </button>`)}
+                  </div>
+                </div>`) : h`<p class="faint" style="padding:22px;text-align:center;font-size:12px">이번 달에는 일정이 없어요.</p>`}
+            </div>`}
+        </section>
+
+        <div class="stack-16">
+          <section class="card">
+            <div class="card-head">
+              <div><h2 class="section-title">내 D-Day</h2><div class="section-desc">수행평가 · 시험 · 과제</div></div>
+              <button class="btn btn-ghost btn-sm" data-action="dday-add">${icon("plus")} 추가</button>
+            </div>
+            <div class="card-body" style="padding-top:4px">
+              ${store.personalUpcoming(4).length ? store.personalUpcoming(4).map((e) => h`
+                <div class="dday-row">
+                  <span class="dday-num ${U.ddayClass(Math.round((U.startOfDay(e.date) - U.startOfDay(new Date())) / U.DAY))}">${U.dday(e.date)}</span>
+                  <span class="dday-body"><b>${e.title}</b><span>${e.type}${e.subject ? " · " + e.subject : ""}</span></span>
+                  <button class="todo-check" data-action="dday-toggle" data-arg="${e.id}" aria-label="완료">${icon("check")}</button>
+                </div>`) : `<p class="faint" style="font-size:11.5px">개인 일정을 추가해 보세요.</p>`}
+            </div>
+          </section>
+          <section class="card">
+            <div class="card-head"><h2 class="section-title">다가오는 일정</h2><span class="faint" style="font-size:11px">${upcoming.length}개</span></div>
+            <div class="card-body" style="padding-top:6px">
+              ${upcoming.map(({ kind, e, date }) => h`
+                <button class="agenda-row" data-action="cal-day" data-arg="${date}">
+                  <span class="agenda-date"><b>${new Date(date + "T00:00:00").getDate()}</b><span>${new Date(date + "T00:00:00").getMonth() + 1}월</span></span>
+                  <span class="agenda-body">
+                    <span class="agenda-title">${e.title}</span>
+                    <span class="agenda-meta">${(e.category || "학사일정") + (e.desc ? " · " + e.desc : "")}</span>
+                  </span>
+                  <span class="badge badge-danger">${U.dday(date)}</span>
+                </button>`)}
+            </div>
+          </section>
+        </div>
+      </div>
+    `;
+  };
+
+  /* ============================================================
+     우산 대여
+     ============================================================ */
+  S.views.umbrella = function () {
+    const stats = store.umbrellaStats();
+    const umbrellas = store.state.seondo.umbrellas;
+    const lookup = S.ui.umbLookup || null;
+    const rented = lookup ? store.umbrellaOf(lookup.studentId) : null;
+    return h`
+      ${UI.pageHead({
+        eyebrow: "학생 서비스",
+        title: "우산 대여",
+        sub: "비 오는 날, 학번만 입력하면 바로 빌릴 수 있어요.",
+        actions: h`<span class="badge badge-ok"><span class="dot"></span>${stats.free}개 대여 가능</span>`,
+      })}
+      <section class="umb-hero">
+        <div class="umb-hero-num">
+          <span class="n">${stats.free}</span><span class="of">/ ${stats.total}</span>
+          <div class="l">지금 빌릴 수 있는 우산</div>
+        </div>
+        <div class="umb-hero-bar">
+          ${UI.bar((stats.rented / stats.total) * 100, "bar-warn")}
+          <div class="row" style="justify-content:space-between;margin-top:8px">
+            <span class="faint" style="font-size:11.5px">대여중 ${stats.rented}개</span>
+            <span class="faint" style="font-size:11.5px">연체 ${stats.overdue}개</span>
+          </div>
+        </div>
+        <div class="umb-hero-note">${icon("info")} 반납은 다음 날까지 · 연체 시 30일 대여 제한</div>
+      </section>
+
+      <div class="split-even mt-16">
+        <section class="card card-pad">
+          <div class="sec-head">
+            <div><h2>우산 빌리기</h2><div class="sec-sub">학번을 입력하면 이름이 자동으로 채워져요.</div></div>
+            <span class="q-ic">${icon("umbrella")}</span>
+          </div>
+          <div class="field">
+            <label class="label" for="umbId">학번</label>
+            <div class="input-wrap">
+              <span class="input-icon">${icon("user")}</span>
+              <input class="input" id="umbId" inputmode="numeric" maxlength="5" placeholder="예: 20328" autocomplete="off" data-lookup="umb">
+              <span class="input-affix" id="umbLookupAffix"></span>
+            </div>
+            <div class="lookup-result" id="umbLookup">학번을 입력하면 명렬표에서 이름을 확인합니다.</div>
+          </div>
+          <button class="btn btn-block" data-action="umb-rent" ${!lookup || rented ? "disabled" : ""}>
+            ${rented ? "이미 대여 중이에요" : "우산 대여하기"}
+          </button>
+          ${rented ? h`<div class="callout callout-warn mt-12">${icon("alert")}<div>${rented.number}번 우산을 대여 중입니다. 반납 후 다시 빌릴 수 있어요.</div></div>` : ""}
+        </section>
+
+        <section class="card card-pad">
+          <div class="sec-head">
+            <div><h2>우산 반납하기</h2><div class="sec-sub">반납하면 연체 여부를 바로 확인해 드려요.</div></div>
+            <span class="q-ic">${icon("checkCircle")}</span>
+          </div>
+          <div class="field">
+            <label class="label" for="umbReturnId">학번</label>
+            <div class="input-wrap">
+              <span class="input-icon">${icon("user")}</span>
+              <input class="input" id="umbReturnId" inputmode="numeric" maxlength="5" placeholder="예: 20328" autocomplete="off" data-lookup="umbReturn">
+              <span class="input-affix" id="umbReturnAffix"></span>
+            </div>
+            <div class="lookup-result" id="umbReturnLookup">대여 기록이 있는 학번만 반납할 수 있어요.</div>
+          </div>
+          <button class="btn btn-secondary btn-block" data-action="umb-return" ${!S.ui.umbReturnLookup ? "disabled" : ""}>우산 반납하기</button>
+          <div class="helper mt-8">대여 기록은 선도부에서 확인하며, 개인별 대여 이력은 공개되지 않습니다.</div>
+        </section>
+      </div>
+
+      <div class="sec-head mt-24">
+        <div><h2>우산 보관함</h2><div class="sec-sub">번호를 눌러 상태를 확인하세요. 대여자 이름은 표시하지 않습니다.</div></div>
+        <span class="badge badge-neutral">총 ${stats.total}개</span>
+      </div>
+      <div class="card card-pad">
+        <div class="umbrella-grid">
+          ${umbrellas.map((u) => h`
+            <div class="umbrella ${u.status === "rent" ? (u.overdue ? "overdue" : "rented") : ""}">
+              <div class="no"><span>${u.number}번</span><span class="dot"></span></div>
+              <div class="st">${u.status === "free" ? "대여 가능" : u.overdue ? "연체 " + u.overdue + "일" : "대여중"}</div>
+            </div>`)}
+        </div>
+        <div class="umb-legend">
+          <span><i class="lg-free"></i>대여 가능</span>
+          <span><i class="lg-rent"></i>대여중</span>
+          <span><i class="lg-over"></i>연체</span>
+        </div>
+      </div>
+    `;
+  };
+
+  /* ============================================================
+     인권 Ask
+     ============================================================ */
+  S.views.ask = function () {
+    const asks = store.state.rights.asks;
+    const answered = asks.filter((a) => a.status === "done");
+    const open = asks.filter((a) => a.status !== "done");
+    const ticket = S.ui.askTicket;
+    const grade = store.state.student.grade?.replace("학년", "") || "";
+    return h`
+      ${UI.pageHead({
+        eyebrow: "학생 서비스",
+        title: "인권 Ask",
+        sub: "이름을 밝히지 않아도 괜찮아요. 인권부가 확인하고 답변합니다.",
+        actions: h`<a class="btn btn-secondary btn-sm" href="#/notices">${icon("megaphone")} 답변 소식</a>`,
+      })}
+      <div class="split-main">
+        <div class="stack-16">
+          ${ticket ? h`
+            <section class="ask-success card">
+              <div class="ask-success-ic">${icon("checkCircle")}</div>
+              <div>
+                <div class="strong">질문이 접수됐어요</div>
+                <p class="muted" style="font-size:12.5px;margin-top:3px">접수번호 <b>${ticket}</b> · 답변은 인권부 검토 후 Ask 게시판에 올라갑니다.</p>
+              </div>
+              <button class="btn btn-secondary btn-sm" data-action="ask-again">새 질문</button>
+            </section>` : h`
+            <section class="card card-pad">
+              <div class="sec-head">
+                <div><h2>익명으로 질문하기</h2><div class="sec-sub">로그인 없이 접수되며, 개인정보는 수집하지 않습니다.</div></div>
+                <span class="q-ic">${icon("heart")}</span>
+              </div>
+              <div class="field-row">
+                <div class="field">
+                  <label class="label" for="askCategory">분류</label>
+                  <select class="select" id="askCategory">
+                    ${["급식", "시설", "교칙", "행사", "생활", "기타"].map((c) => h`<option>${c}</option>`)}
+                  </select>
+                </div>
+                <div class="field">
+                  <label class="label" for="askGrade">표시</label>
+                  <select class="select" id="askGrade">
+                    <option value="">익명</option>
+                    <option value="1" ${grade === "1" ? "selected" : ""}>1학년</option>
+                    <option value="2" ${grade === "2" ? "selected" : ""}>2학년</option>
+                    <option value="3" ${grade === "3" ? "selected" : ""}>3학년</option>
+                  </select>
+                </div>
+              </div>
+              <div class="field">
+                <label class="label" for="askText">질문 내용</label>
+                <textarea class="textarea" id="askText" maxlength="500" placeholder="예) 급식실 줄이 너무 길어요. 학년별 시간을 나눌 수 있을까요?"></textarea>
+                <div class="helper"><span id="askCount">0</span>/500자 · 욕설·개인정보가 담긴 글은 게시되지 않을 수 있어요.</div>
+              </div>
+              <button class="btn btn-block" data-action="ask-submit">${icon("send")} 익명으로 보내기</button>
+            </section>`}
+
+          <section class="card">
+            <div class="card-head">
+              <div><h2 class="section-title">답변 완료</h2><div class="section-desc">인권부가 확인한 질문과 답변입니다.</div></div>
+              <span class="badge badge-ok">${answered.length}건</span>
+            </div>
+            <div style="padding:0">
+              ${answered.slice(0, 6).map((a) => h`
+                <article class="ask-card">
+                  <div class="ask-top">
+                    <span class="ask-anon">${icon("user")} ${a.anon}</span>
+                    <span class="ask-tag">${a.category}</span>
+                    <span class="ask-time">${U.relative(a.createdAt)}</span>
+                  </div>
+                  <div class="ask-q">${a.question}</div>
+                  <div class="ask-a"><b>인권부 답변</b>${a.answer}</div>
+                </article>`)}
+              ${answered.length === 0 ? UI.empty("heart", "아직 답변한 질문이 없어요", "첫 질문을 남겨보세요.") : ""}
+            </div>
+          </section>
+        </div>
+
+        <div class="stack-16">
+          <section class="ask-stat card">
+            <div class="kicker">THIS MONTH</div>
+            <div class="ask-stat-row"><span>접수된 질문</span><b>${asks.length}</b></div>
+            <div class="ask-stat-row"><span>답변 완료</span><b>${answered.length}</b></div>
+            <div class="ask-stat-row"><span>평균 답변 시간</span><b>1.4일</b></div>
+            <div class="callout mt-12">${icon("lock")}<div>질문자 정보는 저장하지 않아요. 학번·이름을 적지 않아도 됩니다.</div></div>
+          </section>
+          <section class="card">
+            <div class="card-head"><h2 class="section-title">자주 묻는 질문</h2></div>
+            <div class="card-body" style="padding-top:4px">
+              ${store.faqs().map((f, i) => h`
+                <details class="faq" data-faq-id="${f.id}">
+                  <summary><span class="faq-num">${f.category || "Q" + (i + 1)}</span>${f.q}</summary>
+                  <p>${f.a || "인권부가 답변을 준비 중이에요."}</p>
+                </details>`)}
+            </div>
+          </section>
+          <section class="card card-pad">
+            <div class="kicker">PRIVACY</div>
+            <p class="muted" style="font-size:12px;line-height:1.7;margin-top:6px">
+              접수된 글은 작성자와 연결되지 않으며, 30일 후 자동으로 익명 처리됩니다.
+              개인을 특정할 수 있는 내용은 게시 전에 수정될 수 있습니다.
+            </p>
+          </section>
+          ${open.length ? h`<div class="callout callout-muted">${icon("clock")}<div>현재 <b>${open.length}건</b>이 검토 중입니다. 영업일 기준 2일 안에 답변해요.</div></div>` : ""}
+        </div>
+      </div>
+    `;
+  };
+
+  /* ============================================================
+     내 벌점 조회
+     ============================================================ */
+  S.views["my-record"] = function () {
+    /* 로그인한 학생이면 자기 기록을 바로 보여 준다(학번을 다시 치지 않아도 된다).
+       다른 학번을 조회할 때만 아래 입력칸을 쓴다. */
+    const me = store.me();
+    const own = me && me.studentId ? store.penaltyOf(me.studentId) : null;
+    const ownOnly = !S.ui.recordResult && !!own;
+    const result = S.ui.recordResult || own;
+    const student = store.state.student;
+    return h`
+      ${UI.pageHead({
+        eyebrow: "학생 서비스",
+        title: "내 벌점 조회",
+        sub: "학번과 이름이 일치할 때만 본인 기록이 보입니다.",
+        actions: h`<button class="btn btn-secondary btn-sm" data-action="student-profile">${icon("user")} 내 정보 변경</button>`,
+      })}
+      <div class="split-side">
+        <section class="card card-pad">
+          <div class="sec-head"><h2>조회하기</h2></div>
+          <div class="field">
+            <label class="label" for="recordId">학번</label>
+            <div class="input-wrap">
+              <span class="input-icon">${icon("key")}</span>
+              <input class="input" id="recordId" inputmode="numeric" maxlength="5" placeholder="예: 20328" value="${result ? result.studentId : ""}" autocomplete="off">
+            </div>
+          </div>
+          <button class="btn btn-block" data-action="record-lookup">조회하기</button>
+          ${ownOnly ? h`<p class="faint" style="font-size:11.5px;margin-top:8px;line-height:1.55">내 계정(${me.studentId} · ${own.name}) 기록을 바로 보여 드리고 있어요. 다른 학번은 위에 적고 조회하면 됩니다.</p>` : ""}
+          <div class="callout callout-muted mt-16">${icon("lock")}<div>본인 학번만 조회되며, 전체 명단은 조회할 수 없습니다. 기록은 선도부 확인용입니다.</div></div>
+        </section>
+
+        <div class="stack-16">
+          ${!result ? h`
+            <section class="card card-pad">
+              ${UI.empty("file", "학번을 입력해 주세요", "벌점과 우산 대여 상태를 한 번에 확인할 수 있어요.")}
+            </section>` : h`
+            <section class="record-hero">
+              <div>
+                <div class="kicker">${result.studentId} · ${student.className}</div>
+                <div class="record-name">${result.name}</div>
+                <div class="record-sub">${result.points > 0 ? "벌점 " + result.points + "점" : "벌점 없음"} · 급식 ${result.lunch}회 · 아침 ${result.morning}회</div>
+              </div>
+              <div class="record-score ${result.points > 0 ? "has" : ""}">
+                <span class="n">${result.points}</span><span class="l">벌점</span>
+              </div>
+            </section>
+            <div class="grid grid-3">
+              ${UI.stat({ label: "급식선도", value: result.lunch, unit: "회", sub: "이번 학기" })}
+              ${UI.stat({ label: "아침선도", value: result.morning, unit: "회", sub: "이번 학기" })}
+              ${UI.stat({ label: "우산", value: result.umbrella ? result.umbrella.number + "번" : "없음", sub: result.umbrella ? (result.umbrella.overdue ? "연체 " + result.umbrella.overdue + "일" : "대여중") : "대여 기록 없음", tone: result.umbrella ? "soft-warn" : "" , iconName: "umbrella"})}
+            </div>
+            <section class="card">
+              <div class="card-head"><h2 class="section-title">최근 기록</h2></div>
+              <div class="table-wrap">
+                <table class="table">
+                  <thead><tr><th>날짜</th><th>구분</th><th class="num">횟수</th><th class="num">벌점</th></tr></thead>
+                  <tbody>
+                    ${result.records.length ? result.records.map((r) => h`
+                      <tr><td>${U.dateLabel(r.date)}</td><td>${r.type}선도</td><td class="num">${r.count}</td><td class="num">${r.points}</td></tr>`)
+                      : h`<tr><td colspan="4" class="muted" style="text-align:center;padding:24px">기록이 없습니다.</td></tr>`}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+            <div class="callout">${icon("info")}<div>기록에 이의가 있으면 선도부(2학년 3반 함석민) 또는 담임 선생님께 알려주세요.</div></div>`}
+        </div>
+      </div>
+    `;
+  };
+
+  /* ============================================================
+     학생회 소식
+     ============================================================ */
+  S.views.notices = function () {
+    const filter = S.ui.noticeFilter || "전체";
+    const all = store.sortedNotices();
+    const council = filter === "학교" ? [] : all;
+    const letters = filter === "학생회" ? [] : store.schoolFeed("letter");
+    const awards = filter === "학생회" ? [] : store.schoolFeed("award");
+    /* 공지 작성은 학생회 임원과 선생님만 — 게스트·일반 학생은 읽기만 한다. */
+    const canWrite = store.isCouncilMember() || store.isTeacher();
+
+    const row = ({ id, action, badge, label, title, meta, bookmarked }) => h`
+      <article class="ni">
+        <button class="ni-main" data-action="${action}" data-arg="${id}">
+          <span class="ni-badge ${badge.cls || ""}">${badge.text}</span>
+          <span class="ni-body">
+            <span class="ni-title">${label ? h`<span class="ni-dept">${label}</span>` : ""}${title}</span>
+            <span class="ni-meta">${meta}</span>
+          </span>
+        </button>
+        <span class="ni-side">
+          <button class="ni-book ${bookmarked ? "is-on" : ""}" data-action="notice-bookmark" data-arg="${id}" aria-label="북마크" aria-pressed="${bookmarked ? "true" : "false"}">${icon("bookmark")}</button>
+          <button class="ni-go" data-action="${action}" data-arg="${id}" aria-label="열기">${icon("chevronRight")}</button>
+        </span>
+      </article>`;
+
+    return h`
+      <div class="app-screen">
+        <div class="app-bar">
+          <div class="app-bar-main">
+            <h1 class="app-bar-title">공지사항</h1>
+            <span class="app-bar-sub">학생회 공지와 학교 공식 소식을 한 곳에</span>
+          </div>
+          ${canWrite ? h`<button class="btn btn-sm app-bar-action" data-action="notice-compose">${icon("plus")} 공지 작성</button>` : ""}
+        </div>
+
+        <div class="chip-row cm-chips">
+          ${["전체", "학생회", "학교"].map((c) => h`<button class="chip chip-sm ${filter === c ? "is-active" : ""}" data-action="notice-filter" data-arg="${c}">${c}</button>`)}
+        </div>
+
+        <div class="notice-list">
+          ${council.map((n) => {
+            const dept = store.dept(n.deptId);
+            return row({
+              id: n.id,
+              action: "notice-view",
+              badge: n.pinned ? { text: "중요", cls: "important" } : { text: n.type },
+              label: dept ? dept.name : "",
+              title: n.title,
+              meta: `${store.user(n.authorId)?.name || "학생회"} · ${U.dateLabel(n.date, true)}`,
+              bookmarked: store.noticeBookmarked(n.id),
+            });
+          })}
+          ${!council.length && filter === "학생회" ? h`<div class="card card-pad">${UI.empty("megaphone", "학생회 공지가 없어요")}</div>` : ""}
+        </div>
+
+        ${letters.length ? h`
+          <div class="ni-sec-head"><span>학교 홈페이지 · 가정통신문</span><span class="line"></span></div>
+          <div class="notice-list">
+            ${letters.map((n) => row({
+              id: n.id,
+              action: "school-news-view",
+              badge: { text: "가정통신문", cls: "school" },
+              title: n.title,
+              meta: `${n.no ? n.no + " · " : ""}${U.dateLabel(n.date, true)}`,
+              bookmarked: store.noticeBookmarked(n.id),
+            }))}
+          </div>` : ""}
+
+        ${awards.length ? h`
+          <div class="ni-sec-head"><span>학교 홈페이지 · 실기대회 수상</span><span class="line"></span></div>
+          <div class="notice-list">
+            ${awards.map((n) => row({
+              id: n.id,
+              action: "school-news-view",
+              badge: { text: "수상", cls: "award" },
+              label: n.major || "",
+              title: n.title,
+              meta: [n.result, U.dateLabel(n.date, true)].filter(Boolean).join(" · "),
+              bookmarked: store.noticeBookmarked(n.id),
+            }))}
+          </div>` : ""}
+
+        <p class="app-foot-note">${icon("globe")}학교 소식은 서울미술고등학교 공식 홈페이지에서 확인한 내용이에요.</p>
+      </div>`;
+  };
+
+  /* ── 공용: 공지 상세 모달 ─────────────────────────── */
+  S.views.noticeModal = function (id) {
+    const n = store.state.studentNotices.find((x) => x.id === id);
+    if (!n) return;
+    const dept = store.dept(n.deptId);
+    UI.modal({
+      title: n.title,
+      desc: `${n.type} · ${U.dateLabel(n.date)}${dept ? " · " + dept.name : ""}`,
+      body: h`
+        <p style="font-size:13.5px;line-height:1.75;color:var(--ink-2);white-space:pre-line">${n.body}</p>
+        <div class="notice-card-foot mt-16">
+          ${UI.avatar(store.user(n.authorId), "avatar-xs")}
+          <span>${store.user(n.authorId)?.name || "학생회"}</span>
+        </div>`,
+      footer: `<button class="btn btn-secondary" data-modal-close="1">닫기</button>`,
+    });
+  };
+
+  /* ============================================================
+     학교 소식 — 공식 홈페이지 가정통신문 · 수상내역
+     ============================================================ */
+  S.views["school-news"] = function () {
+    const site = store.schoolSite() || {};
+    const letters = store.schoolFeed("letter");
+    const awards = store.schoolFeed("award");
+    const verified = site.verified ? U.dateLabel(site.verified, true) : "";
+    const board = (key, list, title, desc) => h`
+      <section class="card">
+        <div class="card-head">
+          <div>
+            <h2 class="section-title">${title}</h2>
+            <div class="section-desc">${desc}</div>
+          </div>
+          <span class="badge badge-neutral">${list.length}건</span>
+        </div>
+        <div class="card-body sf-list" style="padding-top:4px">
+          ${list.length ? list.map(feedRow) : h`<p class="faint" style="font-size:12px">확인된 소식이 없어요.</p>`}
+        </div>
+      </section>`;
+    return h`
+      ${UI.pageHead({
+        eyebrow: "학교 소식",
+        title: "가정통신문 · 수상 소식",
+        sub: "서울미술고등학교 공식 홈페이지에 올라온 최근 소식입니다.",
+        actions: h`<a class="btn btn-secondary btn-sm" href="${site.url || "https://seoul-art.sen.hs.kr/"}" target="_blank" rel="noopener">${icon("globe")} 학교 홈페이지</a>`,
+      })}
+      <div class="school-board">
+        ${board("letter", letters, "가정통신문", "학부모·학생에게 내려온 안내문을 최신순으로")}
+        ${board("award", awards, "실기대회 · 공모전 수상", "전공별 외부 대회 수상 소식")}
+      </div>
+      <div class="school-source">
+        <span class="sso-ic">${icon("school")}</span>
+        <div class="sso-body">
+          <div class="sso-title">출처 · ${site.name || "서울미술고등학교"}</div>
+          <p>${verified ? verified + "에 " : ""}학교 홈페이지 게시판에서 확인한 제목과 날짜입니다. 새 글이 올라와도 앱이 스스로 따라가지 않아, 다음 확인 때 다시 맞춥니다. 원문과 첨부파일은 학교 홈페이지에서 볼 수 있어요.</p>
+        </div>
+      </div>
+      <div class="row gap-8 mt-12" style="flex-wrap:wrap">
+        ${site.boards?.letter ? h`<a class="btn btn-secondary btn-sm" href="${site.boards.letter.url}" target="_blank" rel="noopener">${icon("external")} 가정통신문 게시판</a>` : ""}
+        ${site.boards?.award ? h`<a class="btn btn-secondary btn-sm" href="${site.boards.award.url}" target="_blank" rel="noopener">${icon("external")} 수상내역 게시판</a>` : ""}
+      </div>
+    `;
+  };
+
+  S.views.schoolNewsModal = function (id) {
+    const n = store.schoolFeed().find((x) => x.id === id);
+    if (!n) return;
+    const site = store.schoolSite() || {};
+    const isAward = n.kind === "award";
+    const board = isAward ? site.boards?.award : site.boards?.letter;
+    UI.modal({
+      title: n.title,
+      desc: `${isAward ? "실기대회 · 공모전 수상" : "가정통신문"} · ${U.dateLabel(n.date, true)}`,
+      body: h`
+        <div>
+          ${n.no ? UI.kv("문서 번호", n.no) : ""}
+          ${isAward && n.major ? UI.kv("전공", n.major) : ""}
+          ${isAward && n.result ? UI.kv("수상", n.result) : ""}
+          ${UI.kv("게시일", U.dateLabel(n.date, true))}
+          ${UI.kv("출처", `${site.name || "서울미술고등학교"} 홈페이지`)}
+        </div>
+        <p class="mt-12" style="font-size:12px;line-height:1.7;color:var(--gray-70)">
+          앱에는 제목과 날짜만 담았습니다. 안내문 본문·첨부파일과 수상자 명단은 원문 게시판에서 확인해 주세요.
+        </p>`,
+      footer: h`
+        <button class="btn btn-secondary" data-modal-close="1">닫기</button>
+        ${board ? h`<a class="btn" href="${board.url}" target="_blank" rel="noopener">${icon("external")} 원문 보기</a>` : ""}`,
+    });
+  };
+})();

@@ -1,0 +1,371 @@
+/* ============================================================
+   SGMS v2 — 관리자 콘솔 (승인 · 구성원 · 학년도 · 명렬표)
+   ============================================================ */
+(function () {
+  const S = (window.SGMS = window.SGMS || {});
+  const U = S.util;
+  const UI = S.ui;
+  const store = S.store;
+  const h = U.html;
+  const icon = S.icon;
+
+  function guard() {
+    const me = store.me();
+    if (!me || me.status !== "approved") return S.views.council();
+    if (!store.canViewAll()) {
+      return h`${UI.pageHead({ eyebrow: "학생회", title: "관리자 콘솔" })}
+        <div class="card card-pad">${UI.empty("lock", "관리자만 열 수 있어요", "전교회장·전교부회장·부서장(부장단)·선생님 계정으로 로그인해 주세요.")}</div>`;
+    }
+    return null;
+  }
+
+  function approvalCard(u) {
+    const dept = store.dept(u.requestedDept);
+    const v = u.verification;
+    return h`
+      <article class="approval-card">
+        ${v?.photo
+          ? h`<button class="verify-thumb" data-action="verify-view" data-arg="${u.id}" aria-label="인증 사진 크게 보기">
+              <img src="${v.photo}" alt="${u.name} 재학생 인증 사진">
+              <span class="zoom">${icon("search")}</span>
+            </button>`
+          : UI.avatar(u, "avatar-lg")}
+        <div class="approval-main">
+          <div class="approval-name">${u.name}<span class="faint" style="font-weight:400;font-size:11px">${u.studentId}</span>
+            ${v?.type ? h`<span class="badge badge-neutral">${v.type === "idcard" ? "학생증" : "리로스쿨"}</span>` : ""}
+          </div>
+          <div class="approval-meta">
+            <span>${u.email}</span><span class="dot-sep">·</span>
+            <span>${u.signupRole === "council" ? h`학생회 <b>${dept?.name || "미지정"}</b>` : "일반 학생"}</span><span class="dot-sep">·</span>
+            <span>${U.relative(u.appliedAt)} 신청</span>
+          </div>
+          ${u.note ? h`<div class="approval-note">“${u.note}”</div>` : ""}
+          <div class="verify-line">${icon("image")} 인증 사진 확인 후 승인하면 <b>즉시 삭제</b>됩니다${v?.size ? " · " + U.bytesLabel(v.size) : ""}</div>
+        </div>
+        <div class="approval-actions">
+          <button class="btn btn-sm" data-action="verify-approve" data-arg="${u.id}">재학생 승인</button>
+          ${u.signupRole === "council" ? h`<button class="btn btn-secondary btn-sm" data-action="approve-open" data-arg="${u.id}">부서 임명</button>` : ""}
+          <button class="btn btn-ghost btn-sm" data-action="reject-open" data-arg="${u.id}">거부</button>
+        </div>
+      </article>`;
+  }
+
+  S.views.admin = function (tab) {
+    const blocked = guard();
+    if (blocked) return blocked;
+    const me = store.me();
+    const st = store.state;
+    const pending = store.pendingUsers();
+    const members = store.directory();
+    const tabs = [
+      { id: "approvals", label: "승인 대기", count: pending.length, show: store.canApprove() },
+      { id: "members", label: "구성원", count: members.length, show: true },
+      { id: "years", label: "학년도 · 명렬표", count: null, show: store.canApprove() },
+      { id: "submissions", label: "전 부서 제출물", count: store.isExecOfficer() ? store.submissions().length : null, show: store.isExecOfficer() },
+    ].filter((t) => t.show);
+    const active = tabs.some((t) => t.id === tab) ? tab : tabs[0].id;
+
+    return h`
+      ${UI.pageHead({
+        eyebrow: "학생회 워크스페이스",
+        title: "관리자 콘솔",
+        sub: "가입 승인과 부서 배정, 학년도 전환, 명렬표를 웹에서 관리합니다.",
+        actions: h`${pending.length ? h`<span class="badge badge-warn">가입 승인 ${pending.length}명</span>` : ""}${store.canReviewPoster() && store.pendingPosters().length ? h`<span class="badge badge-info">선생님 승인 · 포스터 ${store.pendingPosters().length}건</span>` : ""}`,
+      })}
+      <div class="tabs mb-20">
+        ${tabs.map((t) => h`
+          <a class="tab ${active === t.id ? "is-active" : ""}" href="#/admin/${t.id}">
+            ${t.label}${t.count != null ? h`<span class="tab-count">${t.count}</span>` : ""}
+          </a>`)}
+      </div>
+
+      ${active === "approvals" ? renderApprovals(pending) : ""}
+      ${active === "members" ? renderMembers(members) : ""}
+      ${active === "years" ? renderYears() : ""}
+      ${active === "submissions" && store.isExecOfficer() ? S.views.execSubmissionsPanel({ compact: true }) : ""}
+    `;
+  };
+
+  function posterApprovalCard(p) {
+    const author = store.user(p.requestedBy || p.designerId);
+    return h`
+      <article class="pa-card">
+        <div class="pa-thumb">
+          ${p.image ? h`<img src="${p.image}" alt="${p.title} 포스터">` : h`<span class="pa-noimg">${icon("palette")}</span>`}
+        </div>
+        <div class="pa-main">
+          <div class="pa-title">${p.title || "이름 없는 포스터"}</div>
+          <div class="pa-meta">${p.event || "행사 미지정"} · ${author?.name || "—"} · ${U.relative(p.requestedAt || p.createdAt || p.date)} 요청</div>
+          ${p.note ? h`<p class="pa-note">${p.note}</p>` : ""}
+        </div>
+        <div class="pa-actions">
+          <button class="btn btn-secondary btn-sm" data-action="poster-download" data-arg="${p.id}">${icon("download")} 내려받기</button>
+          <button class="btn btn-sm" data-action="poster-review" data-arg="${p.id}|ok">${icon("check")} 승인</button>
+          <button class="btn btn-secondary btn-sm" data-action="poster-review" data-arg="${p.id}|no">반려</button>
+        </div>
+      </article>`;
+  }
+
+  S.posterApprovalCard = posterApprovalCard;
+
+  function renderApprovals(pending) {
+    return h`
+
+      <div class="split-main mt-16">
+        <section class="card">
+          <div class="card-head">
+            <div><h2 class="section-title">가입 승인 대기</h2><div class="section-desc">승인하면 부서와 직책을 함께 배정합니다.</div></div>
+            <span class="badge badge-warn">${pending.length}건</span>
+          </div>
+          <div class="card-body" style="padding-top:10px">
+            ${pending.length ? h`<div class="stack-16">${pending.map(approvalCard)}</div>` : UI.empty("checkCircle", "대기 중인 신청이 없어요", "새 신청이 오면 이곳에 표시됩니다.")}
+          </div>
+        </section>
+
+        <div class="stack-16">
+          <section class="card card-pad">
+            <div class="kicker">승인 절차</div>
+            <div class="timeline mt-8">
+              <div class="timeline-item"><b style="font-size:12px">1. Google 로그인</b><div class="faint" style="font-size:11.5px">이름·학번·이메일 확인</div></div>
+              <div class="timeline-item"><b style="font-size:12px">2. 부장단 · 선생님 승인</b><div class="faint" style="font-size:11.5px">부서와 직책 배정</div></div>
+              <div class="timeline-item ok"><b style="font-size:12px">3. 워크스페이스 사용</b><div class="faint" style="font-size:11.5px">부서 화면 자동 오픈</div></div>
+            </div>
+          </section>
+          <div class="callout">${icon("lock")}<div>승인 권한은 <b>부장단(전교회장 · 7개 부서장)과 선생님</b>에게만 있습니다. 차장은 승인할 수 없어요.</div></div>
+          <section class="card card-pad">
+            <div class="kicker">이번 주 처리</div>
+            <div class="stack-16 mt-8">
+              ${UI.kv("승인", "4명")}
+              ${UI.kv("거부", "0명")}
+              ${UI.kv("평균 처리 시간", "6시간")}
+            </div>
+          </section>
+        </div>
+      </div>
+
+      ${store.canReviewPoster() ? h`
+        <div class="sec-head mt-24 tech-only">
+          <div><h2>선생님 승인 — 포스터</h2><div class="sec-sub">문예부가 올린 포스터는 선생님만 승인·반려할 수 있어요. 가입·부서 승인과 따로 처리됩니다.</div></div>
+          <span class="badge ${store.pendingPosters().length ? "badge-info" : "badge-neutral"}">${store.pendingPosters().length}건</span>
+        </div>
+        <section class="card teacher-approve">
+          <div class="card-body" style="padding-top:8px">
+            ${store.pendingPosters().length
+              ? h`<div class="stack-12">${store.pendingPosters().map(posterApprovalCard)}</div>`
+              : UI.empty("palette", "선생님 승인을 기다리는 포스터가 없어요", "문예부가 승인을 요청하면 이곳에 표시됩니다.")}
+          </div>
+        </section>` : ""}
+    `;
+  }
+
+  function renderMembers(members) {
+    const f = S.ui.memberFilter || (S.ui.memberFilter = { q: "", dept: "all", role: "all" });
+    const list = members.filter((u) => {
+      if (f.dept !== "all" && u.deptId !== f.dept) return false;
+      if (f.role === "leader") {
+        if (!(u.role === "president" || u.role === "teacher" || store.isDeptHead(u))) return false;
+      } else if (f.role !== "all" && u.role !== f.role) return false;
+      if (f.q && !(u.name + u.email + u.studentId).toLowerCase().includes(f.q.toLowerCase())) return false;
+      return true;
+    });
+    return h`
+      <div class="row gap-8 mb-16" style="flex-wrap:wrap">
+        <div class="input-wrap" style="flex:1;min-width:200px">
+          <span class="input-icon">${icon("search")}</span>
+          <input class="input" id="memberSearch" placeholder="이름 · 학번 · 이메일 검색" value="${f.q}" data-filter="member">
+        </div>
+        <select class="select" id="memberDept" style="width:150px" data-filter-select="memberDept">
+          <option value="all">전체 부서</option>
+          ${store.state.departments.map((d) => h`<option value="${d.id}" ${f.dept === d.id ? "selected" : ""}>${d.name}</option>`)}
+        </select>
+        <select class="select" id="memberRole" style="width:150px" data-filter-select="memberRole">
+          <option value="all">전체 권한</option>
+          <option value="leader" ${f.role === "leader" ? "selected" : ""}>부장단</option>
+          <option value="president" ${f.role === "president" ? "selected" : ""}>전교회장</option>
+          <option value="vice" ${f.role === "vice" ? "selected" : ""}>전교부회장</option>
+          <option value="member" ${f.role === "member" ? "selected" : ""}>임원</option>
+          <option value="teacher" ${f.role === "teacher" ? "selected" : ""}>교사</option>
+        </select>
+        <span class="badge badge-neutral">${list.length}명</span>
+      </div>
+
+      <div class="card table-wrap">
+        <table class="table">
+          <thead><tr><th>구성원</th><th>부서</th><th>직책</th><th>권한</th><th>최근 활동</th><th></th></tr></thead>
+          <tbody>
+            ${list.map((u) => {
+              const d = store.dept(u.deptId);
+              return h`
+                <tr>
+                  <td>
+                    <div class="member-cell">
+                      ${UI.avatar(u, "avatar-sm")}
+                      <div><div class="n">${u.name}${u.id === store.me().id ? U.raw(' <span class="badge badge-info">나</span>') : ""}${u.transferred ? U.raw(' <span class="badge badge-neutral">전출</span>') : ""}</div><div class="e">${u.studentId || (u.role === "teacher" ? "교사" : "학번 비공개")}${u.email ? " · " + u.email : ""}</div></div>
+                    </div>
+                  </td>
+                  <td>${d ? h`<span class="badge badge-dept" data-dept="${d.id}"><span class="dot"></span>${d.name}</span>` : h`<span class="faint">—</span>`}</td>
+                  <td>${u.position || "—"}</td>
+                  <td>${UI.badge("approved", store.leaderLabel(u))}</td>
+                  <td class="faint" style="font-size:11.5px">${U.relative(u.lastActive)}</td>
+                  <td class="num"><button class="btn-icon" data-action="member-edit" data-arg="${u.id}" aria-label="수정">${icon("more")}</button></td>
+                </tr>`;
+            })}
+          </tbody>
+        </table>
+      </div>
+      <div class="callout mt-16">${icon("users")}<div>부서 이동과 직책 변경은 여기서 바로 처리됩니다. 학년도가 바뀌면 새 명렬표를 올리고 부서를 일괄 교체할 수 있어요.</div></div>
+    `;
+  }
+
+  function renderYears() {
+    const st = store.state;
+    const size = Object.keys(st.roster).length;
+    return h`
+      <section class="card card-pad">
+        <div class="sec-head">
+          <div><h2>지금 학년도</h2><div class="sec-sub">학년도 전환과 지난 기록 보기는 아카이브에서 합니다.</div></div>
+          <span class="badge badge-ok">운영 중</span>
+        </div>
+        <div class="year-current-row">
+          <div class="yc-y">${st.meta.currentYear}</div>
+          <div class="yc-meta">
+            <div>현재 학년도 · 운영 중</div>
+            <div class="faint">부서 ${st.departments.length}개 · 명렬표 ${size}명(데모 샘플)</div>
+          </div>
+          <a class="btn btn-secondary btn-sm" href="#/archive">${icon("archive")} 지난 학년도 기록 보기</a>
+        </div>
+      </section>
+
+      <div class="split-main mt-16">
+        <section class="card card-pad">
+          <div class="sec-head">
+            <div><h2>새 학년도 준비</h2><div class="sec-sub">진급 전에 다음 학년도 데이터를 미리 준비합니다.</div></div>
+            <span class="badge badge-info">미리보기</span>
+          </div>
+          <div class="grid grid-2 mt-12">
+            <div class="box-soft">
+              <div class="kicker" style="color:var(--ok)">이어지는 것</div>
+              <ul class="rule-list mt-8">
+                <li>부서 구조와 권한 템플릿</li>
+                <li>기획서 · 예산 · 체육제 기록</li>
+                <li>아카이브 파일 (읽기 전용)</li>
+                <li>학생회 공용 계정</li>
+              </ul>
+            </div>
+            <div class="box-soft">
+              <div class="kicker" style="color:var(--warn)">새로 시작하는 것</div>
+              <ul class="rule-list mt-8">
+                <li>명렬표 (새 학년도)</li>
+                <li>부서원 · 직책</li>
+                <li>급식 · 아침 선도 기록</li>
+                <li>예산 집행 내역</li>
+              </ul>
+            </div>
+          </div>
+          <div class="row gap-8 mt-16">
+            <button class="btn" data-action="new-year-prepare">${icon("refresh")} 새 학년도 준비하기</button>
+            <button class="btn btn-secondary" data-action="archive-open">${icon("archive")} 지난 기록 보기</button>
+          </div>
+          <div class="callout callout-warn mt-16">${icon("alert")}<div>학년도 전환은 <b>되돌릴 수 없는 작업</b>입니다. 데모에서는 실제로 실행되지 않고 절차만 미리 보여줍니다.</div></div>
+        </section>
+
+        <div class="stack-16">
+          <section class="card card-pad">
+            <div class="kicker">명렬표</div>
+            <div class="row" style="justify-content:space-between;margin-top:8px">
+              <div><div class="num-lg">${size}<span style="font-size:13px;color:var(--gray-40)">명</span></div><div class="faint" style="font-size:11px">데모 샘플 · 실제 431명</div></div>
+              <span class="badge badge-ok">최신</span>
+            </div>
+            <a class="btn btn-secondary btn-sm btn-block mt-12" href="#/admin/roster">${icon("upload")} 명렬표 관리</a>
+          </section>
+          <div class="callout">${icon("info")}<div>명렬표는 GitHub가 아니라 <b>Firestore에만</b> 저장합니다. 웹에서 올리고 교체할 수 있어요.</div></div>
+        </div>
+      </div>
+    `;
+  }
+
+  /* ── 명렬표 관리 (별도 탭) ─────────────────────────── */
+  S.views.adminRoster = function () {
+    const blocked = guard();
+    if (blocked) return blocked;
+    const st = store.state;
+    const size = Object.keys(st.roster).length;
+    const previewMap = S.ui.rosterPreview || null;
+    const entries = previewMap ? Object.entries(previewMap) : [];
+    return h`
+      ${UI.pageHead({
+        eyebrow: "관리자 콘솔",
+        title: "명렬표 관리",
+        sub: "학번과 이름을 올리면 가입 신청 시 이름이 자동으로 채워집니다.",
+        actions: h`<a class="btn btn-secondary btn-sm" href="#/admin/years">${icon("arrowLeft")} 학년도</a>`,
+      })}
+      <div class="grid grid-stats">
+        ${UI.stat({ label: "등록된 학생", value: size, unit: "명", sub: "데모 샘플", iconName: "users" })}
+        ${UI.stat({ label: "마지막 수정", value: "오늘", sub: "함석민", iconName: "clock" })}
+        ${UI.stat({ label: "가입 신청 자동완성", value: "정상", sub: "학번 → 이름", iconName: "checkCircle", tone: "soft-ok" })}
+        ${UI.stat({ label: "보관 위치", value: "Firestore", sub: "GitHub에 올리지 않음", iconName: "lock" })}
+      </div>
+
+      <div class="split-main mt-16">
+        <div class="stack-16">
+          <section class="card card-pad">
+            <div class="sec-head"><div><h2>명렬표 올리기</h2><div class="sec-sub">JSON · CSV · “학번,이름” 목록을 모두 받습니다.</div></div><span class="badge badge-info">관리자 전용</span></div>
+            <label class="roster-drop mt-12" for="rosterFile" style="cursor:pointer">
+              <span class="ic">${icon("upload")}</span>
+              <span class="t">파일 선택 또는 끌어다 놓기</span>
+              <span class="s">sgms-students-backup.json · students.csv</span>
+              <input type="file" id="rosterFile" accept=".json,.csv,.txt" hidden data-action="roster-file">
+            </label>
+            <div class="field mt-16">
+              <label class="label" for="rosterText">또는 직접 붙여넣기</label>
+              <textarea class="textarea" id="rosterText" rows="6" style="min-height:120px" placeholder='{ "20101": "김도윤", "20102": "서예준" }
+또는
+20101,김도윤
+20102,서예준'></textarea>
+            </div>
+            <div class="row gap-8">
+              <button class="btn btn-secondary" data-action="roster-parse">${icon("eye")} 미리보기</button>
+              <button class="btn" data-action="roster-save">${icon("check")} 저장</button>
+              <span class="grow"></span>
+              <button class="btn btn-ghost" data-action="roster-download">${icon("download")} 현재 명렬표</button>
+            </div>
+          </section>
+
+          ${previewMap ? h`
+            <section class="card">
+              <div class="card-head"><div><h2 class="section-title">미리보기</h2><div class="section-desc">${entries.length}명 인식 · 형식 오류 0건</div></div><span class="badge badge-ok">저장 가능</span></div>
+              <div class="roster-preview mt-12">
+                <table class="table table-compact">
+                  <thead><tr><th>학번</th><th>이름</th><th>상태</th></tr></thead>
+                  <tbody>
+                    ${entries.slice(0, 12).map(([id, name]) => h`<tr><td>${id}</td><td class="t-strong">${name}</td><td><span class="badge badge-ok">정상</span></td></tr>`)}
+                  </tbody>
+                </table>
+              </div>
+              ${entries.length > 12 ? h`<div class="helper mt-8">외 ${entries.length - 12}명은 저장 후 확인할 수 있어요.</div>` : ""}
+            </section>` : ""}
+        </div>
+
+        <div class="stack-16">
+          <section class="card card-pad">
+            <div class="kicker">학번으로 이름 찾기</div>
+            <div class="field mt-8">
+              <input class="input" id="rosterLookupId" inputmode="numeric" maxlength="5" placeholder="예: 20328" data-lookup="roster">
+            </div>
+            <div class="lookup-result" id="rosterLookup">테스트할 학번을 입력하세요.</div>
+          </section>
+          <section class="card card-pad">
+            <div class="kicker">현재 명렬표</div>
+            <div class="stack-16 mt-8">
+              ${UI.kv("등록 인원", size + "명")}
+              ${UI.kv("형식", "학번 5자리")}
+              ${UI.kv("실제 배포", "431명 업로드 예정")}
+            </div>
+            <div class="callout callout-warn mt-12">${icon("lock")}<div>실제 명렬표는 <b>시험 후</b> Firestore에만 올립니다. 이 프로토타입의 이름은 모두 가상 데이터입니다.</div></div>
+          </section>
+          <div class="callout">${icon("info")}<div>저장하면 가입 신청 화면의 자동완성과 선도부 기록 조회에 즉시 반영됩니다.</div></div>
+        </div>
+      </div>
+    `;
+  };
+})();

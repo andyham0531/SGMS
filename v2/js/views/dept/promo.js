@@ -1,0 +1,262 @@
+/* ============================================================
+   SGMS v2 — 홍보부
+   ============================================================ */
+(function () {
+  const S = (window.SGMS = window.SGMS || {});
+  const U = S.util;
+  const UI = S.ui;
+  const store = S.store;
+  const h = U.html;
+  const icon = S.icon;
+
+  const DOW = ["일", "월", "화", "수", "목", "금", "토"];
+  const STAGES = [
+    { id: "plan", label: "기획" },
+    { id: "edit", label: "촬영 · 편집" },
+    { id: "thumb", label: "썸네일" },
+    { id: "upload", label: "업로드" },
+  ];
+
+  function postChip(p) {
+    const cls = p.channel === "ig" ? "ig" : p.channel === "yt" ? "yt" : "ev";
+    return h`<span class="cal-chip ${cls}" title="${p.title} · ${p.time}">${p.title}</span>`;
+  }
+
+  S.deptViews.promo = {
+    render(tab, dept, { editable }) {
+      const st = store.state.promo;
+      const posts = st.posts;
+      const now = new Date();
+
+      if (tab === "compose") {
+        const recent = (store.state.studentNotices || [])
+          .filter((n) => !n.deptId || n.deptId === "promo")
+          .slice(0, 5);
+        return h`
+          <div class="split-even">
+            <section class="card card-pad">
+              <div class="sec-head">
+                <div><h2>공지 · 홍보 작성</h2><div class="sec-sub">올리면 공지사항 맨 위에 나타나고, 중요로 고정하면 학생 홈 배너에도 먼저 보여요.</div></div>
+              </div>
+              <div class="field">
+                <label class="label" for="pcTitle">제목</label>
+                <input class="input" id="pcTitle" maxlength="60" placeholder="예: 12월 학생회 정기회의 안내" ${editable ? "" : "disabled"}>
+              </div>
+              <div class="field">
+                <label class="label" for="pcBody">본문</label>
+                <textarea class="textarea" id="pcBody" style="min-height:120px" placeholder="일시 · 장소 · 준비물을 학생이 읽기 쉽게 적어 주세요." ${editable ? "" : "disabled"}></textarea>
+              </div>
+              <div class="field-row">
+                <div class="field">
+                  <label class="label" for="pcType">종류</label>
+                  <select class="select" id="pcType" ${editable ? "" : "disabled"}>
+                    <option value="공지">공지</option><option value="홍보">홍보</option><option value="행사">행사</option>
+                  </select>
+                </div>
+                <div class="field" style="justify-content:flex-end">
+                  <label class="check" style="margin-top:22px"><input type="checkbox" id="pcPin" ${editable ? "" : "disabled"}> 중요 공지로 고정</label>
+                </div>
+              </div>
+              <button class="btn btn-block mt-8" data-action="promo-notice-create" ${editable ? "" : "disabled"}>${icon("megaphone")} 게시하기</button>
+              <p class="helper mt-8">학생회 임원·선생님이 올린 공지는 공지사항과 학생 홈에 바로 반영됩니다.</p>
+            </section>
+
+            <section class="card card-pad">
+              <div class="sec-head"><h2>최근 게시</h2><a class="sec-link" href="#/notices">공지사항 ${icon("chevronRight")}</a></div>
+              <div class="stack-12 mt-8">
+                ${recent.length ? recent.map((n) => h`
+                  <button class="pn-row" data-action="notice-view" data-arg="${n.id}">
+                    <span class="pn-main">
+                      <span class="pn-title">${n.pinned ? icon("pin") : ""} ${n.title}</span>
+                      <span class="pn-sub">${n.type || "공지"} · ${U.relative(n.date)}</span>
+                    </span>
+                    ${n.pinned ? h`<span class="badge badge-info">중요</span>` : ""}
+                  </button>`) : h`<p class="faint" style="font-size:12px">아직 게시한 공지가 없어요.</p>`}
+              </div>
+              <div class="callout mt-16">${icon("info")}<div>인스타그램·유튜브 게시는 <b>공식 채널 · 링크</b>에서 게시 요청과 함께 관리합니다.</div></div>
+            </section>
+          </div>`;
+      }
+
+      if (tab === "requests") {
+        return h`
+
+          <div class="sec-head mt-24">
+            <div><h2>부서 게시 요청</h2><div class="sec-sub">문구 · 이미지 · 희망일을 확인하고 게시 완료까지 추적합니다.</div></div>
+            <span class="badge badge-neutral">${st.requests.length}건</span>
+          </div>
+          <div class="grid grid-2">
+            ${st.requests.map((r) => {
+              const from = store.dept(r.deptId);
+              return h`
+                <article class="request-card" data-dept="${r.deptId}">
+                  <div class="request-head">
+                    <div>
+                      <div class="request-title">${r.title}</div>
+                      <div class="row gap-6 mt-4">${from ? UI.deptChip(from) : ""}<span class="faint" style="font-size:10.5px">${U.dday(r.date)} 희망</span></div>
+                    </div>
+                    ${UI.badge(r.status === "published" ? "published" : r.status === "working" ? "working" : "planned")}
+                  </div>
+                  <p class="muted" style="font-size:12px;line-height:1.65;margin-top:9px">${r.copy}</p>
+                  <div class="request-meta">
+                    <div>이미지 <b>${r.image}</b></div>
+                    <div>담당 <b>${store.user(r.ownerId)?.name || "—"}</b></div>
+                    <div>희망일 <b>${U.dateLabel(r.date)}</b></div>
+                  </div>
+                  <div class="row gap-8 mt-12">
+                    <button class="btn btn-secondary btn-sm" data-action="promo-req-advance" data-arg="${r.id}" ${editable ? "" : "disabled"}>
+                      ${r.status === "planned" ? "제작 시작" : r.status === "working" ? "게시 완료" : "완료됨"}
+                    </button>
+                    <a class="sec-link" href="#/messages/dept-promo">채널에서 논의 ${icon("arrowRight")}</a>
+                  </div>
+                </article>`;
+            })}
+          </div>
+        `;
+      }
+
+      if (tab === "youtube") {
+        return h`
+          <div class="grid grid-2">
+            <div class="channel-card">
+              <span class="channel-ic ig">${icon("instagram")}</span>
+              <div class="m"><div class="n">@sahs.council</div><div class="s">인스타그램 · 팔로워 2,104</div></div>
+              <span class="badge badge-ok">운영 중</span>
+            </div>
+            <div class="channel-card">
+              <span class="channel-ic yt">${icon("youtube")}</span>
+              <div class="m"><div class="n">서울미고 학생회</div><div class="s">유튜브 · 구독자 1,248 · 영상 48개</div></div>
+              <span class="badge badge-ok">운영 중</span>
+            </div>
+          </div>
+
+          <div class="sec-head mt-24">
+            <div><h2>영상 제작 파이프라인</h2><div class="sec-sub">기획 → 촬영·편집 → 썸네일 → 업로드</div></div>
+            <button class="btn btn-secondary btn-sm" data-action="promo-add-video">${icon("plus")} 영상 추가</button>
+          </div>
+          <div class="kanban">
+            ${STAGES.map((stage) => {
+              const items = st.videos.filter((v) => v.stage === stage.id);
+              return h`
+                <div class="kanban-col">
+                  <div class="kanban-head">
+                    <span class="kanban-title"><span class="dot"></span>${stage.label}</span>
+                    <span class="kanban-count">${items.length}</span>
+                  </div>
+                  ${items.map((v) => {
+                    const owner = store.user(v.ownerId);
+                    const late = new Date(v.due) < U.startOfDay(new Date());
+                    return h`
+                      <div class="kanban-card">
+                        <div class="t">${v.title}</div>
+                        <div class="meta">
+                          <span class="due ${late ? "late" : ""}">${icon("clock")} ${U.dday(v.due)}</span>
+                          ${UI.avatar(owner, "avatar-xs")}
+                        </div>
+                        ${editable && stage.id !== "upload" ? h`<button class="btn btn-ghost btn-sm mt-8" style="width:100%;height:26px;font-size:11px" data-action="promo-video-advance" data-arg="${v.id}">다음 단계로 →</button>` : ""}
+                      </div>`;
+                  })}
+                  ${items.length === 0 ? h`<div class="faint" style="font-size:11px;text-align:center;padding:12px 0">비어 있음</div>` : ""}
+                </div>`;
+            })}
+          </div>
+
+          <div class="grid grid-2 mt-16">
+            <div class="card card-pad">
+              <div class="sec-head"><h2>이번 달 업로드</h2><span class="badge badge-info">12월</span></div>
+              <div class="stack-16">
+                ${posts.filter((p) => p.channel === "yt").slice(0, 4).map((p) => h`
+                  <div class="row gap-10" style="justify-content:space-between">
+                    <div class="row gap-8"><span class="notice-type">${p.kind}</span><span style="font-size:12.5px">${p.title}</span></div>
+                    <span class="faint" style="font-size:11px">${U.dateLabel(p.date)}</span>
+                  </div>`)}
+              </div>
+            </div>
+            <div class="callout callout-muted">${icon("youtube")}<div>학생회 공용 Google 계정으로 채널을 운영합니다. 업로드 권한은 홍보부장과 부서원 2명에게만 부여합니다.</div></div>
+          </div>
+        `;
+      }
+
+      /* 캘린더 */
+      const base = S.ui.promoMonth || { year: now.getFullYear(), month: now.getMonth() };
+      const cells = U.monthMatrix(base.year, base.month);
+      const channel = S.ui.promoChannel || "all";
+      const visible = posts.filter((p) => channel === "all" || p.channel === channel);
+      const postsOn = (ymd) => visible.filter((p) => p.date === ymd);
+      const weekPosts = visible.filter((p) => {
+        const d = new Date(p.date);
+        const diff = Math.round((U.startOfDay(d) - U.startOfDay(now)) / U.DAY);
+        return diff >= -1 && diff <= 7;
+      });
+
+      return h`
+        <div class="split-main">
+          <section class="card" style="padding:16px">
+            <div class="cal-toolbar">
+              <div class="row gap-8">
+                <button class="icon-btn" data-action="promo-month" data-arg="-1" aria-label="이전 달">${icon("chevronLeft")}</button>
+                <h2 class="cal-title">${base.year}년 ${base.month + 1}월</h2>
+                <button class="icon-btn" data-action="promo-month" data-arg="1" aria-label="다음 달">${icon("chevronRight")}</button>
+              </div>
+              <div class="chip-row">
+                ${[["all", "전체"], ["ig", "인스타"], ["yt", "유튜브"]].map(([id, label]) => h`
+                  <button class="chip chip-sm ${channel === id ? "is-active" : ""}" data-action="promo-channel" data-arg="${id}">${label}</button>`)}
+              </div>
+            </div>
+            <div class="cal">
+              <div class="cal-head">${DOW.map((d, i) => h`<div class="cal-dow ${i === 0 ? "sun" : ""}">${d}</div>`)}</div>
+              <div class="cal-grid">
+                ${cells.map(({ date, inMonth }) => {
+                  const ymd = U.ymd(date);
+                  const list = postsOn(ymd);
+                  return h`
+                    <div class="cal-cell ${inMonth ? "" : "out"} ${ymd === U.ymd(now) ? "today" : ""}">
+                      <div class="cal-n"><span>${date.getDate()}</span></div>
+                      <div class="cal-items">
+                        ${list.slice(0, 2).map(postChip)}
+                        ${list.length > 2 ? h`<span class="cal-more">+${list.length - 2}</span>` : ""}
+                      </div>
+                    </div>`;
+                })}
+              </div>
+            </div>
+            <div class="cal-legend">
+              <span><i class="lg-ig"></i>인스타그램</span><span><i class="lg-yt"></i>유튜브</span><span><i class="lg-ev"></i>행사</span>
+            </div>
+          </section>
+
+          <div class="stack-16">
+            <section class="card">
+              <div class="card-head">
+                <div><h2 class="section-title">이번 주 콘텐츠</h2><div class="section-desc">${weekPosts.length}건 예정</div></div>
+                <button class="btn btn-secondary btn-sm" data-action="promo-add-post">${icon("plus")} 추가</button>
+              </div>
+              <div class="card-body" style="padding-top:6px">
+                ${weekPosts.length ? weekPosts.map((p) => h`
+                  <div class="content-row">
+                    <span class="content-date"><b>${new Date(p.date).getDate()}</b><span>${new Date(p.date).getMonth() + 1}월</span></span>
+                    <div class="grow">
+                      <div style="font-size:12.5px;font-weight:600">${p.title}</div>
+                      <div class="faint" style="font-size:10.5px">${p.kind} · ${p.time} · ${store.user(p.ownerId)?.name || ""}</div>
+                    </div>
+                    ${UI.badge(p.status === "published" ? "published" : p.status === "working" ? "working" : "planned")}
+                  </div>`) : UI.empty("calendar", "이번 주 콘텐츠가 없어요")}
+              </div>
+            </section>
+
+            <section class="card card-pad">
+              <div class="kicker">채널 현황</div>
+              <div class="stack-16 mt-8">
+                ${UI.kv("인스타그램", "팔로워 2,104 · 이번 달 6건")}
+                ${UI.kv("유튜브", "구독자 1,248 · 영상 48개")}
+                ${UI.kv("이번 주 게시", posts.filter((p) => p.status === "published").length + "건 완료")}
+              </div>
+              <a class="btn btn-secondary btn-sm btn-block mt-12" href="#/dept/promo/channels">유튜브 제작 보기</a>
+            </section>
+            <div class="callout">${icon("instagram")}<div>게시 전 <b>교내 행사 사진 사용 동의</b>를 확인해 주세요. 얼굴이 나온 사진은 동의 받은 것만 사용합니다.</div></div>
+          </div>
+        </div>
+      `;
+    },
+  };
+})();
