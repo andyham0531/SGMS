@@ -71,6 +71,41 @@
   /* ── 상태 ─────────────────────────────────────────────
      실서비스 초기 상태(빈 상태)로 시작하고, 로그인 후 Firestore에서 채운다. */
   const state = S.seed();
+  /* 기본값 원본 — Firestore 컬렉션이 비어 있거나 일부만 있어도
+     부서 8개와 기본 채널(전체 + 부서)은 늘 화면에 있어야 한다.
+     (예전에는 v2_channels 가 빈 컬렉션이면 화면 상태의 채널도 []가 되어
+      메시지 화면이 채널을 찾지 못하고 열리지 않았다.) */
+  const BASE_SEED = S.seed();
+  const BASE = { departments: BASE_SEED.departments, channels: BASE_SEED.channels };
+
+  /* 기본 항목 중 빠진 것만 뒤에 붙인다 — 사용자가 고친 이름·설정은 그대로 둔다. */
+  function fillMissing(list, base) {
+    base.forEach((b) => {
+      if (!list.some((x) => x && x.id === b.id)) list.push(Object.assign({}, b));
+    });
+    return list;
+  }
+
+  /* 마지막 로그인 사용자만 이 기기에 기억해 둔다. Safari 재진입·새로고침 때
+     Firebase 응답을 기다리지 않고 바로 그 사용자의 화면(학생회 모드 등)을 그리기 위해서다.
+     명렬표나 다른 학생의 정보는 저장하지 않는다. */
+  const SESSION_KEY = "smhs-plus.me";
+  const ME_FIELDS = ["id", "name", "studentId", "role", "position", "deptId", "status", "verified", "transferred", "founder"];
+  function restoreMe() {
+    try {
+      const raw = localStorage.getItem(SESSION_KEY);
+      if (!raw) return;
+      const me = JSON.parse(raw);
+      if (!me || !me.id) return;
+      const user = {};
+      ME_FIELDS.forEach((k) => { if (me[k] !== undefined) user[k] = me[k]; });
+      state.session = { userId: user.id };
+      if (!state.users.some((u) => u.id === user.id)) state.users.push(user);
+    } catch (e) {
+      /* 기억해 둔 값이 망가졌으면 그냥 로그인 전 화면부터 시작한다 */
+    }
+  }
+  restoreMe();
 
   /* 세션에서 쓰는 비밀번호·토큰은 저장하지 않는다. 계정은 Firebase Auth가 관리한다. */
   S.store = {
@@ -83,6 +118,20 @@
       const fresh = S.seed();
       Object.keys(state).forEach((k) => delete state[k]);
       Object.assign(state, fresh);
+    },
+    /* db.js가 로그인 직후·로그아웃 때 부른다 */
+    rememberMe(me) {
+      try {
+        if (!me || !me.id) {
+          localStorage.removeItem(SESSION_KEY);
+          return;
+        }
+        const slim = {};
+        ME_FIELDS.forEach((k) => { if (me[k] !== undefined) slim[k] = me[k]; });
+        localStorage.setItem(SESSION_KEY, JSON.stringify(slim));
+      } catch (e) {
+        /* 저장 실패는 무시 (시크릿 모드 등) */
+      }
     },
 
     /* ── 세션 ───────────────────────────────────────────
@@ -246,8 +295,26 @@
     nameOf(studentId) {
       return state.roster[String(studentId || "").trim()] || null;
     },
+    /* 부서 8개 · 기본 채널(전체 공지 + 부서 8)을 빠짐없이 채운다.
+       Firestore가 비었거나 일부만 있어도 앱은 늘 같은 틀로 동작한다. */
+    ensureBase() {
+      if (!Array.isArray(state.departments)) state.departments = BASE.departments.map((d) => Object.assign({}, d));
+      else fillMissing(state.departments, BASE.departments);
+      if (!Array.isArray(state.channels)) state.channels = [];
+      fillMissing(state.channels, BASE.channels);
+      if (!state.messages || typeof state.messages !== "object") state.messages = {};
+      if (!state.readAt || typeof state.readAt !== "object") state.readAt = {};
+      return state.channels;
+    },
     channel(id) {
+      this.ensureBase();
       return state.channels.find((c) => c.id === id) || null;
+    },
+    /* 어디로 들어와도 열 수 있는 첫 채널 — 전체 공지 → 첫 부서 순 */
+    defaultChannel() {
+      this.ensureBase();
+      const visible = state.channels.filter((c) => this.canSeeChannel(c));
+      return state.channels.find((c) => c.id === "general" && this.canSeeChannel(c)) || visible[0] || null;
     },
     /* 채널이 보이는 범위 — 전체는 모두, 부서 채널은 내 소속 부서만(선생님은 전체),
        1:1·프로젝트 그룹방은 참여자만. 다른 부서 채널은 목록에도 열리지 않는다. */
@@ -264,6 +331,7 @@
       return true;
     },
     channelsForMe() {
+      this.ensureBase();
       return state.channels.filter((c) => this.canSeeChannel(c));
     },
     unread(channelId) {

@@ -94,6 +94,12 @@
 
     /* 학생회 전용 화면 진입: 로그인 + 승인 + 학생회 소속 필요 */
     if (COUNCIL_ROUTES.includes(route.name) && (!me || me.status !== "approved" || !store.isCouncilMember())) {
+      /* 앱을 켠 직후(인증 상태 확인 전)에는 로그인으로 밀어내지 않고 잠깐 기다린다. */
+      if ((!me || me.status !== "approved") && S.db && S.db.settled === false) {
+        S.shell.render(h`<div class="card card-pad">${UI.empty("lock", "확인 중이에요", "로그인 상태를 확인하고 있어요. 잠시만 기다려 주세요.")}</div>`,
+          { active: route.name, tabScreen: false });
+        return;
+      }
       if (!me || me.status !== "approved") {
         S.ui.nextRoute = route.raw;
         S.router.go("login", { replace: true });
@@ -204,6 +210,12 @@
     setTimeout(() => S.router.go(onCouncil ? "home" : "council"), 300);
   };
   A["sports-export"] = () => UI.toast("진행표 내려받기는 실제 배포에서 동작합니다.");
+  /* 메시지방이 비어 보이거나 동기화가 멈춘 느낌일 때 — Firestore에서 다시 읽어 온다. */
+  A["reload-data"] = () => {
+    if (S.db && S.db.reload) S.db.reload();
+    S.app.refresh();
+    UI.toast("최신 상태로 다시 불러왔어요");
+  };
 
   /* ── 체육부 — 진행 보고서 (작성 · 결재 · 파일 내보내기) ── */
   function readReportForm() {
@@ -2964,26 +2976,18 @@
      ============================================================ */
   S.router.onChange(() => render());
 
-  function splash() {
-    const app = U.byId("app");
-    if (!app) return;
-    app.className = "auth-shell";
-    document.body.classList.add("auth-mode");
-    app.innerHTML = `
-      <div class="boot-splash">
-        <img src="assets/sahs-emblem.png" alt="서울미술고등학교 교표" class="boot-emblem">
-        <div class="boot-title">서울미술고등학교+</div>
-        <div class="boot-sub">학생회 통합 앱을 불러오는 중입니다…</div>
-        <div class="boot-bar"><span></span></div>
-      </div>`;
-  }
+  /* 첫 화면은 index.html에 인라인으로 넣어 두었다 — 번들이 실행되기 전에도
+     빈 화면 대신 브랜드 화면이 바로 보인다. (예전 splash()는 그 자리를 대신한다) */
 
   function boot() {
     if (!location.hash) {
       history.replaceState(null, "", "#/home");
     }
+    /* Firebase·NEIS 응답을 기다리지 않고 지금 바로 그린다.
+       이 기기에 기억해 둔 로그인 사용자(store.restoreMe)로는 곧바로 그 사용자의
+       화면(학생회 모드 포함)이 뜨고, 응답이 오면 아래에서 한 번 더 맞춘다. */
+    render();
     if (S.db) {
-      splash();
       S.db.start().then(() => {
         document.body.classList.remove("auth-mode");
         render();
@@ -2993,8 +2997,6 @@
           S.neis.syncTimetable(pref.grade, pref.cls, { silent: true });
         }
       });
-    } else {
-      render();
     }
   }
 

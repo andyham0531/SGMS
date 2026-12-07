@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>서울미술고등학교+</title>
-  <!-- build: v14.0 · 2026-12-07 Firebase 실연동 · 학번 로그인 · 실서비스 초기 상태 -->
+  <!-- build: 6727504c · 번들(css/bundle.css + js/bundle.js) · 학생회 메시지 수정 · Safari 속도 최적화 -->
   <meta name="description" content="서울미술고등학교+ — 서울미술고등학교 학생회가 만든 전교생·학생회 통합 앱. 오늘의 급식, 시간표, 학사일정, 우산 대여, 인권 Ask와 8개 부서 워크스페이스.">
   <meta name="theme-color" content="#32387A">
   <meta name="color-scheme" content="light">
@@ -18,15 +18,33 @@
   <link rel="icon" type="image/png" href="assets/icons/favicon-64.png">
   <link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png">
 
-  <link rel="stylesheet" href="css/tokens.css?v=19">
-  <link rel="stylesheet" href="css/base.css?v=19">
-  <link rel="stylesheet" href="css/components.css?v=19">
-  <link rel="stylesheet" href="css/layout.css?v=19">
-  <link rel="stylesheet" href="css/views.css?v=19">
-  <link rel="stylesheet" href="css/app-screens.css?v=19">
+  <!-- 첫 화면이 번들을 기다리지 않고 바로 뜨도록 — 인라인 스플래시 -->
+  <style>
+    html,body{margin:0;padding:0;background:#F4F5FA;color:#2B2F3B;
+      font-family:-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Pretendard","Malgun Gothic",sans-serif;
+      -webkit-text-size-adjust:100%}
+    .boot-splash{min-height:100vh;min-height:100dvh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:24px}
+    .boot-splash img{width:64px;height:64px;object-fit:contain;opacity:.95}
+    .boot-title{font-size:17px;font-weight:700;letter-spacing:-.02em}
+    .boot-sub{font-size:12px;color:#7C8296}
+    .boot-bar{width:120px;height:3px;border-radius:99px;background:#E3E6F0;overflow:hidden;margin-top:6px}
+    .boot-bar span{display:block;width:40%;height:100%;border-radius:99px;background:#32387A;animation:bootslide 1.1s ease-in-out infinite}
+    @keyframes bootslide{0%{transform:translateX(-100%)}100%{transform:translateX(320%)}}
+    @media (prefers-reduced-motion: reduce){.boot-bar span{animation:none;width:100%}}
+  </style>
+
+  <!-- 스타일: css/ 개별 파일 6개를 build.py로 합친 번들 1개 -->
+  <link rel="stylesheet" href="css/bundle.css?v=6727504c">
 </head>
 <body>
-  <div id="app" class="app-shell"></div>
+  <div id="app" class="app-shell">
+    <div class="boot-splash">
+      <img src="assets/sahs-emblem.png" alt="서울미술고등학교 교표" width="64" height="64">
+      <div class="boot-title">서울미술고등학교+</div>
+      <div class="boot-sub">학생회 통합 앱을 불러오는 중입니다…</div>
+      <div class="boot-bar"><span></span></div>
+    </div>
+  </div>
   <div id="modalRoot"></div>
   <div id="toastRoot" class="toast-root" aria-live="polite"></div>
 
@@ -34,48 +52,7 @@
     <p style="padding:24px;font-family:sans-serif">서울미술고등학교+를 사용하려면 JavaScript를 켜 주세요.</p>
   </noscript>
 
-  <!-- firebase (학번 로그인 · Firestore v2_* 실시간 동기화) -->
-  <script src="js/db.js?v=19"></script>
-
-  <!-- lib -->
-  <script src="js/lib/util.js?v=19"></script>
-  <script src="js/lib/icons.js?v=19"></script>
-  <script src="js/lib/ui.js?v=19"></script>
-
-  <!-- data / state -->
-  <script src="js/data/council-schedule.js?v=19"></script>
-  <script src="js/data/seed.js?v=19"></script>
-  <script src="js/store.js?v=19"></script>
-  <script src="js/integrations/neis.js?v=19"></script>
-  <script src="js/duty.js?v=19"></script>
-  <script src="js/metrics.js?v=19"></script>
-
-  <!-- shell -->
-  <script src="js/router.js?v=19"></script>
-  <script src="js/shell.js?v=19"></script>
-
-  <!-- views -->
-  <script src="js/views/auth.js?v=19"></script>
-  <script src="js/views/student.js?v=19"></script>
-  <script src="js/views/community.js?v=19"></script>
-  <script src="js/views/council.js?v=19"></script>
-  <script src="js/views/schedule-modal.js?v=19"></script>
-  <script src="js/views/messages.js?v=19"></script>
-  <script src="js/views/archive.js?v=19"></script>
-  <script src="js/views/admin.js?v=19"></script>
-  <script src="js/views/guide.js?v=19"></script>
-  <script src="js/views/dept.js?v=19"></script>
-  <script src="js/views/dept/seondo.js?v=19"></script>
-  <script src="js/views/duty-pages.js?v=19"></script>
-  <script src="js/views/dept/rights.js?v=19"></script>
-  <script src="js/views/dept/promo.js?v=19"></script>
-  <script src="js/views/dept/budget.js?v=19"></script>
-  <script src="js/views/dept/arts.js?v=19"></script>
-  <script src="js/views/dept/planning.js?v=19"></script>
-  <script src="js/views/dept/sports.js?v=19"></script>
-  <script src="js/views/dept/exec.js?v=19"></script>
-
-  <!-- app -->
-  <script src="js/app.js?v=19"></script>
+  <!-- 앱: js/ 개별 파일 32개를 build.py로 합친 번들 1개 (Firebase는 실행 중에 필요할 때만 불러온다) -->
+  <script src="js/bundle.js?v=6727504c"></script>
 </body>
 </html>

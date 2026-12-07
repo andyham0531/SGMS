@@ -1,51 +1,20 @@
 /* ============================================================
-   SGMS v2 — service worker (PWA 오프라인 캐시)
-   v4 (2026-12-07): 학생 홈·커뮤니티·공지·시간표 앱 화면 리디자인 → 캐시 이름 교체
-   v5 (2026-12-07): 학생회 홈 상단 인사 히어로 → 캐시 이름 교체
-   v6 (2026-12-07): 하이브리드 테마 · 부서 도구 허브 · 일정 달력 → 캐시 이름 교체
-   v7 (2026-12-07): 로그인·가입 문구 · 새 대화(1:1·그룹방) · 급식선도 버튼 → 캐시 이름 교체
-   v8 (2026-12-07): 회장단 부서 · 서브 헤더 · FAQ · 예산 합산 · 체육 보고서 · 메시지 알림 → 캐시 이름 교체
+   SGMS v2 — service worker (PWA 캐시)
+
+   v20 (2026-12-07)
+     · CSS·JS를 css/bundle.css · js/bundle.js 두 파일로 묶어 요청 수를 줄였다.
+     · 모든 요청을 stale-while-revalidate 로 바꿨다. 재방문·새로고침에서
+       캐시된 껍데기를 곧바로 띄우고 최신 버전은 뒤에서 받아 다음 방문에 쓴다.
+       (새 배포는 BUILD 값이 바뀌므로 캐시 이름과 파일 주소가 함께 바뀐다.)
    ============================================================ */
-const CACHE = "smhs-plus-shell-v10";
+const BUILD = "6727504c";
+const CACHE = "smhs-plus-shell-" + BUILD;
 const ASSETS = [
   "./",
   "./index.html",
   "./manifest.json",
-  "./css/tokens.css",
-  "./css/base.css",
-  "./css/components.css",
-  "./css/layout.css",
-  "./css/views.css",
-  "./css/app-screens.css",
-  "./js/db.js",
-  "./js/lib/util.js",
-  "./js/lib/icons.js",
-  "./js/lib/ui.js",
-  "./js/data/seed.js",
-  "./js/store.js",
-  "./js/integrations/neis.js",
-  "./js/duty.js",
-  "./js/metrics.js",
-  "./js/router.js",
-  "./js/shell.js",
-  "./js/views/auth.js",
-  "./js/views/student.js",
-  "./js/views/community.js",
-  "./js/views/council.js",
-  "./js/views/messages.js",
-  "./js/views/archive.js",
-  "./js/views/admin.js",
-  "./js/views/guide.js",
-  "./js/views/dept.js",
-  "./js/views/dept/seondo.js",
-  "./js/views/dept/rights.js",
-  "./js/views/dept/promo.js",
-  "./js/views/dept/budget.js",
-  "./js/views/dept/arts.js",
-  "./js/views/dept/planning.js",
-  "./js/views/dept/sports.js",
-  "./js/views/dept/exec.js",
-  "./js/app.js",
+  "./css/bundle.css?v=" + BUILD,
+  "./js/bundle.js?v=" + BUILD,
   "./assets/sahs-emblem.png",
   "./assets/icons/icon-192.png",
   "./assets/icons/icon-512.png",
@@ -56,66 +25,62 @@ const ASSETS = [
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
-    caches.open(CACHE).then((cache) => cache.addAll(ASSETS).catch(() => undefined)).then(() => self.skipWaiting())
+    caches
+      .open(CACHE)
+      .then((cache) => cache.addAll(ASSETS).catch(() => undefined))
+      .then(() => self.skipWaiting())
   );
 });
 
 self.addEventListener("activate", (event) => {
   event.waitUntil(
-    caches.keys().then((keys) =>
-      Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k)))
-    ).then(() => self.clients.claim())
+    caches
+      .keys()
+      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k))))
+      .then(() => self.clients.claim())
   );
 });
+
+/* 캐시에 넣을 때 쓰는 키 — 주소에 붙은 ?v= 는 캐시 키로만 쓰고 요청은 그대로 보낸다. */
+function putCopy(request, response) {
+  if (!response || !response.ok) return;
+  const copy = response.clone();
+  caches.open(CACHE).then((cache) => cache.put(request, copy)).catch(() => undefined);
+}
+
+/* stale-while-revalidate — 캐시가 있으면 즉시 주고, 없으면 네트워크를 기다린다. */
+function staleWhileRevalidate(event, fallbackUrl) {
+  const request = event.request;
+  event.respondWith(
+    caches.match(request, { ignoreSearch: false }).then((hit) => {
+      const network = fetch(request)
+        .then((res) => {
+          putCopy(request, res);
+          return res;
+        })
+        .catch(() => hit || (fallbackUrl ? caches.match(fallbackUrl) : undefined));
+      return hit || network;
+    })
+  );
+}
 
 self.addEventListener("fetch", (event) => {
   const req = event.request;
   if (req.method !== "GET") return;
   const url = new URL(req.url);
+  /* Firebase·NEIS 등 바깥 서비스 요청은 서비스 워커가 건드리지 않는다. */
   if (url.origin !== location.origin) return;
 
   if (req.mode === "navigate") {
-    event.respondWith(
-      fetch(req, { cache: "no-store" })
-        .then((res) => {
-          const copy = res.clone();
-          caches.open(CACHE).then((c) => c.put("./index.html", copy));
-          return res;
-        })
-        .catch(() => caches.match("./index.html"))
-    );
+    staleWhileRevalidate(event, "./index.html");
     return;
   }
+  staleWhileRevalidate(event);
+});
 
-  /* 코드(JS·CSS)는 최신 배포를 먼저 보고, 실패하면 캐시로 대체한다. */
-  if (/\.(js|mjs|css|json)$/.test(url.pathname)) {
-    event.respondWith(
-      fetch(req, { cache: "no-store" })
-        .then((res) => {
-          if (res.ok) {
-            const copy = res.clone();
-            caches.open(CACHE).then((c) => c.put(req, copy));
-          }
-          return res;
-        })
-        .catch(() => caches.match(req))
-    );
-    return;
-  }
-
-  event.respondWith(
-    caches.match(req).then(
-      (hit) =>
-        hit ||
-        fetch(req).then((res) => {
-          if (res.ok) {
-            const copy = res.clone();
-            caches.open(CACHE).then((c) => c.put(req, copy));
-          }
-          return res;
-        })
-    )
-  );
+/* 새 버전이 준비되면 앱이 알려 준다(앱은 다음 방문에 새 껍데기를 쓴다). */
+self.addEventListener("message", (event) => {
+  if (event.data && event.data.type === "SKIP_WAITING") self.skipWaiting();
 });
 
 /* ============================================================

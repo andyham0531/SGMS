@@ -1766,6 +1766,8 @@ details.faq p { padding: 8px 0 4px 24px; font-size: 11.5px; color: var(--gray-70
   .msg-layout.has-chat .chan-side { display: none; }
   .msg-layout:not(.has-chat) .chat { display: none; }
   .mobile-chat-back { display: flex !important; }
+  /* 모바일에서 대화를 보고 있을 때도 새 대화를 바로 열 수 있게 머리에 + 버튼 */
+  .mobile-chat-new { display: flex !important; }
   .dept-status-grid { grid-template-columns: minmax(0, 1fr); }
   .guide-hero { flex-direction: column; padding: 22px; }
   .guide-hero-side { width: 100%; flex-direction: row; justify-content: flex-start; }

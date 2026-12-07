@@ -60,6 +60,9 @@
   let firstAuthResolve;
   const firstAuth = new Promise((res) => (firstAuthResolve = res));
   let guestWarned = false;
+  /* 인증 상태·첫 데이터 읽기가 끝났는지 — app.js가 화면을 먼저 그린 뒤
+     "확인 중"과 "로그인 필요"를 구분하는 데 쓴다. */
+  let settled = false;
 
   const nowIso = () => new Date().toISOString();
   const todayYmd = () => {
@@ -511,24 +514,47 @@
   }
 
   /* ── 최초 실행 초기값(학교 메타·부서·채널 틀) ────────── */
+  /* 화면 상태가 아니라 seed(원본 기본값)에서 가져온다.
+     예전에는 빈 v2_channels 를 읽어 화면 상태의 채널이 []가 된 뒤라
+     초기값을 밀어 넣을 때도 "비어 있음"으로 판단해 기본 채널이
+     Firestore에 만들어지지 않았다(메시지 화면이 열리지 않던 원인). */
+  function seedValue(e) {
+    const blank = typeof S.seed === "function" ? S.seed() : {};
+    let v = getPath(blank, e.p);
+    if (e.omit && v && typeof v === "object" && !Array.isArray(v)) {
+      const c = Object.assign({}, v);
+      e.omit.forEach((k) => delete c[k]);
+      v = c;
+    }
+    return clean(clone(v));
+  }
+
   async function bootstrap() {
     const v = viewer();
     if (!v.signedIn) return;
-    for (const e of SCHEMA) {
-      if (!e.boot) continue;
-      if (!canRead(e)) continue;
+    const targets = SCHEMA.filter((e) => e.boot && canRead(e));
+    /* 문서가 있는지 확인하는 읽기는 한꺼번에 보낸다 — 순서대로 기다리면 로그인마다
+       RTT가 10번 넘게 쌓여 첫 화면이 느려진다. */
+    const empties = await Promise.all(targets.map(async (e) => {
       try {
         if (e.kind === "doc") {
           const snap = await FB.api.getDoc(docRef(e));
-          if (snap.exists()) continue;
-        } else {
-          const snap = await FB.api.getDocs(colRef(e));
-          if (!snap.empty) continue;
+          return snap.exists() ? null : e;
         }
-        const val = entryValue(e);
+        const snap = await FB.api.getDocs(colRef(e));
+        return snap.empty ? e : null;
+      } catch (err) {
+        return null;   /* 확인하지 못했으면 건드리지 않는다(기존 값을 덮어쓰지 않게) */
+      }
+    }));
+    for (const e of empties.filter(Boolean)) {
+      try {
+        const val = seedValue(e);
         if (val == null) continue;
         if (Array.isArray(val) && !val.length) continue;
         if (typeof val === "object" && !Array.isArray(val) && !Object.keys(val).length) continue;
+        /* 기본값을 화면 상태에도 먼저 반영한 뒤 저장한다(저장 후 비교값이 어긋나지 않게). */
+        applyEntryValue(e, clone(val));
         await pushEntry(e, val);
       } catch (err) {
         /* 초기값 쓰기는 권한이 없으면 넘어간다(이미 다른 사용자가 만든 경우) */
@@ -560,6 +586,7 @@
       const blank = S.seed();
       Object.keys(appState).forEach((k) => delete appState[k]);
       Object.assign(appState, blank);
+      if (S.store && S.store.rememberMe) S.store.rememberMe(null);
       scheduleRefresh();
       return;
     }
@@ -574,8 +601,12 @@
 
     appState.session = { userId: rec ? u.uid : null };
 
-    /* 공개 + 권한 있는 데이터 불러오기 */
-    for (const e of SCHEMA) await loadEntry(e);
+    /* 계정 문서(v2_users)를 먼저 읽어 권한을 확정하고, 나머지는 한꺼번에 병렬로 읽는다.
+       (예전에는 30여 개 컬렉션을 순서대로 읽어 첫 화면이 그만큼 늦었다.) */
+    const usersEntry = SCHEMA.find((e) => e.k === "users");
+    if (usersEntry) await loadEntry(usersEntry);
+    await Promise.all(SCHEMA.filter((e) => e !== usersEntry).map((e) => loadEntry(e)));
+    if (S.store && S.store.rememberMe) S.store.rememberMe((appState.users || []).find((x) => x.id === u.uid) || null);
 
     /* 개인 화면 문서가 없으면 계정 정보로 만들어 둔다 (학생 홈 인사·시간표에 사용) */
     const prof = SCHEMA.find((e) => e.k === "profile");
@@ -586,7 +617,6 @@
 
     await bootstrap();
     /* 사용자 문서를 먼저 불러온 뒤라야 권한 판단이 정확하다 → 한 번 더 */
-    const usersEntry = SCHEMA.find((e) => e.k === "users");
     if (usersEntry && canRead(usersEntry) && !(raws.users || []).length) await loadEntry(usersEntry);
 
     for (const e of SCHEMA) subscribeEntry(e);
@@ -698,6 +728,7 @@
       appState = stateObj;
       refreshFn = refresh || (() => {});
     },
+    get settled() { return settled; },
 
     async start() {
       if (started) return readyPromise;
@@ -706,14 +737,14 @@
         await init();
       } catch (err) {
         console.warn("[SGMS] Firebase 초기화 실패", err && err.message);
-        if (!readyDone) { readyDone = true; resolveReady(false); }
+        if (!readyDone) { readyDone = true; settled = true; resolveReady(false); }
         if (S.ui && S.ui.toast) S.ui.toast("Firebase 연결에 실패했어요. 네트워크를 확인해 주세요.", "warn");
         return readyPromise;
       }
       /* 첫 인증 상태가 결정되고 데이터가 들어올 때까지 기다린다 (최대 10초) */
       await Promise.race([firstAuth, new Promise((r) => setTimeout(r, 10000))]);
       await chain;
-      if (!readyDone) { readyDone = true; resolveReady(true); }
+      if (!readyDone) { readyDone = true; settled = true; resolveReady(true); }
       return readyPromise;
     },
 

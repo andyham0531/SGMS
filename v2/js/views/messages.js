@@ -54,8 +54,17 @@
     if (!me || me.status !== "approved") return S.views.council();
     const groups = channelGroups();
     const picked = store.channel(channelId);
-    /* 볼 수 없는 방(다른 부서 채널 등)의 주소로 들어오면 전체 공지로 보낸다. */
-    const ch = picked && store.canSeeChannel(picked) ? picked : store.channel("general");
+    /* 볼 수 없는 방(다른 부서 채널 등)의 주소로 들어오면 전체 공지 → 첫 채널 순으로 보낸다.
+       채널 목록이 아직 비어 있어도(초기화 직후 · 동기화 전) 화면이 멈추지 않도록 한다. */
+    const ch = (picked && store.canSeeChannel(picked) ? picked : store.defaultChannel());
+    if (!ch) {
+      return h`
+        ${UI.pageHead({ eyebrow: "학생회", title: "메시지", sub: "학생회 임원끼리 나누는 대화" })}
+        <div class="card card-pad">
+          ${UI.empty("chat", "메시지방을 준비하고 있어요", "잠시 뒤 다시 열어 주세요. 계속 이러면 새로고침해 주세요.",
+            `<button type="button" class="btn btn-secondary" data-action="reload-data">새로고침</button>`)}
+        </div>`;
+    }
     const messages = store.state.messages[ch.id] || [];
     const members = store.channelMembers(ch);
     const title = store.channelTitle(ch);
@@ -110,6 +119,7 @@
                   : `${members.length}명 참여 · ${ch.desc}`}</div>
             </div>
             <div class="avatar-stack">${members.slice(0, 3).map((u) => UI.avatar(u, "avatar-xs"))}</div>
+            <button type="button" class="icon-btn mobile-chat-new" data-action="chat-new" aria-label="새 대화 · 방 만들기" style="display:none">${icon("plus")}</button>
             <button class="icon-btn" data-action="chat-info" data-arg="${ch.id}" aria-label="채널 정보">${icon("info")}</button>
           </header>
 
@@ -179,6 +189,7 @@
       .map((dept) => ({ dept, list: people.filter((u) => u.deptId === dept.id) }))
       .filter((g) => g.list.length);
     const noDept = people.filter((u) => u.role !== "teacher" && !u.deptId);
+    const nobody = people.length === 0;
 
     const personRow = (u) => dmMode
       ? h`<button type="button" class="dp-row is-pick" data-action="chat-pick-dm" data-arg="${u.id}">
@@ -212,6 +223,16 @@
           <button type="button" class="${dmMode ? "" : "is-active"}" data-action="chat-new-mode" data-arg="group">프로젝트 그룹방</button>
         </div>
 
+        ${nobody ? h`
+          <div class="callout mt-16">${icon("userPlus")}<div>
+            <b>승인된 다른 학생회 임원이 아직 없습니다.</b>
+            <div class="faint" style="margin-top:4px">선생님이나 임원이 가입해 승인되면 여기에서 1:1 대화와 그룹방을 만들 수 있어요. 그전에는 부서 채널과 전체 공지방을 쓰면 됩니다.</div>
+          </div></div>
+          ${dmMode ? "" : h`
+          <div class="field mt-12">
+            <label class="label" for="chatGroupName">방 이름</label>
+            <input class="input" id="chatGroupName" maxlength="30" autocomplete="off" placeholder="예: 체육제 준비" value="${st.name || ""}">
+          </div>`}` : h`
         ${dmMode ? h`
           <div class="duty-pick mt-12">
             ${deptGroups.map((g) => groupBlock(g.dept.name, g.list, g.dept.id))}
@@ -231,8 +252,8 @@
             ${deptGroups.map((g) => groupBlock(g.dept.name, g.list, g.dept.id))}
             ${groupBlock("부서 없음", noDept)}
             ${groupBlock("선생님", teachers)}
-          </div>`}`,
-      footer: dmMode
+          </div>`}`}`,
+      footer: dmMode || nobody
         ? `<button class="btn btn-secondary" data-modal-close="1">닫기</button>`
         : h`<button class="btn btn-secondary" data-modal-close="1">취소</button>
             <button class="btn" data-action="chat-create-group">${icon("plus")} 방 만들기</button>`,
