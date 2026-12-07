@@ -323,6 +323,9 @@
   padding: 26px 32px 0;
 }
 .page { animation: page-in .32s cubic-bezier(.22,.8,.3,1) both; }
+/* 같은 화면을 데이터 변화로 다시 그릴 때는 움직이지 않게 (메시지·실시간 갱신) */
+.page.no-anim { animation: none; }
+@media (prefers-reduced-motion: reduce) { .page { animation: none; } }
 @keyframes page-in {
   from { opacity: 0; transform: translateY(8px); }
   to { opacity: 1; transform: translateY(0); }

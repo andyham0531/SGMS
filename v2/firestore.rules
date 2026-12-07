@@ -80,11 +80,16 @@ service cloud.firestore {
           || (isFounderAccount() && request.resource.data.role == 'admin'
               && request.resource.data.status == 'approved')
         );
+      /* pushSubs — 실시간 푸시 알림 구독(기기별 endpoint·키).
+         본인 문서에 본인 구독만 쓰고, 다른 사람 기기로 보낼 때
+         로그인 사용자가 이 필드를 읽어 수신자 구독을 찾는다.
+         (2026-12-07 콘솔에서 같은 내용으로 게시함) */
       allow update: if isLeader()
         || (signedIn() && request.auth.uid == uid
             && request.resource.data.diff(resource.data).affectedKeys()
                  .hasOnly(['name', 'studentId', 'note', 'lastActive',
-                           'verification', 'requestedDept', 'signupRole', 'appliedAt']));
+                           'verification', 'requestedDept', 'signupRole', 'appliedAt',
+                           'pushSubs']));
       allow delete: if isLeader();
     }
 

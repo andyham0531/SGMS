@@ -1532,19 +1532,19 @@
         comments: [],
         mine: true,
       };
-      state.community.posts.unshift(post);
+      this.posts().unshift(post);
       this.save();
       return post;
     },
     toggleLike(id) {
-      const p = state.community.posts.find((x) => x.id === id);
+      const p = this.posts().find((x) => x.id === id);
       if (!p) return;
       p.liked = !p.liked;
       p.likes += p.liked ? 1 : -1;
       this.save();
     },
     addComment(postId, body, opts = {}) {
-      const p = state.community.posts.find((x) => x.id === postId);
+      const p = this.posts().find((x) => x.id === postId);
       if (!p) return;
       const nick = opts.nick || "익명 " + String(10 + Math.floor(Math.random() * 90));
       p.comments.push({ id: U.uid("c"), nick, body, at: new Date().toISOString(), reports: 0 });
@@ -1565,7 +1565,7 @@
 
     /* ── 게시판 보조 (조회·북마크·숨기기·차단) ────────── */
     post(id) {
-      return state.community.posts.find((x) => x.id === id) || null;
+      return this.posts().find((x) => x.id === id) || null;
     },
     viewPost(id) {
       const p = this.post(id);
@@ -1593,8 +1593,15 @@
       if (p) p.hiddenByMe = false;
       this.save();
     },
+    /* 게시글 배열 — community.posts 가 아직/늦게 들어와도 항상 배열을 돌려준다. */
+    posts() {
+      state.community = state.community && typeof state.community === "object" ? state.community : {};
+      if (!Array.isArray(state.community.posts)) state.community.posts = [];
+      return state.community.posts;
+    },
     blockedNicks() {
-      state.community.blocked = state.community.blocked || [];
+      state.community = state.community && typeof state.community === "object" ? state.community : {};
+      if (!Array.isArray(state.community.blocked)) state.community.blocked = [];
       return state.community.blocked;
     },
     isBlocked(nick) {
@@ -1610,11 +1617,14 @@
       this.save();
     },
     visiblePosts() {
+      /* community 객체는 posts 목록과 차단 목록이 따로 들어오므로,
+         어느 한쪽이 늦게 도착해도 목록이 사라지지 않게 방어한다. */
+      const posts = this.posts();
       const blocked = this.blockedNicks();
-      return state.community.posts.filter((p) => !p.hiddenByMe && !blocked.includes(p.nick));
+      return posts.filter((p) => p && !p.hiddenByMe && !blocked.includes(p.nick));
     },
     reportComment(postId, commentId, reason) {
-      const post = state.community.posts.find((x) => x.id === postId);
+      const post = this.posts().find((x) => x.id === postId);
       const c = post?.comments.find((x) => x.id === commentId);
       if (!c) return;
       c.reports = (c.reports || 0) + 1;
@@ -1624,7 +1634,7 @@
       return c;
     },
     moderateComment(postId, commentId, action) {
-      const post = state.community.posts.find((x) => x.id === postId);
+      const post = this.posts().find((x) => x.id === postId);
       if (!post) return;
       const idx = post.comments.findIndex((x) => x.id === commentId);
       if (idx === -1) return;
@@ -1636,7 +1646,7 @@
       this.save();
     },
     reportPost(id, reason) {
-      const p = state.community.posts.find((x) => x.id === id);
+      const p = this.posts().find((x) => x.id === id);
       if (!p) return;
       p.reports = (p.reports || 0) + 1;
       p.lastReport = reason;
@@ -1656,6 +1666,17 @@
       return msg;
     },
     markRead(channelId) {
+      if (!channelId) return;
+      /* 읽음 처리는 화면을 그릴 때마다 불린다.
+         바뀔 것이 없을 때도 readAt 을 새로 쓰면 저장→스냅샷→다시 그리기→다시 쓰기가
+         끝없이 돌아 화면이 계속 깜박인다(메시지 화면). 안 읽은 메시지가 있을 때만,
+         한 번만 기록한다. */
+      state.readAt = state.readAt || {};
+      const msgs = state.messages[channelId] || [];
+      let last = 0;
+      msgs.forEach((m) => { const t = Date.parse(m && m.at); if (Number.isFinite(t) && t > last) last = t; });
+      const cur = Number(state.readAt[channelId] || 0);
+      if (last ? cur >= last : cur > 0) return;
       state.readAt[channelId] = Date.now() + 1000;
       this.save();
     },
@@ -1828,11 +1849,11 @@
       return { text: out, hit };
     },
     moderatePost(id, action) {
-      const p = state.community.posts.find((x) => x.id === id);
+      const p = this.posts().find((x) => x.id === id);
       if (!p) return;
       if (action === "hide") p.hidden = true;
       if (action === "show") { p.hidden = false; p.reports = 0; }
-      if (action === "delete") state.community.posts = state.community.posts.filter((x) => x.id !== id);
+      if (action === "delete") state.community.posts = this.posts().filter((x) => x.id !== id);
       if (action === "dismiss") { p.reports = 0; p.hidden = false; p.dismissed = (p.dismissed || 0) + 1; }
       this.save();
     },

@@ -387,6 +387,19 @@
       </nav>`;
   }
 
+  /* 계정 메뉴의 「실시간 푸시 알림」 라벨 — 메뉴는 동기로 그리므로
+     이 기기에 저장된 구독 기록(localStorage)만 보고 정한다.
+     실제 상태는 누르면 열리는 설정 화면에서 다시 확인한다. */
+  function pushMenuLabel() {
+    let on = false;
+    try {
+      on = !!localStorage.getItem("sgms.push.sub");
+    } catch (e) {
+      on = false;
+    }
+    return on ? "실시간 푸시 알림 · 켜짐" : "실시간 푸시 알림 켜기";
+  }
+
   S.shell = {
     active: "home",
     isTabScreen,
@@ -452,12 +465,15 @@
       const app = U.byId("app");
       app.className = "app-shell" + (S.ui.drawerOpen ? " drawer-open" : "");
       const tabScreen = opts.tabScreen !== false;
+      /* 같은 화면을 데이터 변화로 다시 그릴 때는 입장 애니메이션을 다시 돌리지 않는다
+         (매번 화면이 위로 올라오며 깜박이는 원인) */
+      const animate = opts.animate !== false;
       app.innerHTML = h`
         ${sidebar()}
         <div class="main">
           ${tabScreen ? topbar() : subbar()}
           <main class="content" id="mainContent">
-            <div class="page" id="pageRoot">${U.raw(content)}</div>
+            <div class="page ${animate ? "" : "no-anim"}" id="pageRoot">${U.raw(content)}</div>
             ${footer()}
           </main>
         </div>
@@ -486,12 +502,12 @@
     },
 
     accountMenu(anchor) {
-      const me = store.me();
       const items = me
         ? [
             { label: me.name + " · " + (me.position || store.roleLabel(me.role)) },
             { text: "프로필 보기", action: "profile", icon: "user" },
             { text: store.messageAlerts() ? "메시지 알림 끄기" : "메시지 알림 켜기", action: "toggle-message-alerts", icon: "bell" },
+            { text: pushMenuLabel(), action: "push-settings", icon: "send" },
             { sep: true },
             { text: "로그아웃", action: "logout", icon: "logout" },
           ]

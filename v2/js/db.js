@@ -109,11 +109,13 @@
     { k: "schoolSite", p: ["schoolSite"], col: "v2_meta", docId: "schoolSite", kind: "doc", need: "public", boot: true },
     { k: "schoolFeed", p: ["schoolFeed"], col: "v2_meta", docId: "schoolFeed", kind: "doc", need: "public", boot: true },
     { k: "duty", p: ["seondo", "duty"], col: "v2_meta", docId: "duty", kind: "doc", need: "public", boot: true },
-    { k: "communityMeta", p: ["community"], col: "v2_meta", docId: "community", kind: "doc", omit: ["posts"], need: "public", boot: true },
+    /* merge: 같은 객체(community)에 다른 항목(posts)이 따로 실시간으로 들어오므로,
+       이 문서가 늦게 도착해도 posts 를 지우지 않고 합친다. */
+    { k: "communityMeta", p: ["community"], col: "v2_meta", docId: "community", kind: "doc", omit: ["posts"], merge: true, need: "public", boot: true },
     { k: "meals", p: ["meals"], col: "v2_meta", docId: "meals", kind: "doc", need: "public", boot: true },
     /* 시간표·선택과목은 학급별 개인 화면이라 기기 캐시(localStorage)에만 둔다. */
 
-    { k: "budgetMeta", p: ["budget"], col: "v2_meta", docId: "budget", kind: "doc", omit: ["orderReports"], need: "council", boot: true },
+    { k: "budgetMeta", p: ["budget"], col: "v2_meta", docId: "budget", kind: "doc", omit: ["orderReports"], merge: true, need: "council", boot: true },
     { k: "roster", p: ["roster"], col: "v2_roster", docId: "main", kind: "doc", need: "signed", boot: true },
     { k: "reviewNotes", p: ["reviewNotes"], col: "v2_meta", docId: "reviewNotes", kind: "doc", need: "council", boot: true },
 
@@ -190,6 +192,15 @@
       }
       return;
     }
+    /* merge 항목은 기존 객체에 합친다 — 같은 부모 경로를 나눠 쓰는 항목(posts 등)을
+       통째로 덮어써 지우지 않게 한다. */
+    if (e.merge) {
+      const cur = getPath(appState, e.p);
+      if (cur && typeof cur === "object" && !Array.isArray(cur) && v && typeof v === "object" && !Array.isArray(v)) {
+        Object.assign(cur, v);
+        return;
+      }
+    }
     setPath(appState, e.p, v);
   }
 
@@ -239,13 +250,20 @@
     try { await authMod.setPersistence(FB.auth, authMod.browserLocalPersistence); } catch (e) { /* 무시 */ }
 
     authMod.onAuthStateChanged(FB.auth, (u) => {
-      queue(() => handleAuth(u)).then(() => {
+      authTask = queue(() => handleAuth(u));
+      authTask.then(() => {
         if (!firstAuthDone) { firstAuthDone = true; firstAuthResolve(); }
       });
     });
   }
 
   let chain = Promise.resolve();
+  /* 마지막 인증 처리(로그인·로그아웃 후 데이터 불러오기) 작업.
+     로그인 버튼이 "데이터까지 다 들어왔는지"를 기다릴 때 쓴다. */
+  let authTask = Promise.resolve();
+  function afterAuthSettled(timeoutMs = 8000) {
+    return Promise.race([authTask, new Promise((r) => setTimeout(r, timeoutMs))]);
+  }
   function queue(fn) {
     chain = chain.then(fn).catch((err) => {
       console.warn("[SGMS] sync error", err && err.message ? err.message : err);
@@ -782,6 +800,55 @@
     return (appState.users || []).find((u) => u.id === user.uid) || rec;
   }
 
+  /* ── 푸시 구독 (v2_users/{uid}.pushSubs) ────────────────
+     · 본인 문서에서 'pushSubs' 필드만 바꾼다(보안 규칙 self-update 허용 키).
+       merge 쓰기라 이름·권한 등 다른 필드는 건드리지 않는다.
+     · 다른 사람 기기로 보낼 때는 로그인한 재학생이 이 필드를 읽어
+       수신자의 구독(endpoint·키)을 찾는다. 기기 4대까지 보관. */
+  const PUSH_FIELD = "pushSubs";
+  const PUSH_MAX_DEVICES = 4;
+
+  async function savePushSub(rec) {
+    if (!FB.fs || !user) return { ok: false, code: "no-auth" };
+    if (!rec || !rec.endpoint || !rec.keys || !rec.keys.p256dh || !rec.keys.auth) {
+      return { ok: false, code: "invalid-record" };
+    }
+    const ref = FB.api.doc(FB.fs, "v2_users", user.uid);
+    try {
+      const snap = await FB.api.getDoc(ref);
+      if (!snap.exists()) return { ok: false, code: "no-doc" };
+      const cur = Array.isArray(snap.data()[PUSH_FIELD]) ? snap.data()[PUSH_FIELD] : [];
+      const next = cur.filter((s) => s && s.endpoint && s.endpoint !== rec.endpoint);
+      next.push(clean(Object.assign({}, rec, { uid: user.uid, at: nowIso() })));
+      const trimmed = next.slice(-PUSH_MAX_DEVICES);
+      await FB.api.setDoc(ref, { [PUSH_FIELD]: trimmed }, { merge: true });
+      const row = (appState.users || []).find((u) => u.id === user.uid);
+      if (row) row.pushSubs = trimmed;
+      mirror.users = jstr(appState.users);
+      return { ok: true, count: trimmed.length };
+    } catch (err) {
+      return { ok: false, code: (err && err.code) || "write-failed", message: (err && err.message) || String(err) };
+    }
+  }
+
+  async function removePushSub(endpoint) {
+    if (!FB.fs || !user) return { ok: false, code: "no-auth" };
+    const ref = FB.api.doc(FB.fs, "v2_users", user.uid);
+    try {
+      const snap = await FB.api.getDoc(ref);
+      if (!snap.exists()) return { ok: false, code: "no-doc" };
+      const cur = Array.isArray(snap.data()[PUSH_FIELD]) ? snap.data()[PUSH_FIELD] : [];
+      const next = cur.filter((s) => s && s.endpoint && s.endpoint !== endpoint);
+      await FB.api.setDoc(ref, { [PUSH_FIELD]: next }, { merge: true });
+      const row = (appState.users || []).find((u) => u.id === user.uid);
+      if (row) row.pushSubs = next;
+      mirror.users = jstr(appState.users);
+      return { ok: true, count: next.length };
+    } catch (err) {
+      return { ok: false, code: (err && err.code) || "write-failed", message: (err && err.message) || String(err) };
+    }
+  }
+
   /* ── 공개 API ────────────────────────────────────────── */
   S.db = {
     SCHEMA,
@@ -809,9 +876,11 @@
         if (S.ui && S.ui.toast) S.ui.toast("Firebase 연결에 실패했어요. 네트워크를 확인해 주세요.", "warn");
         return readyPromise;
       }
-      /* 첫 인증 상태가 결정되고 데이터가 들어올 때까지 기다린다 (최대 10초) */
+      /* 첫 인증 상태가 결정되고 데이터가 들어올 때까지 기다린다 (각각 최대 10초).
+         Safari(iPad)에서는 오프라인 캐시 잠금 등으로 읽기가 끝나지 않을 때가 있어
+         기다림에 반드시 제한을 둔다 — 그래야 화면과 버튼이 멈추지 않는다. */
       await Promise.race([firstAuth, new Promise((r) => setTimeout(r, 10000))]);
-      await chain;
+      await Promise.race([chain, new Promise((r) => setTimeout(r, 10000))]);
       if (!readyDone) { readyDone = true; settled = true; resolveReady(true); }
       return readyPromise;
     },
@@ -820,6 +889,7 @@
     flushNow() { return flush(); },
 
     signIn, signUp,
+    savePushSub, removePushSub,
     signInWithFallback,
     resolveAuthEmail,
     saveLoginAliases,
@@ -839,7 +909,19 @@
     isCouncil() { return isCouncil(viewer()); },
 
     /* 로그인 직후 데이터 로딩이 끝날 때까지 기다린다 */
-    afterAuth() { return chain; },
+    afterAuth() { return afterAuthSettled(); },
+    afterAuthNow() { return authTask; },
+    /* 인증 상태가 실제로 바뀌었는지 기다린다 — SDK의 로그인 약속이 늦게 끝날 때
+       (iPad Safari) 화면을 먼저 넘길 수 있게 한다. */
+    waitForUser(timeoutMs = 15000) {
+      if (user) return Promise.resolve(user);
+      return new Promise((resolve) => {
+        const tick = setInterval(() => {
+          if (user) { clearInterval(tick); clearTimeout(stop); resolve(user); }
+        }, 150);
+        const stop = setTimeout(() => { clearInterval(tick); resolve(null); }, timeoutMs);
+      });
+    },
 
     async reload() {
       if (!user) return;

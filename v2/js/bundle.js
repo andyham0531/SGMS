@@ -111,11 +111,13 @@
     { k: "schoolSite", p: ["schoolSite"], col: "v2_meta", docId: "schoolSite", kind: "doc", need: "public", boot: true },
     { k: "schoolFeed", p: ["schoolFeed"], col: "v2_meta", docId: "schoolFeed", kind: "doc", need: "public", boot: true },
     { k: "duty", p: ["seondo", "duty"], col: "v2_meta", docId: "duty", kind: "doc", need: "public", boot: true },
-    { k: "communityMeta", p: ["community"], col: "v2_meta", docId: "community", kind: "doc", omit: ["posts"], need: "public", boot: true },
+    /* merge: 같은 객체(community)에 다른 항목(posts)이 따로 실시간으로 들어오므로,
+       이 문서가 늦게 도착해도 posts 를 지우지 않고 합친다. */
+    { k: "communityMeta", p: ["community"], col: "v2_meta", docId: "community", kind: "doc", omit: ["posts"], merge: true, need: "public", boot: true },
     { k: "meals", p: ["meals"], col: "v2_meta", docId: "meals", kind: "doc", need: "public", boot: true },
     /* 시간표·선택과목은 학급별 개인 화면이라 기기 캐시(localStorage)에만 둔다. */
 
-    { k: "budgetMeta", p: ["budget"], col: "v2_meta", docId: "budget", kind: "doc", omit: ["orderReports"], need: "council", boot: true },
+    { k: "budgetMeta", p: ["budget"], col: "v2_meta", docId: "budget", kind: "doc", omit: ["orderReports"], merge: true, need: "council", boot: true },
     { k: "roster", p: ["roster"], col: "v2_roster", docId: "main", kind: "doc", need: "signed", boot: true },
     { k: "reviewNotes", p: ["reviewNotes"], col: "v2_meta", docId: "reviewNotes", kind: "doc", need: "council", boot: true },
 
@@ -192,6 +194,15 @@
       }
       return;
     }
+    /* merge 항목은 기존 객체에 합친다 — 같은 부모 경로를 나눠 쓰는 항목(posts 등)을
+       통째로 덮어써 지우지 않게 한다. */
+    if (e.merge) {
+      const cur = getPath(appState, e.p);
+      if (cur && typeof cur === "object" && !Array.isArray(cur) && v && typeof v === "object" && !Array.isArray(v)) {
+        Object.assign(cur, v);
+        return;
+      }
+    }
     setPath(appState, e.p, v);
   }
 
@@ -241,13 +252,20 @@
     try { await authMod.setPersistence(FB.auth, authMod.browserLocalPersistence); } catch (e) { /* 무시 */ }
 
     authMod.onAuthStateChanged(FB.auth, (u) => {
-      queue(() => handleAuth(u)).then(() => {
+      authTask = queue(() => handleAuth(u));
+      authTask.then(() => {
         if (!firstAuthDone) { firstAuthDone = true; firstAuthResolve(); }
       });
     });
   }
 
   let chain = Promise.resolve();
+  /* 마지막 인증 처리(로그인·로그아웃 후 데이터 불러오기) 작업.
+     로그인 버튼이 "데이터까지 다 들어왔는지"를 기다릴 때 쓴다. */
+  let authTask = Promise.resolve();
+  function afterAuthSettled(timeoutMs = 8000) {
+    return Promise.race([authTask, new Promise((r) => setTimeout(r, timeoutMs))]);
+  }
   function queue(fn) {
     chain = chain.then(fn).catch((err) => {
       console.warn("[SGMS] sync error", err && err.message ? err.message : err);
@@ -784,6 +802,55 @@
     return (appState.users || []).find((u) => u.id === user.uid) || rec;
   }
 
+  /* ── 푸시 구독 (v2_users/{uid}.pushSubs) ────────────────
+     · 본인 문서에서 'pushSubs' 필드만 바꾼다(보안 규칙 self-update 허용 키).
+       merge 쓰기라 이름·권한 등 다른 필드는 건드리지 않는다.
+     · 다른 사람 기기로 보낼 때는 로그인한 재학생이 이 필드를 읽어
+       수신자의 구독(endpoint·키)을 찾는다. 기기 4대까지 보관. */
+  const PUSH_FIELD = "pushSubs";
+  const PUSH_MAX_DEVICES = 4;
+
+  async function savePushSub(rec) {
+    if (!FB.fs || !user) return { ok: false, code: "no-auth" };
+    if (!rec || !rec.endpoint || !rec.keys || !rec.keys.p256dh || !rec.keys.auth) {
+      return { ok: false, code: "invalid-record" };
+    }
+    const ref = FB.api.doc(FB.fs, "v2_users", user.uid);
+    try {
+      const snap = await FB.api.getDoc(ref);
+      if (!snap.exists()) return { ok: false, code: "no-doc" };
+      const cur = Array.isArray(snap.data()[PUSH_FIELD]) ? snap.data()[PUSH_FIELD] : [];
+      const next = cur.filter((s) => s && s.endpoint && s.endpoint !== rec.endpoint);
+      next.push(clean(Object.assign({}, rec, { uid: user.uid, at: nowIso() })));
+      const trimmed = next.slice(-PUSH_MAX_DEVICES);
+      await FB.api.setDoc(ref, { [PUSH_FIELD]: trimmed }, { merge: true });
+      const row = (appState.users || []).find((u) => u.id === user.uid);
+      if (row) row.pushSubs = trimmed;
+      mirror.users = jstr(appState.users);
+      return { ok: true, count: trimmed.length };
+    } catch (err) {
+      return { ok: false, code: (err && err.code) || "write-failed", message: (err && err.message) || String(err) };
+    }
+  }
+
+  async function removePushSub(endpoint) {
+    if (!FB.fs || !user) return { ok: false, code: "no-auth" };
+    const ref = FB.api.doc(FB.fs, "v2_users", user.uid);
+    try {
+      const snap = await FB.api.getDoc(ref);
+      if (!snap.exists()) return { ok: false, code: "no-doc" };
+      const cur = Array.isArray(snap.data()[PUSH_FIELD]) ? snap.data()[PUSH_FIELD] : [];
+      const next = cur.filter((s) => s && s.endpoint && s.endpoint !== endpoint);
+      await FB.api.setDoc(ref, { [PUSH_FIELD]: next }, { merge: true });
+      const row = (appState.users || []).find((u) => u.id === user.uid);
+      if (row) row.pushSubs = next;
+      mirror.users = jstr(appState.users);
+      return { ok: true, count: next.length };
+    } catch (err) {
+      return { ok: false, code: (err && err.code) || "write-failed", message: (err && err.message) || String(err) };
+    }
+  }
+
   /* ── 공개 API ────────────────────────────────────────── */
   S.db = {
     SCHEMA,
@@ -811,9 +878,11 @@
         if (S.ui && S.ui.toast) S.ui.toast("Firebase 연결에 실패했어요. 네트워크를 확인해 주세요.", "warn");
         return readyPromise;
       }
-      /* 첫 인증 상태가 결정되고 데이터가 들어올 때까지 기다린다 (최대 10초) */
+      /* 첫 인증 상태가 결정되고 데이터가 들어올 때까지 기다린다 (각각 최대 10초).
+         Safari(iPad)에서는 오프라인 캐시 잠금 등으로 읽기가 끝나지 않을 때가 있어
+         기다림에 반드시 제한을 둔다 — 그래야 화면과 버튼이 멈추지 않는다. */
       await Promise.race([firstAuth, new Promise((r) => setTimeout(r, 10000))]);
-      await chain;
+      await Promise.race([chain, new Promise((r) => setTimeout(r, 10000))]);
       if (!readyDone) { readyDone = true; settled = true; resolveReady(true); }
       return readyPromise;
     },
@@ -822,6 +891,7 @@
     flushNow() { return flush(); },
 
     signIn, signUp,
+    savePushSub, removePushSub,
     signInWithFallback,
     resolveAuthEmail,
     saveLoginAliases,
@@ -841,7 +911,19 @@
     isCouncil() { return isCouncil(viewer()); },
 
     /* 로그인 직후 데이터 로딩이 끝날 때까지 기다린다 */
-    afterAuth() { return chain; },
+    afterAuth() { return afterAuthSettled(); },
+    afterAuthNow() { return authTask; },
+    /* 인증 상태가 실제로 바뀌었는지 기다린다 — SDK의 로그인 약속이 늦게 끝날 때
+       (iPad Safari) 화면을 먼저 넘길 수 있게 한다. */
+    waitForUser(timeoutMs = 15000) {
+      if (user) return Promise.resolve(user);
+      return new Promise((resolve) => {
+        const tick = setInterval(() => {
+          if (user) { clearInterval(tick); clearTimeout(stop); resolve(user); }
+        }, 150);
+        const stop = setTimeout(() => { clearInterval(tick); resolve(null); }, timeoutMs);
+      });
+    },
 
     async reload() {
       if (!user) return;
@@ -3912,19 +3994,19 @@
         comments: [],
         mine: true,
       };
-      state.community.posts.unshift(post);
+      this.posts().unshift(post);
       this.save();
       return post;
     },
     toggleLike(id) {
-      const p = state.community.posts.find((x) => x.id === id);
+      const p = this.posts().find((x) => x.id === id);
       if (!p) return;
       p.liked = !p.liked;
       p.likes += p.liked ? 1 : -1;
       this.save();
     },
     addComment(postId, body, opts = {}) {
-      const p = state.community.posts.find((x) => x.id === postId);
+      const p = this.posts().find((x) => x.id === postId);
       if (!p) return;
       const nick = opts.nick || "익명 " + String(10 + Math.floor(Math.random() * 90));
       p.comments.push({ id: U.uid("c"), nick, body, at: new Date().toISOString(), reports: 0 });
@@ -3945,7 +4027,7 @@
 
     /* ── 게시판 보조 (조회·북마크·숨기기·차단) ────────── */
     post(id) {
-      return state.community.posts.find((x) => x.id === id) || null;
+      return this.posts().find((x) => x.id === id) || null;
     },
     viewPost(id) {
       const p = this.post(id);
@@ -3973,8 +4055,15 @@
       if (p) p.hiddenByMe = false;
       this.save();
     },
+    /* 게시글 배열 — community.posts 가 아직/늦게 들어와도 항상 배열을 돌려준다. */
+    posts() {
+      state.community = state.community && typeof state.community === "object" ? state.community : {};
+      if (!Array.isArray(state.community.posts)) state.community.posts = [];
+      return state.community.posts;
+    },
     blockedNicks() {
-      state.community.blocked = state.community.blocked || [];
+      state.community = state.community && typeof state.community === "object" ? state.community : {};
+      if (!Array.isArray(state.community.blocked)) state.community.blocked = [];
       return state.community.blocked;
     },
     isBlocked(nick) {
@@ -3990,11 +4079,14 @@
       this.save();
     },
     visiblePosts() {
+      /* community 객체는 posts 목록과 차단 목록이 따로 들어오므로,
+         어느 한쪽이 늦게 도착해도 목록이 사라지지 않게 방어한다. */
+      const posts = this.posts();
       const blocked = this.blockedNicks();
-      return state.community.posts.filter((p) => !p.hiddenByMe && !blocked.includes(p.nick));
+      return posts.filter((p) => p && !p.hiddenByMe && !blocked.includes(p.nick));
     },
     reportComment(postId, commentId, reason) {
-      const post = state.community.posts.find((x) => x.id === postId);
+      const post = this.posts().find((x) => x.id === postId);
       const c = post?.comments.find((x) => x.id === commentId);
       if (!c) return;
       c.reports = (c.reports || 0) + 1;
@@ -4004,7 +4096,7 @@
       return c;
     },
     moderateComment(postId, commentId, action) {
-      const post = state.community.posts.find((x) => x.id === postId);
+      const post = this.posts().find((x) => x.id === postId);
       if (!post) return;
       const idx = post.comments.findIndex((x) => x.id === commentId);
       if (idx === -1) return;
@@ -4016,7 +4108,7 @@
       this.save();
     },
     reportPost(id, reason) {
-      const p = state.community.posts.find((x) => x.id === id);
+      const p = this.posts().find((x) => x.id === id);
       if (!p) return;
       p.reports = (p.reports || 0) + 1;
       p.lastReport = reason;
@@ -4036,6 +4128,17 @@
       return msg;
     },
     markRead(channelId) {
+      if (!channelId) return;
+      /* 읽음 처리는 화면을 그릴 때마다 불린다.
+         바뀔 것이 없을 때도 readAt 을 새로 쓰면 저장→스냅샷→다시 그리기→다시 쓰기가
+         끝없이 돌아 화면이 계속 깜박인다(메시지 화면). 안 읽은 메시지가 있을 때만,
+         한 번만 기록한다. */
+      state.readAt = state.readAt || {};
+      const msgs = state.messages[channelId] || [];
+      let last = 0;
+      msgs.forEach((m) => { const t = Date.parse(m && m.at); if (Number.isFinite(t) && t > last) last = t; });
+      const cur = Number(state.readAt[channelId] || 0);
+      if (last ? cur >= last : cur > 0) return;
       state.readAt[channelId] = Date.now() + 1000;
       this.save();
     },
@@ -4208,11 +4311,11 @@
       return { text: out, hit };
     },
     moderatePost(id, action) {
-      const p = state.community.posts.find((x) => x.id === id);
+      const p = this.posts().find((x) => x.id === id);
       if (!p) return;
       if (action === "hide") p.hidden = true;
       if (action === "show") { p.hidden = false; p.reports = 0; }
-      if (action === "delete") state.community.posts = state.community.posts.filter((x) => x.id !== id);
+      if (action === "delete") state.community.posts = this.posts().filter((x) => x.id !== id);
       if (action === "dismiss") { p.reports = 0; p.hidden = false; p.dismissed = (p.dismissed || 0) + 1; }
       this.save();
     },
@@ -5357,6 +5460,463 @@
   };
 })();
 ;
+/* ===== js/push.js ===== */
+/* ============================================================
+   SGMS v2 — 실시간 푸시 알림 (Web Push)
+
+   · 앱을 닫아도 잠금화면·알림센터에 알림이 온다.
+     아이폰(iOS 16.4+ 홈 화면에 추가한 앱) · 안드로이드 Chrome · 데스크톱 Chrome/Edge
+   · 발송은 Cloudflare Worker(무료) `sgms-push` 가 한다.
+     Worker가 RFC 8291(aes128gcm) 암호화 + VAPID(ES256) 서명을 붙여 각 기기로 보낸다.
+   · 이 기기의 구독(endpoint·키)은
+       ① 이 기기 localStorage  — 프로필 없이도 '내 기기로 테스트'가 되도록
+       ② Firestore v2_users/{내 uid}.pushSubs — 다른 사람에게 보낼 때 수신자 구독을 찾도록
+     두 곳에 둔다. (v2_users 는 로그인한 재학생이 읽을 수 있는 문서다.)
+   · 방별 알림 끄기는 기기별 설정이므로 구독 기록의 mutes 에 담아 보내고,
+     발송할 때 그 방이 꺼진 기기는 건너뛴다.
+   ============================================================ */
+(function () {
+  const S = (window.SGMS = window.SGMS || {});
+  const U = S.util;
+  const UI = S.ui;
+
+  const WORKER = "https://sgms-push.andyham0531.workers.dev";
+  const VAPID_PUBLIC_KEY =
+    "BAbjCbSoApLGyX_w49FZ7FOUoTS_nruz_CVHqtUg385fPeyB2M05gFxhsuG5oVgIG1mZhSg_03QVpf68K1E1xSs";
+  const LS_SUB = "sgms.push.sub";
+  const MAX_SUBS = 240;          // Worker 한 요청 상한(500) 안에서 여유 있게
+  const MAX_DEVICES = 4;         // 한 사람이 등록할 수 있는 기기 수
+
+  let panelEntry = null;         // 열려 있는 설정 모달
+  let cloudState = null;         // 마지막 Firestore 저장 결과(null=모름)
+
+  /* ── 환경 판별 ─────────────────────────────────────────── */
+  const isIos = () =>
+    /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+    (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  const isStandalone = () =>
+    (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches) ||
+    window.navigator.standalone === true;
+  const supported = () =>
+    "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+
+  function deviceName() {
+    const ua = navigator.userAgent || "";
+    if (/iPhone/.test(ua)) return "아이폰";
+    if (/iPad/.test(ua)) return "아이패드";
+    if (/Android/.test(ua)) return "안드로이드";
+    if (/Macintosh/.test(ua)) return "맥";
+    if (/Windows/.test(ua)) return "윈도우 PC";
+    return "이 기기";
+  }
+
+  function appUrl(hash) {
+    const base = location.origin + location.pathname.replace(/[^/]*$/, "");
+    return base + "index.html" + (hash ? "#" + hash : "");
+  }
+
+  function urlB64ToUint8(b64) {
+    const pad = "=".repeat((4 - (b64.length % 4)) % 4);
+    const s = (b64 + pad).replace(/-/g, "+").replace(/_/g, "/");
+    const raw = atob(s);
+    const out = new Uint8Array(raw.length);
+    for (let i = 0; i < raw.length; i += 1) out[i] = raw.charCodeAt(i);
+    return out;
+  }
+
+  /* ── 구독 가져오기 ─────────────────────────────────────── */
+  async function registration() {
+    if (!("serviceWorker" in navigator)) return null;
+    try {
+      return await navigator.serviceWorker.ready;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  async function current() {
+    const reg = await registration();
+    if (!reg || !reg.pushManager) return null;
+    try {
+      return await reg.pushManager.getSubscription();
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function localRecord() {
+    try {
+      return JSON.parse(localStorage.getItem(LS_SUB) || "null");
+    } catch (e) {
+      return null;
+    }
+  }
+  function saveLocal(rec) {
+    try {
+      localStorage.setItem(LS_SUB, JSON.stringify(rec));
+    } catch (e) {
+      /* 저장 실패는 무시(시크릿 모드) */
+    }
+  }
+
+  function mutedChannelIds() {
+    const map = (S.store && S.store.state && S.store.state.mutedChannels) || {};
+    return Object.keys(map).filter((k) => map[k]);
+  }
+
+  function recordFrom(sub) {
+    const j = typeof sub.toJSON === "function" ? sub.toJSON() : sub;
+    const me = S.store && S.store.me ? S.store.me() : null;
+    return {
+      endpoint: j.endpoint,
+      keys: { p256dh: j.keys && j.keys.p256dh, auth: j.keys && j.keys.auth },
+      uid: me ? me.id : null,
+      ua: deviceName(),
+      mutes: mutedChannelIds(),
+      at: new Date().toISOString(),
+    };
+  }
+
+  /* ── 켜기 / 끄기 ───────────────────────────────────────── */
+  async function enable() {
+    if (!supported()) return { ok: false, code: "unsupported" };
+    if (isIos() && !isStandalone()) return { ok: false, code: "ios-needs-home" };
+    const reg = await registration();
+    if (!reg || !reg.pushManager) return { ok: false, code: "unsupported" };
+
+    let perm = Notification.permission;
+    if (perm === "denied") return { ok: false, code: "denied" };
+    if (perm !== "granted") {
+      try {
+        perm = await Notification.requestPermission();
+      } catch (e) {
+        perm = "default";
+      }
+    }
+    if (perm !== "granted") return { ok: false, code: "denied" };
+
+    let sub = null;
+    try {
+      sub = await reg.pushManager.getSubscription();
+      if (!sub) {
+        sub = await reg.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: urlB64ToUint8(VAPID_PUBLIC_KEY),
+        });
+      }
+    } catch (e) {
+      return { ok: false, code: "subscribe-failed", message: (e && e.message) || String(e) };
+    }
+    if (!sub) return { ok: false, code: "subscribe-failed" };
+
+    const rec = recordFrom(sub);
+    saveLocal(rec);
+    const saved = await saveToCloud(rec);
+    return { ok: true, endpoint: rec.endpoint, cloud: saved.ok, cloudCode: saved.code || null };
+  }
+
+  async function disable() {
+    const sub = await current();
+    const rec = localRecord();
+    const endpoint = (sub && sub.endpoint) || (rec && rec.endpoint);
+    if (sub) {
+      try {
+        await sub.unsubscribe();
+      } catch (e) {
+        /* 이미 만료된 구독이면 그대로 둔다 */
+      }
+    }
+    try {
+      localStorage.removeItem(LS_SUB);
+    } catch (e) {
+      /* 무시 */
+    }
+    if (endpoint && S.db && S.db.removePushSub) await S.db.removePushSub(endpoint);
+    cloudState = false;
+    return { ok: true };
+  }
+
+  /* ── Firestore 저장 (v2_users/{uid}.pushSubs) ──────────── */
+  async function saveToCloud(rec) {
+    if (!S.db || !S.db.savePushSub) return { ok: false, code: "no_db" };
+    const res = await S.db.savePushSub(rec).catch((e) => ({ ok: false, code: "error", message: String(e) }));
+    cloudState = !!(res && res.ok);
+    return res || { ok: false };
+  }
+
+  /* 방별 알림 설정이 바뀌면 이 기기 기록의 mutes 를 서버에도 맞춘다 */
+  async function syncMutes() {
+    const sub = await current();
+    const rec = sub ? recordFrom(sub) : localRecord();
+    if (!rec || !rec.endpoint) return { ok: false, code: "no_subscription" };
+    rec.mutes = mutedChannelIds();
+    saveLocal(rec);
+    return saveToCloud(rec);
+  }
+
+  /* ── 발송 ─────────────────────────────────────────────── */
+  async function post(path, body) {
+    try {
+      const res = await fetch(WORKER + path, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      const data = await res.json().catch(() => ({}));
+      return Object.assign({ httpOk: res.ok, httpStatus: res.status }, data);
+    } catch (e) {
+      return { ok: false, error: "network", message: (e && e.message) || String(e) };
+    }
+  }
+
+  function subsOf(user, channelId) {
+    const list = Array.isArray(user && user.pushSubs) ? user.pushSubs : [];
+    return list.filter(
+      (s) =>
+        s && typeof s.endpoint === "string" && s.keys && s.keys.p256dh && s.keys.auth &&
+        (!channelId || !(Array.isArray(s.mutes) && s.mutes.indexOf(channelId) >= 0))
+    );
+  }
+
+  function collect(users, channelId) {
+    const seen = {};
+    const out = [];
+    const me = S.store && S.store.me ? S.store.me() : null;
+    (users || []).forEach((u) => {
+      if (!u || (me && u.id === me.id)) return;      /* 나에게는 보내지 않는다 */
+      subsOf(u, channelId).forEach((s) => {
+        if (seen[s.endpoint]) return;
+        seen[s.endpoint] = true;
+        out.push({ endpoint: s.endpoint, keys: { p256dh: s.keys.p256dh, auth: s.keys.auth } });
+      });
+    });
+    return out.slice(0, MAX_SUBS);
+  }
+
+  async function fanout(subs, payload) {
+    if (!subs.length) return { ok: false, code: "no_subscribers" };
+    return post("/send", Object.assign({ ttl: 3600 }, payload, { subscriptions: subs }));
+  }
+
+  /* 새 메시지 — 그 방을 볼 수 있는 사람 중 나·알림 끈 기기 제외 */
+  function notifyChannel(channel, msg) {
+    if (!channel || !msg || !S.store) return null;
+    const users = S.store.channelMembers ? S.store.channelMembers(channel) : [];
+    const subs = collect(users, channel.id);
+    if (!subs.length) return null;
+    const sender = S.store.user ? S.store.user(msg.userId) : null;
+    const who = (sender && sender.name) || "학생회";
+    const title =
+      channel.type === "dm" ? who + " 님의 새 메시지"
+        : channel.type === "all" ? "전체 공지 새 메시지"
+          : (S.store.channelTitle(channel) || "메시지") + " 새 메시지";
+    return fanout(subs, {
+      title,
+      body: who + ": " + String(msg.text || "").slice(0, 160),
+      url: appUrl("/messages/" + channel.id),
+      tag: "sgms-ch-" + channel.id,
+      ttl: 3600,
+    });
+  }
+
+  /* 중요 공지 — 승인된 재학생 전원 */
+  function notifyNotice(notice) {
+    if (!notice || !S.store) return null;
+    const users = S.store.approvedUsers ? S.store.approvedUsers() : [];
+    const subs = collect(users, null);
+    if (!subs.length) return null;
+    return fanout(subs, {
+      title: "중요 공지 · 서울미술고등학교+",
+      body: String(notice.title || "").slice(0, 120),
+      url: appUrl("/notices"),
+      tag: "sgms-notice",
+      ttl: 43200,
+    });
+  }
+
+  /* 이 기기로 테스트 — 구독만 있으면 Firestore 없이도 동작 */
+  async function sendTest() {
+    const sub = await current();
+    const j = sub && typeof sub.toJSON === "function" ? sub.toJSON() : sub;
+    const rec = localRecord();
+    const endpoint = (j && j.endpoint) || (rec && rec.endpoint);
+    const keys = (j && j.keys) || (rec && rec.keys);
+    if (!endpoint || !keys || !keys.p256dh) return { ok: false, code: "no_subscription" };
+    const res = await post("/send", {
+      title: "서울미술고등학교+ 알림 테스트",
+      body: "이 알림이 잠금화면에 보이면 설정이 끝났어요.",
+      url: appUrl("/home"),
+      tag: "sgms-test",
+      ttl: 300,
+      subscriptions: [{ endpoint, keys: { p256dh: keys.p256dh, auth: keys.auth } }],
+    });
+    return res;
+  }
+
+  /* 앱을 열 때마다: 이 기기 구독이 아직 살아 있으면 서버 기록도 맞춘다
+     (브라우저가 endpoint를 바꾼 경우 스스로 복구된다) */
+  async function autosync() {
+    if (!supported()) return { ok: false, code: "unsupported" };
+    const sub = await current();
+    if (!sub) return { ok: false, code: "no_subscription" };
+    const rec = recordFrom(sub);
+    saveLocal(rec);
+    const me = S.store && S.store.me ? S.store.me() : null;
+    if (!me) return { ok: false, code: "no_user" };
+    const row = Array.isArray(me.pushSubs) ? me.pushSubs.find((s) => s && s.endpoint === rec.endpoint) : null;
+    const same = row && JSON.stringify(row.mutes || []) === JSON.stringify(rec.mutes || []);
+    if (same) return { ok: true, skipped: true };
+    return saveToCloud(rec);
+  }
+
+  /* 로그아웃 — 이 기기 구독을 계정에서 떼어 낸다.
+     같이 쓰는 기기에서 로그아웃한 뒤에도 그 사람의 알림이 계속 오지 않도록.
+     브라우저 구독 자체는 남겨 두어, 다시 로그인해 켜면 한 번에 붙는다. */
+  async function forgetDevice() {
+    const sub = await current();
+    const rec = localRecord();
+    const endpoint = (sub && sub.endpoint) || (rec && rec.endpoint);
+    if (endpoint && S.db && S.db.removePushSub) {
+      try {
+        await S.db.removePushSub(endpoint);
+      } catch (e) {
+        /* 이미 로그아웃됐거나 권한이 없으면 무시 — 다음 로그인 때 정리된다 */
+      }
+    }
+    try {
+      localStorage.removeItem(LS_SUB);
+    } catch (e) {
+      /* 무시 */
+    }
+    return { ok: true };
+  }
+
+  /* ── 상태 ─────────────────────────────────────────────── */
+  async function status() {
+    const sub = await current();
+    const rec = localRecord();
+    const endpoint = (sub && sub.endpoint) || (rec && rec.endpoint) || "";
+    const me = S.store && S.store.me ? S.store.me() : null;
+    const inDoc = me && Array.isArray(me.pushSubs)
+      ? me.pushSubs.some((s) => s && s.endpoint === endpoint) : false;
+    return {
+      supported: supported(),
+      ios: isIos(),
+      standalone: isStandalone(),
+      permission: ("Notification" in window) ? Notification.permission : "unsupported",
+      subscribed: !!endpoint,
+      endpoint,
+      cloud: inDoc || cloudState === true,
+      device: deviceName(),
+    };
+  }
+
+  /* ── 설정 모달 ─────────────────────────────────────────── */
+  function statusCard(st) {
+    const on = st.subscribed;
+    const label = on ? "켜짐" : "꺼짐";
+    const sub = on ? `${st.device}에서 알림을 받고 있어요` : "이 기기는 아직 알림을 받지 않아요";
+    return `
+      <div class="push-state ${on ? "on" : "off"}">
+        <span class="dot"></span>
+        <div class="grow">
+          <div class="push-state-title">${label}</div>
+          <div class="push-state-sub">${U.esc(sub)}</div>
+        </div>
+        ${on ? `<span class="badge badge-neutral">${U.esc(st.device)}</span>` : ""}
+      </div>`;
+  }
+
+  function guideHtml(st) {
+    if (!st.supported) {
+      return `<div class="callout">${S.icon ? S.icon("info") : ""}<div>이 브라우저는 실시간 알림을 지원하지 않아요. 아이폰은 iOS 16.4 이상 Safari에서 <b>홈 화면에 추가</b>한 뒤 열어 주세요.</div></div>`;
+    }
+    if (st.ios && !st.standalone) {
+      return `<div class="callout callout-warn">${S.icon ? S.icon("info") : ""}<div>
+        <b>아이폰은 홈 화면에 추가한 앱에서만 알림을 받을 수 있어요.</b>
+        <ol class="push-steps">
+          <li>Safari에서 이 페이지를 연 뒤 아래 <b>공유</b> 버튼을 눌러요.</li>
+          <li><b>홈 화면에 추가</b>를 선택해요.</li>
+          <li>홈 화면의 <b>서울미술고등학교+</b> 아이콘으로 다시 열어 주세요.</li>
+          <li>이 화면에서 <b>실시간 푸시 켜기</b>를 누르면 끝나요.</li>
+        </ol>
+      </div></div>`;
+    }
+    if (st.permission === "denied") {
+      return `<div class="callout callout-warn">${S.icon ? S.icon("alert") : ""}<div>브라우저에서 이 앱의 알림이 차단되어 있어요. 주소창 옆 자물쇠(또는 설정 &gt; 알림)에서 <b>알림 허용</b>으로 바꾼 뒤 다시 시도해 주세요.</div></div>`;
+    }
+    if (st.subscribed && !st.cloud) {
+      return `<div class="callout">${S.icon ? S.icon("info") : ""}<div>지금은 <b>이 기기로만</b> 테스트할 수 있어요. 다른 기기로 보내는 알림은 서버 저장 권한이 열리면 함께 켜져요.</div></div>`;
+    }
+    return "";
+  }
+
+  function bodyHtml(st) {
+    const canEnable = st.supported && !(st.ios && !st.standalone) && st.permission !== "denied";
+    const buttons = st.subscribed
+      ? `<button type="button" class="btn btn-block" data-action="push-test">${S.icon ? S.icon("send") : ""} 내 기기로 푸시 테스트 보내기</button>
+         <button type="button" class="btn btn-secondary btn-block mt-8" data-action="push-toggle" data-arg="off">알림 끄기</button>`
+      : `<button type="button" class="btn btn-block" data-action="push-toggle" data-arg="on" ${canEnable ? "" : "disabled"}>${S.icon ? S.icon("bell") : ""} 실시간 푸시 알림 켜기</button>`;
+    return `
+      <div class="push-panel">
+        ${statusCard(st)}
+        ${guideHtml(st)}
+        <div class="push-actions">${buttons}</div>
+        <ul class="push-notes">
+          <li>앱을 닫아도 새 메시지·중요 공지를 잠금화면과 알림센터로 알려 드려요.</li>
+          <li>방마다 오는 알림은 대화 정보에서 방별로 끌 수 있어요.</li>
+          <li>알림은 이 기기마다 따로 켜요. 아이폰·맥·안드로이드 각각 켜면 모두 받아요.</li>
+        </ul>
+      </div>`;
+  }
+
+  async function openSettings() {
+    const st = await status();
+    panelEntry = UI.modal({
+      title: "실시간 푸시 알림",
+      desc: "앱을 닫아도 오는 알림",
+      body: `<div id="pushPanel">${bodyHtml(st)}</div>`,
+      footer: `<button type="button" class="btn btn-secondary" data-modal-close="1">닫기</button>`,
+    });
+    return panelEntry;
+  }
+
+  async function refreshPanel() {
+    if (!panelEntry || !panelEntry.wrap || !document.body.contains(panelEntry.wrap)) return;
+    const box = panelEntry.wrap.querySelector("#pushPanel");
+    if (!box) return;
+    const st = await status();
+    box.innerHTML = bodyHtml(st);
+  }
+
+  /* ── 메뉴 라벨 ─────────────────────────────────────────── */
+  async function menuLabel() {
+    const st = await status().catch(() => null);
+    return st && st.subscribed ? "실시간 푸시 알림 · 켜짐" : "실시간 푸시 알림 켜기";
+  }
+
+  S.push = {
+    workerUrl: WORKER,
+    publicKey: VAPID_PUBLIC_KEY,
+    supported,
+    isIos,
+    isStandalone,
+    deviceName,
+    status,
+    openSettings,
+    refreshPanel,
+    enable,
+    disable,
+    autosync,
+    forgetDevice,
+    sendTest,
+    syncMutes,
+    notifyChannel,
+    notifyNotice,
+    appUrl,
+  };
+})();
+;
 /* ===== js/router.js ===== */
 /* ============================================================
    SGMS v2 — router (hash based)
@@ -5794,6 +6354,19 @@
       </nav>`;
   }
 
+  /* 계정 메뉴의 「실시간 푸시 알림」 라벨 — 메뉴는 동기로 그리므로
+     이 기기에 저장된 구독 기록(localStorage)만 보고 정한다.
+     실제 상태는 누르면 열리는 설정 화면에서 다시 확인한다. */
+  function pushMenuLabel() {
+    let on = false;
+    try {
+      on = !!localStorage.getItem("sgms.push.sub");
+    } catch (e) {
+      on = false;
+    }
+    return on ? "실시간 푸시 알림 · 켜짐" : "실시간 푸시 알림 켜기";
+  }
+
   S.shell = {
     active: "home",
     isTabScreen,
@@ -5859,12 +6432,15 @@
       const app = U.byId("app");
       app.className = "app-shell" + (S.ui.drawerOpen ? " drawer-open" : "");
       const tabScreen = opts.tabScreen !== false;
+      /* 같은 화면을 데이터 변화로 다시 그릴 때는 입장 애니메이션을 다시 돌리지 않는다
+         (매번 화면이 위로 올라오며 깜박이는 원인) */
+      const animate = opts.animate !== false;
       app.innerHTML = h`
         ${sidebar()}
         <div class="main">
           ${tabScreen ? topbar() : subbar()}
           <main class="content" id="mainContent">
-            <div class="page" id="pageRoot">${U.raw(content)}</div>
+            <div class="page ${animate ? "" : "no-anim"}" id="pageRoot">${U.raw(content)}</div>
             ${footer()}
           </main>
         </div>
@@ -5893,12 +6469,12 @@
     },
 
     accountMenu(anchor) {
-      const me = store.me();
       const items = me
         ? [
             { label: me.name + " · " + (me.position || store.roleLabel(me.role)) },
             { text: "프로필 보기", action: "profile", icon: "user" },
             { text: store.messageAlerts() ? "메시지 알림 끄기" : "메시지 알림 켜기", action: "toggle-message-alerts", icon: "bell" },
+            { text: pushMenuLabel(), action: "push-settings", icon: "send" },
             { sep: true },
             { text: "로그아웃", action: "logout", icon: "logout" },
           ]
@@ -7426,7 +8002,7 @@
   };
 
   S.views.commentModal = function (postId) {
-    const p = store.state.community.posts.find((x) => x.id === postId);
+    const p = store.post(postId);
     if (!p) return;
     S.router.go("community/" + postId);
   };
@@ -8216,6 +8792,7 @@
             <div class="avatar-stack">${members.slice(0, 3).map((u) => UI.avatar(u, "avatar-xs"))}</div>
             <button type="button" class="icon-btn mobile-chat-new" data-action="chat-new" aria-label="새 대화 · 방 만들기" style="display:none">${icon("plus")}</button>
             <button class="icon-btn" data-action="chat-info" data-arg="${ch.id}" aria-label="채널 정보">${icon("info")}</button>
+            <button class="icon-btn" data-action="push-settings" aria-label="실시간 푸시 알림" title="알림 설정">${icon("bell")}</button>
           </header>
 
           <div class="chat-body" id="chatBody">
@@ -10336,13 +10913,13 @@
       const filter = S.ui.askFilter || "all";
 
       if (tab === "moderation") {
-        const posts = store.state.community.posts;
+        const posts = store.posts();
         const reported = posts.filter((p) => p.reports > 0).sort((a, b) => b.reports - a.reports);
         const reportedComments = posts.flatMap((p) =>
           p.comments.filter((c) => (c.reports || 0) > 0).map((c) => ({ ...c, postId: p.id, postBody: p.body }))
         ).sort((a, b) => b.reports - a.reports);
         const hidden = posts.filter((p) => p.hidden);
-        const words = store.state.community.bannedWords || [];
+        const words = (store.state.community && store.state.community.bannedWords) || [];
         return h`
 
           <div class="split-main mt-16">
@@ -13147,6 +13724,8 @@
      렌더
      ============================================================ */
   let lastRouteRaw = null;
+  let lastContent = null;
+  let lastTabScreen = null;
 
   function viewFor(route) {
     if (route.name === "login" || route.name === "welcome") return S.views.auth();
@@ -13220,6 +13799,21 @@
     }
     if (content == null) return;
 
+    /* 같은 화면을 다시 그릴 때 내용이 하나도 안 바뀌었으면 DOM을 건드리지 않는다.
+       (메시지·알림처럼 데이터가 자주 들어오는 화면에서 통째로 다시 그리며
+        로고·헤더까지 깜박이고 스크롤이 튀는 것을 막는다) */
+    const tabScreenNow = isAuthScreen ? false : S.shell.isTabScreen(route);
+    /* h`` 는 String 객체를 돌려주므로 값으로 비교한다. */
+    const contentStr = String(content);
+    if (sameRoute && contentStr === lastContent && tabScreenNow === lastTabScreen) {
+      /* 화면을 그리지 않아도 예약된 후처리(모달 열기 등)는 그대로 실행한다. */
+      const pending = S.app.afterFns.splice(0);
+      pending.forEach((fn) => { try { fn(); } catch (e) { console.error(e); } });
+      return;
+    }
+    lastContent = contentStr;
+    lastTabScreen = tabScreenNow;
+
     if (isAuthScreen) {
       document.body.classList.add("auth-mode");
       app.className = "auth-shell";
@@ -13227,8 +13821,8 @@
     } else {
       document.body.classList.remove("auth-mode");
       const active = route.name === "dept" ? (route.param || "") : route.name === "admin" ? "admin" : route.name;
-      const tabScreen = S.shell.isTabScreen(route);
-      S.shell.render(content, { active: route.name === "home" ? "home" : active, tabScreen });
+      const tabScreen = tabScreenNow;
+      S.shell.render(content, { active: route.name === "home" ? "home" : active, tabScreen, animate: !sameRoute });
       document.body.classList.toggle("subbar-mode", !tabScreen);
     }
 
@@ -13449,8 +14043,10 @@
     else S.router.go(parent);
   };
   A["goto-login"] = () => { UI.closeMenu(); S.ui.authStep = "signin"; S.router.go("login"); };
-  A.logout = () => {
+  A.logout = async () => {
     UI.closeMenu();
+    /* 같이 쓰는 기기에서 로그아웃하면 이 기기 푸시 구독도 계정에서 뗀다 */
+    if (S.push) await S.push.forgetDevice();
     store.logout();
     S.ui.authStep = "signin";
     UI.toast("로그아웃했어요");
@@ -14058,13 +14654,14 @@
     const body = (U.byId("pcBody")?.value || "").trim();
     if (!title) return UI.toast("공지 제목을 입력해 주세요", "warn");
     if (!body) return UI.toast("공지 내용을 입력해 주세요", "warn");
-    store.addNotice({
+    const notice = store.addNotice({
       title,
       body,
       deptId: "promo",
       type: U.byId("pcType")?.value || "공지",
       pinned: !!U.byId("pcPin")?.checked,
     });
+    if (notice && notice.pinned && S.push) S.push.notifyNotice(notice);
     UI.toast("공지를 게시했어요");
     S.app.refresh();
   };
@@ -14168,6 +14765,28 @@
     el.style.display = message ? "flex" : "none";
   }
 
+  /* 응답이 끝나지 않아도 화면이 멈추지 않도록 기다림에 상한을 둔다. */
+  function withTimeout(promise, ms, reason) {
+    let timer;
+    return Promise.race([
+      Promise.resolve(promise).finally(() => clearTimeout(timer)),
+      new Promise((resolve, reject) => {
+        timer = setTimeout(() => {
+          const err = new Error(reason || "timeout");
+          err.code = reason || "timeout";
+          reject(err);
+        }, ms);
+      }),
+    ]);
+  }
+
+  function goAfterLogin() {
+    const me = store.me();
+    if (me && me.status === "pending") S.router.go("pending");
+    else if (me && store.isCouncilMember()) S.router.go(S.ui.nextRoute || "council");
+    else S.router.go("home");
+  }
+
   async function doLogin() {
     const id = (U.byId("loginId")?.value || "").replace(/\D/g, "").slice(0, 5);
     const pw = U.byId("loginPw")?.value || "";
@@ -14176,22 +14795,45 @@
     if (!pw) return setFormError("loginError", "비밀번호를 입력해 주세요.");
     if (!S.db) return setFormError("loginError", "연결을 준비하고 있어요. 잠시 후 다시 시도해 주세요.");
     const btn = document.querySelector('[data-form="login"] button[type="submit"]');
-    if (btn) { btn.disabled = true; btn.textContent = "로그인 중…"; }
+    if (btn) { btn.disabled = true; btn.classList.add("is-loading"); btn.textContent = "로그인 중…"; }
     try {
-      await S.db.signIn(id, pw);
-      await S.db.afterAuth();
+      /* 1) 인증 — 네트워크가 멈춰도 버튼이 갇히지 않게 상한을 둔다.
+            iPad(Safari)에서는 Firebase 읽기가 끝나지 않을 때가 있어,
+            "인증 상태가 실제로 바뀌었는지"를 함께 지켜보다 먼저 오는 쪽으로 진행한다. */
+      const signInPromise = withTimeout(S.db.signIn(id, pw), 15000, "auth/timeout");
+      const authSeen = (S.db.waitForUser ? S.db.waitForUser(15000) : new Promise(() => {}));
+      await Promise.race([signInPromise, authSeen]);
+
+      /* 2) 계정 데이터 불러오기 — 기다리되 6초를 넘기면 화면을 먼저 넘긴다.
+            (로그인은 이미 성공했으므로 데이터는 뒤에서 채워진다) */
+      let slow = false;
+      try {
+        await withTimeout(S.db.afterAuth ? S.db.afterAuth() : Promise.resolve(), 6000, "auth/data-timeout");
+      } catch (e) {
+        if (e && (e.code === "auth/data-timeout" || e.message === "auth/data-timeout")) slow = true;
+        else throw e;
+      }
       S.ui.authMode = "login";
-      UI.toast("로그인했어요");
+      UI.toast(slow ? "로그인했어요 · 화면 정보를 불러오는 중이에요" : "로그인했어요");
+      goAfterLogin();
       S.app.refresh();
-      const me = store.me();
-      if (me && me.status === "pending") S.router.go("pending");
-      else if (me && store.isCouncilMember()) S.router.go(S.ui.nextRoute || "council");
-      else S.router.go("home");
     } catch (err) {
-      setFormError("loginError", S.db.errorMessage(err));
+      const code = err && (err.code || err.message);
+      /* 인증 자체는 됐는데 데이터만 늦은 경우 — 이미 로그인된 상태이므로 화면을 넘긴다. */
+      if (S.db.user) {
+        UI.toast("로그인했어요 · 화면 정보를 불러오는 중이에요");
+        goAfterLogin();
+        S.app.refresh();
+        return;
+      }
+      if (code === "auth/timeout") {
+        setFormError("loginError", "응답이 너무 늦어요. 네트워크를 확인한 뒤 다시 시도해 주세요. 이미 로그인됐다면 새로고침하면 이어집니다.");
+      } else {
+        setFormError("loginError", S.db.errorMessage(err));
+      }
     } finally {
       const b = document.querySelector('[data-form="login"] button[type="submit"]');
-      if (b) { b.disabled = false; b.textContent = "로그인"; }
+      if (b) { b.disabled = false; b.classList.remove("is-loading"); b.textContent = "로그인"; }
     }
   }
 
@@ -14230,17 +14872,17 @@
       /* 1) Firebase Auth 계정 생성 (학번 → 내부 이메일)
             이전에 계정만 만들고 신청서를 못 남긴 경우에는 같은 비밀번호로 로그인해 이어서 진행한다. */
       try {
-        await S.db.signUp(d.studentId, d.pw);
+        await withTimeout(S.db.signUp(d.studentId, d.pw), 20000, "auth/timeout");
       } catch (e) {
         if (e && e.code === "auth/email-already-in-use") {
-          await S.db.signIn(d.studentId, d.pw);
-          await S.db.afterAuth();
+          await withTimeout(S.db.signIn(d.studentId, d.pw), 20000, "auth/timeout");
+          await withTimeout(S.db.afterAuth ? S.db.afterAuth() : Promise.resolve(), 8000, "auth/data-timeout").catch(() => {});
         } else {
           throw e;
         }
       }
       /* 2) 가입 신청서(v2_users) 저장 — 학생회면 승인 대기 큐로 */
-      await store.apply({
+      await withTimeout(store.apply({
         name: d.name,
         studentId: d.studentId,
         deptId: council ? d.deptId : null,
@@ -14253,7 +14895,7 @@
           size: v.bytes,
         },
         note: "",
-      });
+      }), 15000, "auth/signup-timeout");
       const applied = store.me();
       S.ui.signupDraft = null;
       S.ui.signupVerification = null;
@@ -14336,7 +14978,9 @@
     const pinned = U.byId("ncPin")?.getAttribute("aria-checked") === "true";
     if (!title) return UI.toast("제목을 입력해 주세요", "warn");
     if (!body) return UI.toast("내용을 입력해 주세요", "warn");
-    store.addNotice({ title, body, deptId, type, pinned });
+    const notice = store.addNotice({ title, body, deptId, type, pinned });
+    /* 중요 공지는 잠금화면으로도 알린다(앱을 닫아 둔 재학생에게) */
+    if (pinned && notice && S.push) S.push.notifyNotice(notice);
     UI.closeModal();
     S.ui.noticeFilter = "전체";
     if (pinned) S.ui.heroIndex = 0;
@@ -15026,7 +15670,9 @@
     const input = U.byId("msgInput");
     const text = input?.value.trim();
     if (!text) return;
-    store.sendMessage(channelId, text);
+    const msg = store.sendMessage(channelId, text);
+    /* 앱을 닫아 둔 수신자에게는 Cloudflare Worker로 푸시를 보낸다(실패해도 저장은 그대로) */
+    if (msg && S.push) S.push.notifyChannel(store.channel(channelId), msg);
     input.value = "";
     S.app.refresh();
     const body = U.byId("chatBody");
@@ -15038,6 +15684,8 @@
   /* 방별 알림 끄기/켜기 · 브라우저 알림 허용 */
   A["chat-mute"] = (arg) => {
     const on = store.toggleChannelMute(arg);
+    /* 방별 알림 설정은 기기마다 다르므로 이 기기의 구독 기록에도 같이 적는다 */
+    if (S.push) S.push.syncMutes();
     UI.closeModal();
     S.app.refresh();
     UI.toast(on ? "이 대화 알림을 켰어요" : "이 대화 알림을 껐어요");
@@ -15054,6 +15702,51 @@
     const on = store.setMessageAlerts(!store.messageAlerts());
     S.app.refresh();
     UI.toast(on ? "메시지 알림을 켰어요" : "메시지 알림을 껐어요");
+  };
+
+  /* ── 실시간 푸시 알림(Web Push) ───────────────────────────
+     계정 메뉴·메시지 상단 종에서 연다. 켜기·끄기·이 기기로 테스트. */
+  function pushErrorText(res) {
+    const code = (res && res.code) || (res && res.error) || "";
+    return {
+      unsupported: "이 브라우저는 알림을 지원하지 않아요",
+      "ios-needs-home": "아이폰은 홈 화면에 추가한 앱에서만 알림을 켤 수 있어요",
+      denied: "브라우저에서 알림이 차단되어 있어요. 설정에서 허용해 주세요",
+      "subscribe-failed": "알림을 켜지 못했어요. 잠시 뒤 다시 시도해 주세요",
+      "no-subscription": "먼저 실시간 푸시 알림을 켜 주세요",
+      network: "네트워크 연결을 확인해 주세요",
+    }[code] || "알림을 켜지 못했어요";
+  }
+  A["push-settings"] = () => {
+    UI.closeMenu();
+    if (S.push) S.push.openSettings();
+  };
+  A["push-toggle"] = async (arg) => {
+    if (!S.push) return;
+    const on = String(arg) !== "off";
+    if (on) {
+      const res = await S.push.enable();
+      if (res.ok) UI.toast(res.cloud ? "실시간 푸시 알림을 켰어요" : "이 기기에서 알림을 켰어요", "ok");
+      else UI.toast(pushErrorText(res), "warn");
+    } else {
+      await S.push.disable();
+      UI.toast("실시간 푸시 알림을 껐어요");
+    }
+    S.app.refresh();
+    S.push.refreshPanel();
+  };
+  A["push-test"] = async () => {
+    if (!S.push) return;
+    UI.toast("테스트 알림을 보내는 중이에요…");
+    const res = await S.push.sendTest();
+    const one = res && res.results && res.results[0];
+    if (one && (one.status === 200 || one.status === 201)) {
+      UI.toast("보냈어요 · 잠금화면에서 확인해 주세요", "ok");
+    } else if ((res && res.error === "no_subscription") || (one && one.error === "invalid_subscription")) {
+      UI.toast("먼저 알림을 켜 주세요", "warn");
+    } else {
+      UI.toast("보내지 못했어요" + (one && one.status ? " (" + one.status + ")" : ""), "warn");
+    }
   };
   /* 스와이프로 드러난 삭제 버튼 — 확인 창을 한 번 거친 뒤 방과 메시지를 지운다. */
   A["chat-delete"] = (arg) => {
@@ -16535,6 +17228,8 @@
       S.db.start().then(() => {
         document.body.classList.remove("auth-mode");
         render();
+        /* 이 기기 푸시 구독을 서버 기록과 맞춘다(이미 켜 둔 사람만 해당) */
+        if (S.push) S.push.autosync();
         if (S.neis) {
           S.neis.boot();
           const pref = store.timetablePref();

@@ -54,6 +54,8 @@
      렌더
      ============================================================ */
   let lastRouteRaw = null;
+  let lastContent = null;
+  let lastTabScreen = null;
 
   function viewFor(route) {
     if (route.name === "login" || route.name === "welcome") return S.views.auth();
@@ -127,6 +129,21 @@
     }
     if (content == null) return;
 
+    /* 같은 화면을 다시 그릴 때 내용이 하나도 안 바뀌었으면 DOM을 건드리지 않는다.
+       (메시지·알림처럼 데이터가 자주 들어오는 화면에서 통째로 다시 그리며
+        로고·헤더까지 깜박이고 스크롤이 튀는 것을 막는다) */
+    const tabScreenNow = isAuthScreen ? false : S.shell.isTabScreen(route);
+    /* h`` 는 String 객체를 돌려주므로 값으로 비교한다. */
+    const contentStr = String(content);
+    if (sameRoute && contentStr === lastContent && tabScreenNow === lastTabScreen) {
+      /* 화면을 그리지 않아도 예약된 후처리(모달 열기 등)는 그대로 실행한다. */
+      const pending = S.app.afterFns.splice(0);
+      pending.forEach((fn) => { try { fn(); } catch (e) { console.error(e); } });
+      return;
+    }
+    lastContent = contentStr;
+    lastTabScreen = tabScreenNow;
+
     if (isAuthScreen) {
       document.body.classList.add("auth-mode");
       app.className = "auth-shell";
@@ -134,8 +151,8 @@
     } else {
       document.body.classList.remove("auth-mode");
       const active = route.name === "dept" ? (route.param || "") : route.name === "admin" ? "admin" : route.name;
-      const tabScreen = S.shell.isTabScreen(route);
-      S.shell.render(content, { active: route.name === "home" ? "home" : active, tabScreen });
+      const tabScreen = tabScreenNow;
+      S.shell.render(content, { active: route.name === "home" ? "home" : active, tabScreen, animate: !sameRoute });
       document.body.classList.toggle("subbar-mode", !tabScreen);
     }
 
@@ -356,8 +373,10 @@
     else S.router.go(parent);
   };
   A["goto-login"] = () => { UI.closeMenu(); S.ui.authStep = "signin"; S.router.go("login"); };
-  A.logout = () => {
+  A.logout = async () => {
     UI.closeMenu();
+    /* 같이 쓰는 기기에서 로그아웃하면 이 기기 푸시 구독도 계정에서 뗀다 */
+    if (S.push) await S.push.forgetDevice();
     store.logout();
     S.ui.authStep = "signin";
     UI.toast("로그아웃했어요");
@@ -965,13 +984,14 @@
     const body = (U.byId("pcBody")?.value || "").trim();
     if (!title) return UI.toast("공지 제목을 입력해 주세요", "warn");
     if (!body) return UI.toast("공지 내용을 입력해 주세요", "warn");
-    store.addNotice({
+    const notice = store.addNotice({
       title,
       body,
       deptId: "promo",
       type: U.byId("pcType")?.value || "공지",
       pinned: !!U.byId("pcPin")?.checked,
     });
+    if (notice && notice.pinned && S.push) S.push.notifyNotice(notice);
     UI.toast("공지를 게시했어요");
     S.app.refresh();
   };
@@ -1075,6 +1095,28 @@
     el.style.display = message ? "flex" : "none";
   }
 
+  /* 응답이 끝나지 않아도 화면이 멈추지 않도록 기다림에 상한을 둔다. */
+  function withTimeout(promise, ms, reason) {
+    let timer;
+    return Promise.race([
+      Promise.resolve(promise).finally(() => clearTimeout(timer)),
+      new Promise((resolve, reject) => {
+        timer = setTimeout(() => {
+          const err = new Error(reason || "timeout");
+          err.code = reason || "timeout";
+          reject(err);
+        }, ms);
+      }),
+    ]);
+  }
+
+  function goAfterLogin() {
+    const me = store.me();
+    if (me && me.status === "pending") S.router.go("pending");
+    else if (me && store.isCouncilMember()) S.router.go(S.ui.nextRoute || "council");
+    else S.router.go("home");
+  }
+
   async function doLogin() {
     const id = (U.byId("loginId")?.value || "").replace(/\D/g, "").slice(0, 5);
     const pw = U.byId("loginPw")?.value || "";
@@ -1083,22 +1125,45 @@
     if (!pw) return setFormError("loginError", "비밀번호를 입력해 주세요.");
     if (!S.db) return setFormError("loginError", "연결을 준비하고 있어요. 잠시 후 다시 시도해 주세요.");
     const btn = document.querySelector('[data-form="login"] button[type="submit"]');
-    if (btn) { btn.disabled = true; btn.textContent = "로그인 중…"; }
+    if (btn) { btn.disabled = true; btn.classList.add("is-loading"); btn.textContent = "로그인 중…"; }
     try {
-      await S.db.signIn(id, pw);
-      await S.db.afterAuth();
+      /* 1) 인증 — 네트워크가 멈춰도 버튼이 갇히지 않게 상한을 둔다.
+            iPad(Safari)에서는 Firebase 읽기가 끝나지 않을 때가 있어,
+            "인증 상태가 실제로 바뀌었는지"를 함께 지켜보다 먼저 오는 쪽으로 진행한다. */
+      const signInPromise = withTimeout(S.db.signIn(id, pw), 15000, "auth/timeout");
+      const authSeen = (S.db.waitForUser ? S.db.waitForUser(15000) : new Promise(() => {}));
+      await Promise.race([signInPromise, authSeen]);
+
+      /* 2) 계정 데이터 불러오기 — 기다리되 6초를 넘기면 화면을 먼저 넘긴다.
+            (로그인은 이미 성공했으므로 데이터는 뒤에서 채워진다) */
+      let slow = false;
+      try {
+        await withTimeout(S.db.afterAuth ? S.db.afterAuth() : Promise.resolve(), 6000, "auth/data-timeout");
+      } catch (e) {
+        if (e && (e.code === "auth/data-timeout" || e.message === "auth/data-timeout")) slow = true;
+        else throw e;
+      }
       S.ui.authMode = "login";
-      UI.toast("로그인했어요");
+      UI.toast(slow ? "로그인했어요 · 화면 정보를 불러오는 중이에요" : "로그인했어요");
+      goAfterLogin();
       S.app.refresh();
-      const me = store.me();
-      if (me && me.status === "pending") S.router.go("pending");
-      else if (me && store.isCouncilMember()) S.router.go(S.ui.nextRoute || "council");
-      else S.router.go("home");
     } catch (err) {
-      setFormError("loginError", S.db.errorMessage(err));
+      const code = err && (err.code || err.message);
+      /* 인증 자체는 됐는데 데이터만 늦은 경우 — 이미 로그인된 상태이므로 화면을 넘긴다. */
+      if (S.db.user) {
+        UI.toast("로그인했어요 · 화면 정보를 불러오는 중이에요");
+        goAfterLogin();
+        S.app.refresh();
+        return;
+      }
+      if (code === "auth/timeout") {
+        setFormError("loginError", "응답이 너무 늦어요. 네트워크를 확인한 뒤 다시 시도해 주세요. 이미 로그인됐다면 새로고침하면 이어집니다.");
+      } else {
+        setFormError("loginError", S.db.errorMessage(err));
+      }
     } finally {
       const b = document.querySelector('[data-form="login"] button[type="submit"]');
-      if (b) { b.disabled = false; b.textContent = "로그인"; }
+      if (b) { b.disabled = false; b.classList.remove("is-loading"); b.textContent = "로그인"; }
     }
   }
 
@@ -1137,17 +1202,17 @@
       /* 1) Firebase Auth 계정 생성 (학번 → 내부 이메일)
             이전에 계정만 만들고 신청서를 못 남긴 경우에는 같은 비밀번호로 로그인해 이어서 진행한다. */
       try {
-        await S.db.signUp(d.studentId, d.pw);
+        await withTimeout(S.db.signUp(d.studentId, d.pw), 20000, "auth/timeout");
       } catch (e) {
         if (e && e.code === "auth/email-already-in-use") {
-          await S.db.signIn(d.studentId, d.pw);
-          await S.db.afterAuth();
+          await withTimeout(S.db.signIn(d.studentId, d.pw), 20000, "auth/timeout");
+          await withTimeout(S.db.afterAuth ? S.db.afterAuth() : Promise.resolve(), 8000, "auth/data-timeout").catch(() => {});
         } else {
           throw e;
         }
       }
       /* 2) 가입 신청서(v2_users) 저장 — 학생회면 승인 대기 큐로 */
-      await store.apply({
+      await withTimeout(store.apply({
         name: d.name,
         studentId: d.studentId,
         deptId: council ? d.deptId : null,
@@ -1160,7 +1225,7 @@
           size: v.bytes,
         },
         note: "",
-      });
+      }), 15000, "auth/signup-timeout");
       const applied = store.me();
       S.ui.signupDraft = null;
       S.ui.signupVerification = null;
@@ -1243,7 +1308,9 @@
     const pinned = U.byId("ncPin")?.getAttribute("aria-checked") === "true";
     if (!title) return UI.toast("제목을 입력해 주세요", "warn");
     if (!body) return UI.toast("내용을 입력해 주세요", "warn");
-    store.addNotice({ title, body, deptId, type, pinned });
+    const notice = store.addNotice({ title, body, deptId, type, pinned });
+    /* 중요 공지는 잠금화면으로도 알린다(앱을 닫아 둔 재학생에게) */
+    if (pinned && notice && S.push) S.push.notifyNotice(notice);
     UI.closeModal();
     S.ui.noticeFilter = "전체";
     if (pinned) S.ui.heroIndex = 0;
@@ -1933,7 +2000,9 @@
     const input = U.byId("msgInput");
     const text = input?.value.trim();
     if (!text) return;
-    store.sendMessage(channelId, text);
+    const msg = store.sendMessage(channelId, text);
+    /* 앱을 닫아 둔 수신자에게는 Cloudflare Worker로 푸시를 보낸다(실패해도 저장은 그대로) */
+    if (msg && S.push) S.push.notifyChannel(store.channel(channelId), msg);
     input.value = "";
     S.app.refresh();
     const body = U.byId("chatBody");
@@ -1945,6 +2014,8 @@
   /* 방별 알림 끄기/켜기 · 브라우저 알림 허용 */
   A["chat-mute"] = (arg) => {
     const on = store.toggleChannelMute(arg);
+    /* 방별 알림 설정은 기기마다 다르므로 이 기기의 구독 기록에도 같이 적는다 */
+    if (S.push) S.push.syncMutes();
     UI.closeModal();
     S.app.refresh();
     UI.toast(on ? "이 대화 알림을 켰어요" : "이 대화 알림을 껐어요");
@@ -1961,6 +2032,51 @@
     const on = store.setMessageAlerts(!store.messageAlerts());
     S.app.refresh();
     UI.toast(on ? "메시지 알림을 켰어요" : "메시지 알림을 껐어요");
+  };
+
+  /* ── 실시간 푸시 알림(Web Push) ───────────────────────────
+     계정 메뉴·메시지 상단 종에서 연다. 켜기·끄기·이 기기로 테스트. */
+  function pushErrorText(res) {
+    const code = (res && res.code) || (res && res.error) || "";
+    return {
+      unsupported: "이 브라우저는 알림을 지원하지 않아요",
+      "ios-needs-home": "아이폰은 홈 화면에 추가한 앱에서만 알림을 켤 수 있어요",
+      denied: "브라우저에서 알림이 차단되어 있어요. 설정에서 허용해 주세요",
+      "subscribe-failed": "알림을 켜지 못했어요. 잠시 뒤 다시 시도해 주세요",
+      "no-subscription": "먼저 실시간 푸시 알림을 켜 주세요",
+      network: "네트워크 연결을 확인해 주세요",
+    }[code] || "알림을 켜지 못했어요";
+  }
+  A["push-settings"] = () => {
+    UI.closeMenu();
+    if (S.push) S.push.openSettings();
+  };
+  A["push-toggle"] = async (arg) => {
+    if (!S.push) return;
+    const on = String(arg) !== "off";
+    if (on) {
+      const res = await S.push.enable();
+      if (res.ok) UI.toast(res.cloud ? "실시간 푸시 알림을 켰어요" : "이 기기에서 알림을 켰어요", "ok");
+      else UI.toast(pushErrorText(res), "warn");
+    } else {
+      await S.push.disable();
+      UI.toast("실시간 푸시 알림을 껐어요");
+    }
+    S.app.refresh();
+    S.push.refreshPanel();
+  };
+  A["push-test"] = async () => {
+    if (!S.push) return;
+    UI.toast("테스트 알림을 보내는 중이에요…");
+    const res = await S.push.sendTest();
+    const one = res && res.results && res.results[0];
+    if (one && (one.status === 200 || one.status === 201)) {
+      UI.toast("보냈어요 · 잠금화면에서 확인해 주세요", "ok");
+    } else if ((res && res.error === "no_subscription") || (one && one.error === "invalid_subscription")) {
+      UI.toast("먼저 알림을 켜 주세요", "warn");
+    } else {
+      UI.toast("보내지 못했어요" + (one && one.status ? " (" + one.status + ")" : ""), "warn");
+    }
   };
   /* 스와이프로 드러난 삭제 버튼 — 확인 창을 한 번 거친 뒤 방과 메시지를 지운다. */
   A["chat-delete"] = (arg) => {
@@ -3442,6 +3558,8 @@
       S.db.start().then(() => {
         document.body.classList.remove("auth-mode");
         render();
+        /* 이 기기 푸시 구독을 서버 기록과 맞춘다(이미 켜 둔 사람만 해당) */
+        if (S.push) S.push.autosync();
         if (S.neis) {
           S.neis.boot();
           const pref = store.timetablePref();

@@ -121,6 +121,7 @@
             <div class="avatar-stack">${members.slice(0, 3).map((u) => UI.avatar(u, "avatar-xs"))}</div>
             <button type="button" class="icon-btn mobile-chat-new" data-action="chat-new" aria-label="새 대화 · 방 만들기" style="display:none">${icon("plus")}</button>
             <button class="icon-btn" data-action="chat-info" data-arg="${ch.id}" aria-label="채널 정보">${icon("info")}</button>
+            <button class="icon-btn" data-action="push-settings" aria-label="실시간 푸시 알림" title="알림 설정">${icon("bell")}</button>
           </header>
 
           <div class="chat-body" id="chatBody">

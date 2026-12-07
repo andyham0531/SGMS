@@ -189,7 +189,7 @@
   };
 
   S.views.commentModal = function (postId) {
-    const p = store.state.community.posts.find((x) => x.id === postId);
+    const p = store.post(postId);
     if (!p) return;
     S.router.go("community/" + postId);
   };

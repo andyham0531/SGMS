@@ -37,6 +37,7 @@ JS_FILES = [
     "js/integrations/neis.js",
     "js/duty.js",
     "js/metrics.js",
+    "js/push.js",
     "js/router.js",
     "js/shell.js",
     "js/views/auth.js",

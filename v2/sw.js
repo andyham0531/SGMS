@@ -11,7 +11,7 @@
        캐시된 껍데기를 곧바로 띄우고 최신 버전은 뒤에서 받아 다음 방문에 쓴다.
        (새 배포는 BUILD 값이 바뀌므로 캐시 이름과 파일 주소가 함께 바뀐다.)
    ============================================================ */
-const BUILD = "56523fb5";
+const BUILD = "568bbfea";
 const CACHE = "smhs-plus-shell-" + BUILD;
 const ASSETS = [
   "./",
@@ -97,10 +97,25 @@ self.addEventListener("message", (event) => {
 });
 
 /* ============================================================
-   메시지 알림 — 푸시 수신 · 알림을 누르면 그 대화로 이동
-   지금은 앱 안(인앱 배너)에서 알림이 먼저 울리고, 시험 후 Firebase를
-   연결하면 같은 서비스 워커가 Web Push/FCM 메시지를 이 경로로 받는다.
+   실시간 푸시 알림 — 앱을 닫아 둔 기기의 잠금화면·알림센터에 뜨는 알림
+   Cloudflare Worker(`sgms-push`)가 RFC 8291로 암호화해 보낸 JSON을 그대로 띄운다.
+     data = { title, body, url, tag, icon?, badge?, ts? }
+   알림을 누르면 이미 열려 있는 앱 창을 찾아 그 화면으로 옮기고,
+   없으면 새 창으로 앱을 연다.
    ============================================================ */
+const VAPID_PUBLIC_KEY =
+  "BAbjCbSoApLGyX_w49FZ7FOUoTS_nruz_CVHqtUg385fPeyB2M05gFxhsuG5oVgIG1mZhSg_03QVpf68K1E1xSs";
+const PUSH_ICON = "./assets/icons/icon-192.png";
+const PUSH_BADGE = "./assets/icons/favicon-64.png";
+
+function scopeUrl(path) {
+  try {
+    return new URL(path || "./index.html#/home", self.registration.scope).href;
+  } catch (e) {
+    return self.registration.scope;
+  }
+}
+
 self.addEventListener("push", (event) => {
   let data = {};
   try {
@@ -110,27 +125,56 @@ self.addEventListener("push", (event) => {
   }
   const title = data.title || "서울미술고등학교+";
   const options = {
-    body: data.body || "새 메시지가 도착했어요.",
-    icon: "./assets/icons/icon-192.png",
-    badge: "./assets/icons/icon-192.png",
-    tag: data.tag || "sgms-message",
-    data: { url: data.url || "#/messages" },
+    body: data.body || "새 소식이 도착했어요.",
+    icon: scopeUrl(data.icon || PUSH_ICON),
+    badge: scopeUrl(data.badge || PUSH_BADGE),
+    tag: data.tag || "sgms-alert",
+    renotify: !!data.tag,
+    data: { url: scopeUrl(data.url) },
+    timestamp: Number(data.ts) || Date.now(),
+    lang: "ko-KR",
   };
   event.waitUntil(self.registration.showNotification(title, options));
 });
 
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
-  const url = (event.notification.data && event.notification.data.url) || "#/messages";
+  const target = scopeUrl((event.notification.data && event.notification.data.url) || "./index.html#/messages");
   event.waitUntil(
     self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((list) => {
-      for (const client of list) {
-        if ("focus" in client) {
-          if (client.navigate) client.navigate(url);
-          return client.focus();
-        }
+      const mine = list.filter((c) => c.url && c.url.indexOf(self.registration.scope) === 0);
+      const client = mine[0] || list[0];
+      if (client) {
+        return client.focus().then(() => {
+          if (client.navigate) return client.navigate(target).catch(() => undefined);
+          return undefined;
+        }).catch(() => (self.clients.openWindow ? self.clients.openWindow(target) : undefined));
       }
-      return self.clients.openWindow(url);
+      return self.clients.openWindow ? self.clients.openWindow(target) : undefined;
     })
+  );
+});
+
+/* 브라우저가 구독을 갈아치우면(만료·갱신) 새 구독으로 다시 등록한다. */
+self.addEventListener("pushsubscriptionchange", (event) => {
+  event.waitUntil(
+    self.registration.pushManager
+      .subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: (function () {
+          const pad = "=".repeat((4 - (VAPID_PUBLIC_KEY.length % 4)) % 4);
+          const s = (VAPID_PUBLIC_KEY + pad).replace(/-/g, "+").replace(/_/g, "/");
+          const raw = atob(s);
+          const out = new Uint8Array(raw.length);
+          for (let i = 0; i < raw.length; i += 1) out[i] = raw.charCodeAt(i);
+          return out;
+        })(),
+      })
+      .then((sub) =>
+        self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((list) =>
+          list.forEach((c) => c.postMessage({ type: "PUSH_RESUBSCRIBED", subscription: sub.toJSON() }))
+        )
+      )
+      .catch(() => undefined)
   );
 });

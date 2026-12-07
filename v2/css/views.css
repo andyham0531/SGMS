@@ -4391,3 +4391,30 @@ body.council-mode .ch-chip.is-role { background: #32387a; border-color: #32387a;
   0% { transform: translateX(-100%); }
   100% { transform: translateX(260%); }
 }
+
+/* ============================================================
+   실시간 푸시 알림(Web Push) 설정 — 계정 메뉴 · 메시지 상단 종
+   ============================================================ */
+.push-panel { display: block; }
+.push-state {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 13px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface-2);
+}
+.push-state .dot { width: 9px; height: 9px; border-radius: 50%; flex: none; }
+.push-state.on { background: var(--ok-soft); border-color: #cfe6dd; }
+.push-state.on .dot { background: var(--ok); box-shadow: 0 0 0 3px rgba(14, 111, 87, 0.12); }
+.push-state.off .dot { background: var(--gray-35); }
+.push-state-title { font-size: 14px; font-weight: 700; letter-spacing: -0.02em; }
+.push-state.on .push-state-title { color: var(--ok); }
+.push-state-sub { margin-top: 2px; font-size: 12px; color: var(--gray-70); }
+.push-panel .callout { margin-top: 12px; }
+.push-steps { margin: 8px 0 0; padding-left: 18px; font-size: 12.5px; line-height: 1.75; color: var(--ink-2); }
+.push-actions { margin-top: 14px; }
+.push-actions .btn { justify-content: center; }
+.push-notes { margin: 14px 0 0; padding-left: 16px; font-size: 12px; line-height: 1.7; color: var(--gray-40); }
+.push-notes li { margin-top: 4px; }

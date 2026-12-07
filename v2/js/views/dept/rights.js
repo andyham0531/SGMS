@@ -20,13 +20,13 @@
       const filter = S.ui.askFilter || "all";
 
       if (tab === "moderation") {
-        const posts = store.state.community.posts;
+        const posts = store.posts();
         const reported = posts.filter((p) => p.reports > 0).sort((a, b) => b.reports - a.reports);
         const reportedComments = posts.flatMap((p) =>
           p.comments.filter((c) => (c.reports || 0) > 0).map((c) => ({ ...c, postId: p.id, postBody: p.body }))
         ).sort((a, b) => b.reports - a.reports);
         const hidden = posts.filter((p) => p.hidden);
-        const words = store.state.community.bannedWords || [];
+        const words = (store.state.community && store.state.community.bannedWords) || [];
         return h`
 
           <div class="split-main mt-16">
