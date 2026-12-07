@@ -1,6 +1,9 @@
 /* ============================================================
    SGMS v2 — service worker (PWA 캐시)
 
+   v22 (2026-12-07)
+     · 화면(HTML) 요청은 네트워크 우선으로 바꿨다. 새 배포 뒤 첫 방문에도
+       바로 새 껍데기가 뜨고, 네트워크가 없을 때만 캐시로 연다.
    v21 (2026-12-07)
      · 명렬표 관리에 엑셀(.xlsx · .xls) 올리기와 엑셀·CSV 내려받기를 붙였다.
        엑셀 라이브러리(js/vendor/xlsx.full.min.js)는 그 화면에서만 동적으로 받고,
@@ -11,7 +14,7 @@
        캐시된 껍데기를 곧바로 띄우고 최신 버전은 뒤에서 받아 다음 방문에 쓴다.
        (새 배포는 BUILD 값이 바뀌므로 캐시 이름과 파일 주소가 함께 바뀐다.)
    ============================================================ */
-const BUILD = "b818b106";
+const BUILD = "66be688d";
 const CACHE = "smhs-plus-shell-" + BUILD;
 const ASSETS = [
   "./",
@@ -52,6 +55,28 @@ function putCopy(request, response) {
   caches.open(CACHE).then((cache) => cache.put(request, copy)).catch(() => undefined);
 }
 
+/* 네트워크 우선 — 화면(HTML)은 새 배포가 바로 반영되게 한다.
+   (전에는 stale-while-revalidate 라서 배포 뒤 첫 방문에는 **이전 껍데기**가 떠
+    "고친 게 그대로다"처럼 보였다.)
+   네트워크가 없거나 실패하면 캐시로 연다. */
+function networkFirst(event, fallbackUrl) {
+  const request = event.request;
+  event.respondWith(
+    caches.open(CACHE).then((cache) =>
+      fetch(request)
+        .then((res) => {
+          putCopy(request, res);
+          return res;
+        })
+        .catch(() =>
+          cache.match(request).then((hit) =>
+            hit || (fallbackUrl ? caches.match(fallbackUrl) : undefined)
+          )
+        )
+    )
+  );
+}
+
 /* stale-while-revalidate — 캐시가 있으면 즉시 주고, 없으면 네트워크를 기다린다. */
 function staleWhileRevalidate(event, fallbackUrl) {
   const request = event.request;
@@ -76,7 +101,7 @@ self.addEventListener("fetch", (event) => {
   if (url.origin !== location.origin) return;
 
   if (req.mode === "navigate") {
-    staleWhileRevalidate(event, "./index.html");
+    networkFirst(event, "./index.html");
     return;
   }
   staleWhileRevalidate(event);
