@@ -15571,13 +15571,18 @@
   /* 명렬표를 저장한 뒤 — 새 학번으로 바뀐 계정을 그대로 이어 준다.
      (이름이 명렬표에서 유일할 때만. 동명이인은 목록으로 알려 준다) */
   function linkRosterAccounts(map, { quiet = false } = {}) {
+    /* 같은 명렬표를 그대로 다시 저장했을 때는 조용히 넘어간다(안내가 반복되지 않게). */
+    const ids = Object.keys(map).sort().join(",");
+    const seen = S.ui.rosterLinkSeen;
+    S.ui.rosterLinkSeen = { ids };
+    const unchanged = !!(seen && seen.ids === ids);
     const plan = store.rosterLinkPlan(map);
-    if (!plan.links.length && !(plan.ambiguous.length && !quiet)) return;
+    if (!plan.links.length && (quiet || unchanged || !plan.ambiguous.length)) return;
     const res = store.applyRosterLinks(plan);
     if (res.linked) {
       UI.toast(`${res.linked}명의 계정을 새 학번에 이어 줬어요. 새 학번 + 기존 비밀번호로 로그인합니다`);
     }
-    if (plan.ambiguous.length && (res.linked || !quiet)) {
+    if (plan.ambiguous.length) {
       UI.modal({
         title: "학번을 자동으로 잇지 못한 계정이 있어요",
         desc: "이름이 겹쳐 자동으로 연결하지 않았습니다. 구성원 관리에서 학번을 직접 바꿔 주세요.",
