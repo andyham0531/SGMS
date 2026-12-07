@@ -184,11 +184,23 @@
       if (!u) return false;
       return ["president", "admin"].includes(u.role) || this.isDeptHead(u);
     },
+    /* 신분 — 화면·필터가 같은 기준을 쓰도록 한 곳에서 정한다.
+       선생님 · 학생회(부서 소속 또는 회장단) · 일반 학생.
+       예전에 일반 학생이 role 'member'(부서 없음)로 저장된 계정도 학생으로 본다. */
+    roleKind(user) {
+      const u = user || this.me();
+      if (!u) return "student";
+      if (u.role === "teacher") return "teacher";
+      if (u.role === "president" || u.role === "vice" || u.role === "admin") return "council";
+      if (u.deptId) return "council";
+      return "student";
+    },
     /* 화면에 보여 줄 권한 이름 */
     leaderLabel(user) {
       const u = user || this.me();
       if (!u) return "—";
       if (u.role === "teacher") return "교사";
+      if (this.roleKind(u) === "student") return "학생";
       if (u.role === "admin") return "최고 관리자";
       if (u.role === "president") return "전교회장";
       if (this.isDeptHead(u)) return "부장단";
@@ -238,6 +250,7 @@
         admin: "최고 관리자",
         teacher: "교사",
         member: "임원",
+        student: "학생",
       }[role] || "구성원";
     },
     canEdit(deptId) {
@@ -273,7 +286,8 @@
     approvedUsers() {
       return state.users.filter((u) => u.status === "approved" && !u.transferred);
     },
-    /* 학생회 명단(전출자 포함) — 구성원 화면에서 전출 표시를 위해 */
+    /* 학생회 명단(전출자 포함) — 구성원 화면에서 전출 표시를 위해.
+       일반 학생(role 'student', 부서 없음)은 절대 들어가지 않는다. */
     councilMembers() {
       return state.users.filter(
         (u) => u.status === "approved" && u.role !== "teacher" &&
@@ -376,6 +390,11 @@
       const ymd = U.ymd(target);
       return state.timetable.days.find((d) => d.date === ymd) || state.timetable.days[0] || null;
     },
+    /* 우산 목록 — 번호를 숫자로 정렬한다(문자열 정렬이면 1, 10, 11, 2 …로 섞인다). */
+    umbrellaList() {
+      const num = (u) => Number(u && u.number) || 0;
+      return [...(state.seondo.umbrellas || [])].sort((a, b) => num(a) - num(b));
+    },
     umbrellaStats() {
       const list = state.seondo.umbrellas;
       return {
@@ -390,14 +409,25 @@
         (u) => u.status === "rent" && u.studentId === String(studentId)
       ) || null;
     },
+    /* 우산 대여 — 로그인한 본인의 학번으로만. 다른 학번으로 대신 빌릴 수 없다.
+       (화면에서 입력칸을 잠그는 것과 별개로 저장 직전에 한 번 더 확인한다) */
     rentUmbrella(studentId, name) {
-      const free = state.seondo.umbrellas.find((u) => u.status === "free");
+      const me = this.me();
+      if (!me || me.status !== "approved") {
+        return { ok: false, reason: "로그인한 재학생만 우산을 빌릴 수 있어요." };
+      }
+      const myId = String(me.studentId || "").trim();
+      const id = String(studentId || "").trim();
+      if (!myId) return { ok: false, reason: "계정에 학번이 없어 대여할 수 없어요. 학생회에 알려 주세요." };
+      if (id !== myId) return { ok: false, reason: "본인 학번으로만 빌릴 수 있어요." };
+      if (this.umbrellaOf(id)) return { ok: false, reason: "이미 대여 중인 우산이 있어요." };
+      const free = this.umbrellaList().find((u) => u.status === "free");
       if (!free) return { ok: false, reason: "대여 가능한 우산이 없습니다." };
       const due = U.day(1);
       Object.assign(free, {
         status: "rent",
-        studentId: String(studentId),
-        name,
+        studentId: id,
+        name: this.nameOf(id) || me.name || name || "",
         due: U.ymd(due),
         overdue: 0,
       });
@@ -405,7 +435,15 @@
       return { ok: true, umbrella: free };
     },
     returnUmbrellaOf(studentId) {
-      const u = this.umbrellaOf(studentId);
+      const me = this.me();
+      const id = String(studentId || "").trim();
+      if (!me || me.status !== "approved") {
+        return { ok: false, reason: "로그인한 재학생만 반납할 수 있어요." };
+      }
+      if (this.roleKind(me) !== "council" && id !== String(me.studentId || "").trim()) {
+        return { ok: false, reason: "본인 우산만 반납할 수 있어요." };
+      }
+      const u = this.umbrellaOf(id);
       if (!u) return { ok: false, reason: "대여 중인 우산이 없습니다." };
       const overdue = Math.max(0, Math.round((U.startOfDay(new Date()) - U.startOfDay(u.due)) / U.DAY));
       this.returnUmbrella(u.number);
@@ -563,9 +601,10 @@
       u.status = "approved";
       u.verified = true;
       if (verifyOnly) {
+        /* 재학생 인증만 승인 — 부서 없는 일반 학생 권한을 준다. */
         u.deptId = null;
         u.position = "학생";
-        u.role = "member";
+        u.role = "student";
       } else {
         u.deptId = deptId || u.requestedDept || null;
         /* 직책은 부서의 부장·차장뿐이다. 승인 창에서 고른 직책에 부서 이름을 붙인다. */
@@ -1393,13 +1432,8 @@
       p.updatedAt = new Date().toISOString();
       this.save();
     },
-    addProposal({ title, template }) {
-      const templates = {
-        sports: "개회식 → 종목별 경기 → 시상",
-        concert: "오프닝 → 공연 → 마무리 영상",
-        campaign: "설문 → 배포 → 전시",
-        welcome: "학교 소개 → 부서 부스 → 마무리",
-      };
+    /* 새 기획안 — 행사 이름만 받아 공식 「프로젝트 기획안」 서식으로 바로 만든다. */
+    addProposal({ title }) {
       const p = {
         id: U.uid("pl"),
         title: title || "새 기획서",
@@ -1418,7 +1452,7 @@
         sections: {
           purpose: "",
           overview: "",
-          program: templates[template] || "",
+          program: "",
           budget: "",
           safety: "",
           effect: "",
@@ -1721,11 +1755,11 @@
       if (channel.type === "dept") return this.usersInDept(channel.deptId);
       return this.participants(channel).map((id) => this.user(id)).filter(Boolean);
     },
-    /* 대화 상대 후보 — 학생회 임원·선생님(나 제외) */
+    /* 대화 상대 후보 — 학생회 임원·선생님(나 제외). 일반 학생은 들어가지 않는다. */
     chatCandidates() {
       const me = this.me();
       return this.approvedUsers().filter(
-        (u) => u.id !== me?.id && (u.role === "teacher" || !!u.deptId || ["president", "vice", "admin"].includes(u.role))
+        (u) => u.id !== me?.id && this.roleKind(u) !== "student"
       );
     },
     dmWith(otherId) {
@@ -1879,12 +1913,16 @@
     dutyRoster(team) {
       const lunch = this.dutyLunch();
       const ids = (lunch.rosters && lunch.rosters[team]) || [];
-      return ids.filter((id) => state.users.some((u) => u.id === id)).slice(0, lunch.perDay || 2);
+      /* 조원은 학생회 임원(부서 소속)만 — 일반 학생이 섞여 있어도 보여 주지 않는다. */
+      return ids.filter((id) => {
+        const u = state.users.find((x) => x.id === id);
+        return !!u && u.status === "approved" && this.roleKind(u) === "council";
+      }).slice(0, lunch.perDay || 2);
     },
     setDutyRoster(team, ids) {
       const lunch = this.dutyLunch();
       const max = lunch.perDay || 2;
-      const known = new Set(state.users.map((u) => u.id));
+      const known = new Set(state.users.filter((u) => u.status === "approved" && this.roleKind(u) === "council").map((u) => u.id));
       const clean = Array.from(new Set((ids || []).filter((id) => id && known.has(id)))).slice(0, max);
       lunch.rosters[team] = clean;
       lunch.rostersSavedAt = clean.length ? new Date().toISOString() : null;
@@ -2046,6 +2084,92 @@
     saveRoster(map) {
       state.roster = map;
       this.save();
+    },
+
+    /* ── 새 학년도 명렬표 ↔ 기존 계정 잇기 ─────────────────
+       명렬표가 새 학번으로 바뀌면 지금 학번이 새 명렬표에 없는 계정을
+       이름으로 찾아 새 학번으로 이어 준다(비밀번호는 그대로, Auth 계정은 옛 이메일 유지).
+       동명이인은 자동으로 잇지 않고 목록으로 돌려 준다. */
+    rosterLinkPlan(map) {
+      const roster = map || {};
+      const norm = (v) => String(v || "").replace(/\s+/g, "").trim();
+      const has = (id) => Object.prototype.hasOwnProperty.call(roster, String(id));
+      const idsByName = {};
+      Object.keys(roster).forEach((id) => {
+        const key = norm(roster[id]);
+        if (!key) return;
+        (idsByName[key] = idsByName[key] || []).push(String(id));
+      });
+      const targets = state.users.filter((u) =>
+        u.status === "approved" && u.role !== "teacher" && u.studentId && !has(u.studentId)
+      );
+      const byName = {};
+      targets.forEach((u) => {
+        const key = norm(u.name);
+        if (!key) return;
+        (byName[key] = byName[key] || []).push(u);
+      });
+      const links = [];
+      const ambiguous = [];
+      const missing = [];
+      Object.keys(byName).forEach((key) => {
+        const users = byName[key];
+        const ids = (idsByName[key] || []).slice().sort((a, b) => a.localeCompare(b, "en", { numeric: true }));
+        if (!ids.length) {
+          missing.push(...users);
+          return;
+        }
+        if (users.length > 1 || ids.length > 1) {
+          ambiguous.push({ name: users[0].name, users: users.length, ids: ids.length });
+          return;
+        }
+        links.push({ user: users[0], from: String(users[0].studentId), to: ids[0] });
+      });
+      return { links, ambiguous, missing };
+    },
+    /* 계정의 로그인 이메일 — 없으면 가입 당시 만들어진 `{학번}@seoulart.local` */
+    authEmailOf(user, studentId) {
+      if (!user) return null;
+      if (user.authEmail) return String(user.authEmail);
+      if (user.email && /@seoulart\.local$/i.test(String(user.email))) return String(user.email);
+      const id = String(studentId || user.studentId || "").trim();
+      return id ? `${id}@seoulart.local` : null;
+    },
+    applyRosterLinks(plan) {
+      const links = (plan && plan.links) || [];
+      if (!links.length) return { linked: 0, aliases: {} };
+      const aliases = {};
+      links.forEach(({ user, from, to }) => {
+        const authEmail = this.authEmailOf(user, from);
+        if (authEmail) user.authEmail = authEmail;
+        user.prevStudentIds = Array.from(new Set([].concat(user.prevStudentIds || [], [from]).filter(Boolean)));
+        user.studentId = String(to);
+        user.studentIdUpdatedAt = new Date().toISOString();
+        if (authEmail && authEmail !== `${to}@seoulart.local`) aliases[String(to)] = authEmail;
+      });
+      this.save();
+      if (Object.keys(aliases).length && S.db && S.db.saveLoginAliases) {
+        Promise.resolve(S.db.saveLoginAliases(aliases)).catch(() => {});
+      }
+      return { linked: links.length, aliases };
+    },
+    /* 구성원 관리에서 한 사람의 학번을 직접 바꿀 때 — 같은 별칭 규칙을 쓴다. */
+    linkAccountToStudentId(userId, newStudentId, oldStudentId) {
+      const u = this.user(userId);
+      if (!u) return null;
+      const from = String(oldStudentId || "").trim();
+      const to = String(newStudentId || "").trim();
+      if (!to || to === from) return null;
+      const authEmail = this.authEmailOf(u, from);
+      if (authEmail) u.authEmail = authEmail;
+      u.prevStudentIds = Array.from(new Set([].concat(u.prevStudentIds || [], from ? [from] : []).filter(Boolean)));
+      u.studentId = to;
+      u.studentIdUpdatedAt = new Date().toISOString();
+      this.save();
+      if (authEmail && authEmail !== `${to}@seoulart.local` && S.db && S.db.saveLoginAliases) {
+        Promise.resolve(S.db.saveLoginAliases({ [to]: authEmail })).catch(() => {});
+      }
+      return { from, to, authEmail };
     },
     setMode(mode) {
       state.meta.mode = mode;

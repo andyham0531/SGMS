@@ -100,8 +100,7 @@
         </div>
         <div class="plan-quiet">
           <a href="#/dept/planning/list">기획안 목록</a><span class="dot-sep">·</span>
-          <a href="#/teacher">결재함</a><span class="dot-sep">·</span>
-          <a href="#/dept/planning/write">템플릿으로 쓰기</a>
+          <a href="#/teacher">결재함</a>
         </div>`;
     },
 
@@ -344,10 +343,9 @@
 
         <div class="grid grid-3 mt-16">
           <div class="card card-pad">
-            <div class="kicker">기획서 템플릿</div>
-            <div class="stack-16 mt-8">
-              ${["체육 행사", "공연 · 음악회", "캠페인", "환영회"].map((t) => h`<div class="row gap-8"><span class="doc-thumb doc" style="width:26px;height:32px">${icon("doc")}</span><span style="font-size:12px">${t}</span></div>`)}
-            </div>
+            <div class="kicker">공식 서식</div>
+            <div class="helper mt-8">행사 이름만 적으면 「프로젝트 기획안」 공식 서식으로 바로 시작합니다. 양식을 고를 필요가 없어요.</div>
+            <button class="btn btn-secondary btn-sm btn-block mt-12" data-action="proposal-new" ${editable ? "" : "disabled"}>${icon("plus")} 새 기획안</button>
           </div>
           <div class="card card-pad">
             <div class="kicker">최근 승인</div>

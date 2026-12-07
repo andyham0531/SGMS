@@ -644,10 +644,77 @@
   }
 
   /* 학번 + 비밀번호 로그인 (내부적으로 Firebase 이메일/비밀번호) */
+  /* ── 진급·학번 변경 로그인 ─────────────────────────────
+     Firebase Auth 계정은 가입할 때의 `{학번}@seoulart.local` 그대로 남는다.
+     학년도가 바뀌어 학번이 바뀐 학생은 새 학번으로 로그인하므로,
+     새 학번 → 원래 계정 이메일을 `v2_meta/loginAliases`에서 찾아 이어서 로그인한다.
+     (이 문서만 로그인 전에 읽을 수 있다 — 읽기 공개, 쓰기는 학생회만) */
+  const ALIAS_COLLECTION = "v2_meta";
+  const ALIAS_DOC_ID = "loginAliases";
+
+  async function readLoginAliases() {
+    if (!FB.fs) return {};
+    try {
+      const snap = await FB.api.getDoc(FB.api.doc(FB.fs, ALIAS_COLLECTION, ALIAS_DOC_ID));
+      const data = snap.exists() ? snap.data() : null;
+      return (data && data.map && typeof data.map === "object") ? data.map : {};
+    } catch (e) {
+      return {};
+    }
+  }
+
+  /* 새 학번 → 원래 로그인 이메일 (없으면 null) */
+  async function resolveAuthEmail(studentId) {
+    const id = String(studentId || "").trim();
+    if (!id) return null;
+    const map = await readLoginAliases();
+    return map[id] || null;
+  }
+
+  /* 별칭 저장 — 학생회(부서 소속)만 쓸 수 있는 v2_meta 문서에 합쳐 쓴다. */
+  async function saveLoginAliases(patch) {
+    if (!FB.fs || !patch || !Object.keys(patch).length) return null;
+    const cur = await readLoginAliases();
+    const map = Object.assign({}, cur, patch);
+    if (JSON.stringify(map) === JSON.stringify(cur)) return map;
+    await FB.api.setDoc(FB.api.doc(FB.fs, ALIAS_COLLECTION, ALIAS_DOC_ID),
+      clean({ map, updatedAt: nowIso() }), { merge: false });
+    return map;
+  }
+
+  const CREDENTIAL_ERRORS = [
+    "auth/invalid-credential", "auth/invalid-login-credentials",
+    "auth/wrong-password", "auth/user-not-found",
+  ];
+  const isCredentialError = (err) => !!err && CREDENTIAL_ERRORS.includes(err.code);
+
+  /* 새 학번 이메일로 먼저 시도하고, 자격 오류면 원래 계정 이메일로 한 번 더 시도한다.
+     (테스트에서 가짜 signer·lookup을 넣어 같은 흐름을 확인할 수 있게 분리) */
+  async function signInWithFallback(studentId, password, trySignIn, lookupAlias) {
+    const direct = emailForStudentId(studentId);
+    let alias = null;
+    try { alias = await lookupAlias(studentId); } catch (e) { alias = null; }
+    const emails = alias && alias !== direct ? [direct, alias] : [direct];
+    let lastErr = null;
+    for (let i = 0; i < emails.length; i += 1) {
+      try {
+        return await trySignIn(emails[i], password);
+      } catch (err) {
+        lastErr = err;
+        if (!isCredentialError(err)) throw err;
+      }
+    }
+    throw lastErr || new Error("로그인에 실패했어요.");
+  }
+
   async function signIn(studentId, password) {
     if (!FB.auth) throw new Error("Firebase 연결을 기다려 주세요.");
-    const email = emailForStudentId(studentId);
-    return FB.api.signInWithEmailAndPassword(FB.auth, email, password);
+    return signInWithFallback(
+      studentId,
+      password,
+      (email, pw) => FB.api.signInWithEmailAndPassword(FB.auth, email, pw),
+      resolveAuthEmail
+    );
   }
 
   /* 학번 + 비밀번호 회원가입 신청 (Auth 계정 생성) */
@@ -689,6 +756,7 @@
       name: String(payload.name || "").trim(),
       studentId: String(payload.studentId || "").trim(),
       email: user.email || String(payload.email || "").trim(),
+      authEmail: user.email || String(payload.email || "").trim(),
       role: founder ? "admin" : "member",
       position: founder ? "선도부장" : "",
       deptId: founder ? "seondo" : null,
@@ -754,6 +822,9 @@
     flushNow() { return flush(); },
 
     signIn, signUp,
+    signInWithFallback,
+    resolveAuthEmail,
+    saveLoginAliases,
     signOut() { return signOutNow(); },
     applyUser,
     emailForStudentId,
@@ -1912,6 +1983,7 @@
     if (mode === "id") return "‘학번’·‘이름’ 열 인식";
     if (mode === "split") return "‘학년’·‘반’·‘번호’로 학번 조합";
     if (mode === "text") return "텍스트에서 인식";
+    if (mode === "current") return "현재 명렬표 그대로";
     return "5자리 학번·이름 자동 인식";
   };
 
@@ -2492,11 +2564,23 @@
       if (!u) return false;
       return ["president", "admin"].includes(u.role) || this.isDeptHead(u);
     },
+    /* 신분 — 화면·필터가 같은 기준을 쓰도록 한 곳에서 정한다.
+       선생님 · 학생회(부서 소속 또는 회장단) · 일반 학생.
+       예전에 일반 학생이 role 'member'(부서 없음)로 저장된 계정도 학생으로 본다. */
+    roleKind(user) {
+      const u = user || this.me();
+      if (!u) return "student";
+      if (u.role === "teacher") return "teacher";
+      if (u.role === "president" || u.role === "vice" || u.role === "admin") return "council";
+      if (u.deptId) return "council";
+      return "student";
+    },
     /* 화면에 보여 줄 권한 이름 */
     leaderLabel(user) {
       const u = user || this.me();
       if (!u) return "—";
       if (u.role === "teacher") return "교사";
+      if (this.roleKind(u) === "student") return "학생";
       if (u.role === "admin") return "최고 관리자";
       if (u.role === "president") return "전교회장";
       if (this.isDeptHead(u)) return "부장단";
@@ -2546,6 +2630,7 @@
         admin: "최고 관리자",
         teacher: "교사",
         member: "임원",
+        student: "학생",
       }[role] || "구성원";
     },
     canEdit(deptId) {
@@ -2581,7 +2666,8 @@
     approvedUsers() {
       return state.users.filter((u) => u.status === "approved" && !u.transferred);
     },
-    /* 학생회 명단(전출자 포함) — 구성원 화면에서 전출 표시를 위해 */
+    /* 학생회 명단(전출자 포함) — 구성원 화면에서 전출 표시를 위해.
+       일반 학생(role 'student', 부서 없음)은 절대 들어가지 않는다. */
     councilMembers() {
       return state.users.filter(
         (u) => u.status === "approved" && u.role !== "teacher" &&
@@ -2684,6 +2770,11 @@
       const ymd = U.ymd(target);
       return state.timetable.days.find((d) => d.date === ymd) || state.timetable.days[0] || null;
     },
+    /* 우산 목록 — 번호를 숫자로 정렬한다(문자열 정렬이면 1, 10, 11, 2 …로 섞인다). */
+    umbrellaList() {
+      const num = (u) => Number(u && u.number) || 0;
+      return [...(state.seondo.umbrellas || [])].sort((a, b) => num(a) - num(b));
+    },
     umbrellaStats() {
       const list = state.seondo.umbrellas;
       return {
@@ -2698,14 +2789,25 @@
         (u) => u.status === "rent" && u.studentId === String(studentId)
       ) || null;
     },
+    /* 우산 대여 — 로그인한 본인의 학번으로만. 다른 학번으로 대신 빌릴 수 없다.
+       (화면에서 입력칸을 잠그는 것과 별개로 저장 직전에 한 번 더 확인한다) */
     rentUmbrella(studentId, name) {
-      const free = state.seondo.umbrellas.find((u) => u.status === "free");
+      const me = this.me();
+      if (!me || me.status !== "approved") {
+        return { ok: false, reason: "로그인한 재학생만 우산을 빌릴 수 있어요." };
+      }
+      const myId = String(me.studentId || "").trim();
+      const id = String(studentId || "").trim();
+      if (!myId) return { ok: false, reason: "계정에 학번이 없어 대여할 수 없어요. 학생회에 알려 주세요." };
+      if (id !== myId) return { ok: false, reason: "본인 학번으로만 빌릴 수 있어요." };
+      if (this.umbrellaOf(id)) return { ok: false, reason: "이미 대여 중인 우산이 있어요." };
+      const free = this.umbrellaList().find((u) => u.status === "free");
       if (!free) return { ok: false, reason: "대여 가능한 우산이 없습니다." };
       const due = U.day(1);
       Object.assign(free, {
         status: "rent",
-        studentId: String(studentId),
-        name,
+        studentId: id,
+        name: this.nameOf(id) || me.name || name || "",
         due: U.ymd(due),
         overdue: 0,
       });
@@ -2713,7 +2815,15 @@
       return { ok: true, umbrella: free };
     },
     returnUmbrellaOf(studentId) {
-      const u = this.umbrellaOf(studentId);
+      const me = this.me();
+      const id = String(studentId || "").trim();
+      if (!me || me.status !== "approved") {
+        return { ok: false, reason: "로그인한 재학생만 반납할 수 있어요." };
+      }
+      if (this.roleKind(me) !== "council" && id !== String(me.studentId || "").trim()) {
+        return { ok: false, reason: "본인 우산만 반납할 수 있어요." };
+      }
+      const u = this.umbrellaOf(id);
       if (!u) return { ok: false, reason: "대여 중인 우산이 없습니다." };
       const overdue = Math.max(0, Math.round((U.startOfDay(new Date()) - U.startOfDay(u.due)) / U.DAY));
       this.returnUmbrella(u.number);
@@ -2871,9 +2981,10 @@
       u.status = "approved";
       u.verified = true;
       if (verifyOnly) {
+        /* 재학생 인증만 승인 — 부서 없는 일반 학생 권한을 준다. */
         u.deptId = null;
         u.position = "학생";
-        u.role = "member";
+        u.role = "student";
       } else {
         u.deptId = deptId || u.requestedDept || null;
         /* 직책은 부서의 부장·차장뿐이다. 승인 창에서 고른 직책에 부서 이름을 붙인다. */
@@ -3701,13 +3812,8 @@
       p.updatedAt = new Date().toISOString();
       this.save();
     },
-    addProposal({ title, template }) {
-      const templates = {
-        sports: "개회식 → 종목별 경기 → 시상",
-        concert: "오프닝 → 공연 → 마무리 영상",
-        campaign: "설문 → 배포 → 전시",
-        welcome: "학교 소개 → 부서 부스 → 마무리",
-      };
+    /* 새 기획안 — 행사 이름만 받아 공식 「프로젝트 기획안」 서식으로 바로 만든다. */
+    addProposal({ title }) {
       const p = {
         id: U.uid("pl"),
         title: title || "새 기획서",
@@ -3726,7 +3832,7 @@
         sections: {
           purpose: "",
           overview: "",
-          program: templates[template] || "",
+          program: "",
           budget: "",
           safety: "",
           effect: "",
@@ -4029,11 +4135,11 @@
       if (channel.type === "dept") return this.usersInDept(channel.deptId);
       return this.participants(channel).map((id) => this.user(id)).filter(Boolean);
     },
-    /* 대화 상대 후보 — 학생회 임원·선생님(나 제외) */
+    /* 대화 상대 후보 — 학생회 임원·선생님(나 제외). 일반 학생은 들어가지 않는다. */
     chatCandidates() {
       const me = this.me();
       return this.approvedUsers().filter(
-        (u) => u.id !== me?.id && (u.role === "teacher" || !!u.deptId || ["president", "vice", "admin"].includes(u.role))
+        (u) => u.id !== me?.id && this.roleKind(u) !== "student"
       );
     },
     dmWith(otherId) {
@@ -4187,12 +4293,16 @@
     dutyRoster(team) {
       const lunch = this.dutyLunch();
       const ids = (lunch.rosters && lunch.rosters[team]) || [];
-      return ids.filter((id) => state.users.some((u) => u.id === id)).slice(0, lunch.perDay || 2);
+      /* 조원은 학생회 임원(부서 소속)만 — 일반 학생이 섞여 있어도 보여 주지 않는다. */
+      return ids.filter((id) => {
+        const u = state.users.find((x) => x.id === id);
+        return !!u && u.status === "approved" && this.roleKind(u) === "council";
+      }).slice(0, lunch.perDay || 2);
     },
     setDutyRoster(team, ids) {
       const lunch = this.dutyLunch();
       const max = lunch.perDay || 2;
-      const known = new Set(state.users.map((u) => u.id));
+      const known = new Set(state.users.filter((u) => u.status === "approved" && this.roleKind(u) === "council").map((u) => u.id));
       const clean = Array.from(new Set((ids || []).filter((id) => id && known.has(id)))).slice(0, max);
       lunch.rosters[team] = clean;
       lunch.rostersSavedAt = clean.length ? new Date().toISOString() : null;
@@ -4354,6 +4464,92 @@
     saveRoster(map) {
       state.roster = map;
       this.save();
+    },
+
+    /* ── 새 학년도 명렬표 ↔ 기존 계정 잇기 ─────────────────
+       명렬표가 새 학번으로 바뀌면 지금 학번이 새 명렬표에 없는 계정을
+       이름으로 찾아 새 학번으로 이어 준다(비밀번호는 그대로, Auth 계정은 옛 이메일 유지).
+       동명이인은 자동으로 잇지 않고 목록으로 돌려 준다. */
+    rosterLinkPlan(map) {
+      const roster = map || {};
+      const norm = (v) => String(v || "").replace(/\s+/g, "").trim();
+      const has = (id) => Object.prototype.hasOwnProperty.call(roster, String(id));
+      const idsByName = {};
+      Object.keys(roster).forEach((id) => {
+        const key = norm(roster[id]);
+        if (!key) return;
+        (idsByName[key] = idsByName[key] || []).push(String(id));
+      });
+      const targets = state.users.filter((u) =>
+        u.status === "approved" && u.role !== "teacher" && u.studentId && !has(u.studentId)
+      );
+      const byName = {};
+      targets.forEach((u) => {
+        const key = norm(u.name);
+        if (!key) return;
+        (byName[key] = byName[key] || []).push(u);
+      });
+      const links = [];
+      const ambiguous = [];
+      const missing = [];
+      Object.keys(byName).forEach((key) => {
+        const users = byName[key];
+        const ids = (idsByName[key] || []).slice().sort((a, b) => a.localeCompare(b, "en", { numeric: true }));
+        if (!ids.length) {
+          missing.push(...users);
+          return;
+        }
+        if (users.length > 1 || ids.length > 1) {
+          ambiguous.push({ name: users[0].name, users: users.length, ids: ids.length });
+          return;
+        }
+        links.push({ user: users[0], from: String(users[0].studentId), to: ids[0] });
+      });
+      return { links, ambiguous, missing };
+    },
+    /* 계정의 로그인 이메일 — 없으면 가입 당시 만들어진 `{학번}@seoulart.local` */
+    authEmailOf(user, studentId) {
+      if (!user) return null;
+      if (user.authEmail) return String(user.authEmail);
+      if (user.email && /@seoulart\.local$/i.test(String(user.email))) return String(user.email);
+      const id = String(studentId || user.studentId || "").trim();
+      return id ? `${id}@seoulart.local` : null;
+    },
+    applyRosterLinks(plan) {
+      const links = (plan && plan.links) || [];
+      if (!links.length) return { linked: 0, aliases: {} };
+      const aliases = {};
+      links.forEach(({ user, from, to }) => {
+        const authEmail = this.authEmailOf(user, from);
+        if (authEmail) user.authEmail = authEmail;
+        user.prevStudentIds = Array.from(new Set([].concat(user.prevStudentIds || [], [from]).filter(Boolean)));
+        user.studentId = String(to);
+        user.studentIdUpdatedAt = new Date().toISOString();
+        if (authEmail && authEmail !== `${to}@seoulart.local`) aliases[String(to)] = authEmail;
+      });
+      this.save();
+      if (Object.keys(aliases).length && S.db && S.db.saveLoginAliases) {
+        Promise.resolve(S.db.saveLoginAliases(aliases)).catch(() => {});
+      }
+      return { linked: links.length, aliases };
+    },
+    /* 구성원 관리에서 한 사람의 학번을 직접 바꿀 때 — 같은 별칭 규칙을 쓴다. */
+    linkAccountToStudentId(userId, newStudentId, oldStudentId) {
+      const u = this.user(userId);
+      if (!u) return null;
+      const from = String(oldStudentId || "").trim();
+      const to = String(newStudentId || "").trim();
+      if (!to || to === from) return null;
+      const authEmail = this.authEmailOf(u, from);
+      if (authEmail) u.authEmail = authEmail;
+      u.prevStudentIds = Array.from(new Set([].concat(u.prevStudentIds || [], from ? [from] : []).filter(Boolean)));
+      u.studentId = to;
+      u.studentIdUpdatedAt = new Date().toISOString();
+      this.save();
+      if (authEmail && authEmail !== `${to}@seoulart.local` && S.db && S.db.saveLoginAliases) {
+        Promise.resolve(S.db.saveLoginAliases({ [to]: authEmail })).catch(() => {});
+      }
+      return { from, to, authEmail };
     },
     setMode(mode) {
       state.meta.mode = mode;
@@ -6577,9 +6773,14 @@
      ============================================================ */
   S.views.umbrella = function () {
     const stats = store.umbrellaStats();
-    const umbrellas = store.state.seondo.umbrellas;
+    const umbrellas = store.umbrellaList();
+    /* 대여는 로그인한 본인 학번으로만 — 입력칸을 미리 채우고 고칠 수 없게 둔다. */
+    const me = store.me();
+    const mine = me && me.status === "approved" ? String(me.studentId || "").trim() : "";
+    const myName = mine ? (store.nameOf(mine) || me.name || "") : "";
+    const canReturnOthers = !!mine && store.roleKind(me) === "council";
     const lookup = S.ui.umbLookup || null;
-    const rented = lookup ? store.umbrellaOf(lookup.studentId) : null;
+    const rented = mine ? store.umbrellaOf(mine) : (lookup ? store.umbrellaOf(lookup.studentId) : null);
     return h`
       ${UI.pageHead({
         eyebrow: "학생 서비스",
@@ -6605,39 +6806,49 @@
       <div class="split-even mt-16">
         <section class="card card-pad">
           <div class="sec-head">
-            <div><h2>우산 빌리기</h2><div class="sec-sub">학번을 입력하면 이름이 자동으로 채워져요.</div></div>
+            <div><h2>우산 빌리기</h2><div class="sec-sub">${mine ? "로그인한 본인 학번으로만 빌릴 수 있어요." : "로그인하면 본인 학번으로 바로 빌릴 수 있어요."}</div></div>
             <span class="q-ic">${icon("umbrella")}</span>
           </div>
           <div class="field">
             <label class="label" for="umbId">학번</label>
             <div class="input-wrap">
               <span class="input-icon">${icon("user")}</span>
-              <input class="input" id="umbId" inputmode="numeric" maxlength="5" placeholder="예: 20328" autocomplete="off" data-lookup="umb">
-              <span class="input-affix" id="umbLookupAffix"></span>
+              <input class="input" id="umbId" inputmode="numeric" maxlength="5" placeholder="예: 20328" autocomplete="off"
+                value="${mine}" ${mine ? "readonly" : "disabled"} data-lookup="umb" ${mine ? 'aria-readonly="true"' : ""}>
+              <span class="input-affix" id="umbLookupAffix">${mine ? icon("lock") : ""}</span>
             </div>
-            <div class="lookup-result" id="umbLookup">학번을 입력하면 명렬표에서 이름을 확인합니다.</div>
+            <div class="lookup-result ${mine ? "ok" : ""}" id="umbLookup">${mine
+              ? (myName ? `${myName} · 본인 계정으로 대여해요` : "본인 계정으로 대여해요")
+              : "로그인한 본인 학번으로만 대여할 수 있어요."}</div>
           </div>
-          <button class="btn btn-block" data-action="umb-rent" ${!lookup || rented ? "disabled" : ""}>
-            ${rented ? "이미 대여 중이에요" : "우산 대여하기"}
-          </button>
-          ${rented ? h`<div class="callout callout-warn mt-12">${icon("alert")}<div>${rented.number}번 우산을 대여 중입니다. 반납 후 다시 빌릴 수 있어요.</div></div>` : ""}
+          ${mine
+            ? h`<button class="btn btn-block" data-action="umb-rent" ${rented ? "disabled" : ""}>
+                ${rented ? "이미 대여 중이에요" : "우산 대여하기"}
+              </button>
+              ${rented ? h`<div class="callout callout-warn mt-12">${icon("alert")}<div>${rented.number}번 우산을 대여 중입니다. 반납 후 다시 빌릴 수 있어요.</div></div>` : ""}`
+            : h`<button class="btn btn-secondary btn-block" data-action="goto-login">${icon("key")} 로그인하고 빌리기</button>
+              <div class="callout mt-12">${icon("lock")}<div>다른 사람 학번으로 대신 빌릴 수 없도록, 로그인한 본인 학번에만 우산을 대여합니다.</div></div>`}
         </section>
 
         <section class="card card-pad">
           <div class="sec-head">
-            <div><h2>우산 반납하기</h2><div class="sec-sub">반납하면 연체 여부를 바로 확인해 드려요.</div></div>
+            <div><h2>우산 반납하기</h2><div class="sec-sub">${canReturnOthers ? "선도부·회장단은 다른 학생 우산도 반납 처리할 수 있어요." : "반납하면 연체 여부를 바로 확인해 드려요."}</div></div>
             <span class="q-ic">${icon("checkCircle")}</span>
           </div>
           <div class="field">
             <label class="label" for="umbReturnId">학번</label>
             <div class="input-wrap">
               <span class="input-icon">${icon("user")}</span>
-              <input class="input" id="umbReturnId" inputmode="numeric" maxlength="5" placeholder="예: 20328" autocomplete="off" data-lookup="umbReturn">
-              <span class="input-affix" id="umbReturnAffix"></span>
+              <input class="input" id="umbReturnId" inputmode="numeric" maxlength="5" placeholder="예: 20328" autocomplete="off"
+                value="${canReturnOthers ? (S.ui.umbReturnLookup?.studentId || "") : mine}"
+                ${mine && !canReturnOthers ? "readonly" : ""} data-lookup="umbReturn">
+              <span class="input-affix" id="umbReturnAffix">${mine && !canReturnOthers ? icon("lock") : ""}</span>
             </div>
-            <div class="lookup-result" id="umbReturnLookup">대여 기록이 있는 학번만 반납할 수 있어요.</div>
+            <div class="lookup-result" id="umbReturnLookup">${mine && !canReturnOthers
+              ? (store.umbrellaOf(mine) ? `${myName || "본인"} · 대여 기록 확인됨` : "지금 대여 중인 우산이 없어요.")
+              : "대여 기록이 있는 학번만 반납할 수 있어요."}</div>
           </div>
-          <button class="btn btn-secondary btn-block" data-action="umb-return" ${!S.ui.umbReturnLookup ? "disabled" : ""}>우산 반납하기</button>
+          <button class="btn btn-secondary btn-block" data-action="umb-return" ${(mine && !canReturnOthers ? !!store.umbrellaOf(mine) : !!S.ui.umbReturnLookup) ? "" : "disabled"}>우산 반납하기</button>
           <div class="helper mt-8">대여 기록은 선도부에서 확인하며, 개인별 대여 이력은 공개되지 않습니다.</div>
         </section>
       </div>
@@ -8120,7 +8331,7 @@
         ${dmMode ? h`
           <div class="duty-pick mt-12">
             ${deptGroups.map((g) => groupBlock(g.dept.name, g.list, g.dept.id))}
-            ${groupBlock("부서 없음", noDept)}
+            ${groupBlock("회장단", noDept)}
             ${groupBlock("선생님", teachers)}
           </div>` : h`
           <div class="field mt-12">
@@ -8134,7 +8345,7 @@
           </div>
           <div class="duty-pick chat-pick mt-4">
             ${deptGroups.map((g) => groupBlock(g.dept.name, g.list, g.dept.id))}
-            ${groupBlock("부서 없음", noDept)}
+            ${groupBlock("회장단", noDept)}
             ${groupBlock("선생님", teachers)}
           </div>`}`}`,
       footer: dmMode || nobody
@@ -8623,41 +8834,86 @@
 
   function renderMembers(members) {
     const f = S.ui.memberFilter || (S.ui.memberFilter = { q: "", dept: "all", role: "all" });
+    const kindOf = (u) => store.roleKind(u);
+    const counts = {
+      all: members.length,
+      council: members.filter((u) => kindOf(u) === "council").length,
+      student: members.filter((u) => kindOf(u) === "student").length,
+      teacher: members.filter((u) => kindOf(u) === "teacher").length,
+    };
     const list = members.filter((u) => {
-      if (f.dept !== "all" && u.deptId !== f.dept) return false;
+      /* 소속 필터 — 일반 학생 / 선생님 / 학생회 부서 */
+      if (f.dept === "student" && kindOf(u) !== "student") return false;
+      else if (f.dept === "teacher" && kindOf(u) !== "teacher") return false;
+      else if (f.dept !== "all" && f.dept !== "student" && f.dept !== "teacher" && u.deptId !== f.dept) return false;
+      /* 권한 필터 */
       if (f.role === "leader") {
         if (!(u.role === "president" || u.role === "teacher" || store.isDeptHead(u))) return false;
+      } else if (f.role === "council") {
+        if (kindOf(u) !== "council") return false;
+      } else if (f.role === "student") {
+        if (kindOf(u) !== "student") return false;
+      } else if (f.role === "teacher") {
+        if (kindOf(u) !== "teacher") return false;
       } else if (f.role !== "all" && u.role !== f.role) return false;
-      if (f.q && !(u.name + u.email + u.studentId).toLowerCase().includes(f.q.toLowerCase())) return false;
+      if (f.q && !(u.name + u.email + (u.studentId || "")).toLowerCase().includes(f.q.toLowerCase())) return false;
       return true;
     });
+    /* 학번 오름차순(1학년 → 3학년, 번호순). 학번이 없는 교사·계정은 뒤로. */
+    const idKey = (u) => String(u.studentId || "").replace(/\D/g, "");
+    list.sort((a, b) => {
+      const x = idKey(a), y = idKey(b);
+      if (!x && !y) return String(a.name).localeCompare(String(b.name), "ko");
+      if (!x) return 1;
+      if (!y) return -1;
+      return x.localeCompare(y, "en", { numeric: true });
+    });
+    const deptLabel = (u) => {
+      const kind = kindOf(u);
+      if (kind === "teacher") return h`<span class="badge badge-neutral">선생님</span>`;
+      if (kind === "student") return h`<span class="badge badge-neutral">일반 학생</span>`;
+      const d = store.dept(u.deptId);
+      return d ? h`<span class="badge badge-dept" data-dept="${d.id}"><span class="dot"></span>${d.name}</span>` : h`<span class="badge badge-info">회장단</span>`;
+    };
     return h`
       <div class="row gap-8 mb-16" style="flex-wrap:wrap">
         <div class="input-wrap" style="flex:1;min-width:200px">
           <span class="input-icon">${icon("search")}</span>
           <input class="input" id="memberSearch" placeholder="이름 · 학번 · 이메일 검색" value="${f.q}" data-filter="member">
         </div>
-        <select class="select" id="memberDept" style="width:150px" data-filter-select="memberDept">
-          <option value="all">전체 부서</option>
+        <select class="select" id="memberDept" style="width:170px" data-filter-select="memberDept">
+          <option value="all">전체 소속</option>
+          <option value="council" disabled>— 학생회 —</option>
           ${store.state.departments.map((d) => h`<option value="${d.id}" ${f.dept === d.id ? "selected" : ""}>${d.name}</option>`)}
+          <option value="student" ${f.dept === "student" ? "selected" : ""}>일반 학생</option>
+          <option value="teacher" ${f.dept === "teacher" ? "selected" : ""}>선생님</option>
         </select>
         <select class="select" id="memberRole" style="width:150px" data-filter-select="memberRole">
           <option value="all">전체 권한</option>
           <option value="leader" ${f.role === "leader" ? "selected" : ""}>부장단</option>
+          <option value="council" ${f.role === "council" ? "selected" : ""}>학생회 임원</option>
+          <option value="student" ${f.role === "student" ? "selected" : ""}>일반 학생</option>
+          <option value="teacher" ${f.role === "teacher" ? "selected" : ""}>선생님</option>
           <option value="president" ${f.role === "president" ? "selected" : ""}>전교회장</option>
           <option value="vice" ${f.role === "vice" ? "selected" : ""}>전교부회장</option>
-          <option value="member" ${f.role === "member" ? "selected" : ""}>임원</option>
-          <option value="teacher" ${f.role === "teacher" ? "selected" : ""}>교사</option>
         </select>
         <span class="badge badge-neutral">${list.length}명</span>
       </div>
 
-      <div class="card table-wrap">
+      <div class="chip-row member-kinds">
+        <button class="chip chip-sm ${f.dept === "all" && f.role === "all" ? "is-active" : ""}" data-action="member-kind" data-arg="all">전체 <span class="count">${counts.all}</span></button>
+        <button class="chip chip-sm ${f.role === "council" ? "is-active" : ""}" data-action="member-kind" data-arg="council">학생회 <span class="count">${counts.council}</span></button>
+        <button class="chip chip-sm ${f.role === "student" || f.dept === "student" ? "is-active" : ""}" data-action="member-kind" data-arg="student">일반 학생 <span class="count">${counts.student}</span></button>
+        <button class="chip chip-sm ${f.role === "teacher" || f.dept === "teacher" ? "is-active" : ""}" data-action="member-kind" data-arg="teacher">선생님 <span class="count">${counts.teacher}</span></button>
+      </div>
+
+      <div class="card table-wrap mt-12">
         <table class="table">
-          <thead><tr><th>구성원</th><th>부서</th><th>직책</th><th>권한</th><th>최근 활동</th><th></th></tr></thead>
+          <thead><tr><th>구성원</th><th>소속</th><th>직책</th><th>권한</th><th>최근 활동</th><th></th></tr></thead>
           <tbody>
-            ${list.map((u) => {
+            ${list.length ? list.map((u) => {
               const d = store.dept(u.deptId);
+              const kind = kindOf(u);
               return h`
                 <tr>
                   <td>
@@ -8666,17 +8922,17 @@
                       <div><div class="n">${u.name}${u.id === store.me().id ? U.raw(' <span class="badge badge-info">나</span>') : ""}${u.transferred ? U.raw(' <span class="badge badge-neutral">전출</span>') : ""}</div><div class="e">${u.studentId || (u.role === "teacher" ? "교사" : "학번 비공개")}${u.email ? " · " + u.email : ""}</div></div>
                     </div>
                   </td>
-                  <td>${d ? h`<span class="badge badge-dept" data-dept="${d.id}"><span class="dot"></span>${d.name}</span>` : h`<span class="faint">—</span>`}</td>
-                  <td>${u.position || "—"}</td>
-                  <td>${UI.badge("approved", store.leaderLabel(u))}</td>
+                  <td>${deptLabel(u)}</td>
+                  <td>${kind === "student" ? h`<span class="faint">—</span>` : (u.position || "—")}</td>
+                  <td>${UI.badge(kind === "student" ? "neutral" : "approved", store.leaderLabel(u))}</td>
                   <td class="faint" style="font-size:11.5px">${U.relative(u.lastActive)}</td>
-                  <td class="num"><button class="btn-icon" data-action="member-edit" data-arg="${u.id}" aria-label="수정">${icon("more")}</button></td>
+                  <td class="num"><button class="btn-icon" data-action="member-edit" data-arg="${u.id}" aria-label="${u.name} 정보 수정">${icon("more")}</button></td>
                 </tr>`;
-            })}
+            }) : h`<tr><td colspan="6" style="padding:22px;text-align:center" class="faint">조건에 맞는 구성원이 없어요.</td></tr>`}
           </tbody>
         </table>
       </div>
-      <div class="callout mt-16">${icon("users")}<div>부서 이동과 직책 변경은 여기서 바로 처리됩니다. 학년도가 바뀌면 새 명렬표를 올리고 부서를 일괄 교체할 수 있어요.</div></div>
+      <div class="callout mt-16">${icon("users")}<div>일반 학생은 학생 앱만 쓰고, 학생회 부서를 배정하면 워크스페이스·선도·승인 기능이 함께 열립니다. 학년도가 바뀌면 새 명렬표를 올리고 부서를 일괄 교체할 수 있어요.</div></div>
     `;
   }
 
@@ -8748,14 +9004,174 @@
   }
 
   /* ── 명렬표 관리 (별도 탭) ─────────────────────────── */
-  /* ── 명렬표 관리 (별도 탭) ─────────────────────────── */
+
+  /* 저장된 명렬표 관리 상태 — 검색어 · 학년 필터 · 더 보기 수 · 편집/삭제 중인 행.
+     화면은 상태가 바뀔 때마다 다시 그려지므로(검색 입력·Firestore 동기화) 이런 값은
+     S.ui 에 둔다. 입력 중인 값도 여기에 적어 두어 다시 그려도 사라지지 않는다. */
+  const RM_PAGE = 40;
+  const RM_MORE = 120;
+
+  function mgrState() {
+    const m = (S.ui.rosterMgr = S.ui.rosterMgr || {});
+    if (typeof m.q !== "string") m.q = "";
+    if (!m.grade) m.grade = "all";
+    if (!m.limit) m.limit = RM_PAGE;
+    if (m.edit === undefined) m.edit = null;
+    if (m.confirm === undefined) m.confirm = null;
+    if (typeof m.addId !== "string") m.addId = "";
+    if (typeof m.addName !== "string") m.addName = "";
+    if (m.flash === undefined) m.flash = null;
+    if (m.reveal === undefined) m.reveal = null;
+    if (typeof m.scroll !== "number") m.scroll = 0;
+    return m;
+  }
+
+  /* 5자리 학번의 첫 숫자가 학년이다 (20328 → 2학년). 그 밖의 형식은 ‘기타’. */
+  function gradeOf(id) {
+    const s = String(id || "");
+    return /^\d{5}$/.test(s) ? s.charAt(0) : "etc";
+  }
+
+  /* app.js의 버튼 동작(수정·추가·삭제)이 같은 상태와 규칙을 쓰도록 내보낸다. */
+  S.rosterManage = { state: mgrState, gradeOf, page: RM_PAGE, more: RM_MORE };
+
+  function rosterRow(rec, m) {
+    const editing = !!m.edit && m.edit.original === rec.id;
+    const asking = m.confirm === rec.id;
+    const flash = m.flash === rec.id;
+    if (editing) {
+      return h`
+        <div class="rm-row is-editing ${flash ? "is-flash" : ""}" data-row="${rec.id}" role="row">
+          <div class="rm-edit">
+            <input class="input rm-in-id" id="rosterEditId" value="${m.edit.id}" inputmode="numeric" maxlength="5" autocomplete="off" aria-label="학번">
+            <input class="input rm-in-name" id="rosterEditName" value="${m.edit.name}" maxlength="20" autocomplete="off" aria-label="이름">
+            <div class="rm-edit-btns">
+              <button class="btn btn-sm" data-action="roster-edit-save" data-arg="${rec.id}">${icon("check")} 저장</button>
+              <button class="btn btn-ghost btn-sm" data-action="roster-edit-cancel">취소</button>
+            </div>
+          </div>
+        </div>`;
+    }
+    return h`
+      <div class="rm-row ${asking ? "is-confirm" : ""} ${flash ? "is-flash" : ""}" data-row="${rec.id}" role="row">
+        <span class="rm-id">${rec.id}</span>
+        <span class="rm-name">${rec.name || h`<span class="faint">이름 없음</span>`}</span>
+        <span class="rm-actions">
+          ${asking
+            ? h`<span class="rm-ask">지울까요?</span>
+                <button class="btn btn-danger btn-sm" data-action="roster-delete-confirm" data-arg="${rec.id}">삭제</button>
+                <button class="btn btn-ghost btn-sm" data-action="roster-delete-cancel">취소</button>`
+            : h`<button class="btn btn-ghost btn-sm" data-action="roster-edit" data-arg="${rec.id}" aria-label="${rec.id} ${rec.name} 수정">${icon("edit")} 수정</button>
+                <button class="btn btn-ghost btn-sm rm-del" data-action="roster-delete" data-arg="${rec.id}" aria-label="${rec.id} ${rec.name} 삭제">${icon("trash")} 삭제</button>`}
+        </span>
+      </div>`;
+  }
+
+  /* 저장된 명렬표 — 검색·학년 필터·인라인 수정·삭제·1명 추가.
+     400명이 넘어도 화면이 무거워지지 않도록 처음 40명만 그리고
+     ‘더 보기’로 120명씩 이어 붙인다(목록 안에서만 스크롤). */
+  function rosterManageCard(size) {
+    const st = store.state;
+    const m = mgrState();
+    const ids = Object.keys(st.roster || {});
+    const byGrade = { all: ids.length };
+    ids.forEach((id) => {
+      const g = gradeOf(id);
+      byGrade[g] = (byGrade[g] || 0) + 1;
+    });
+    const q = m.q.trim().toLowerCase();
+    let rows = ids.map((id) => ({ id, name: String(st.roster[id] == null ? "" : st.roster[id]) }));
+    if (m.grade !== "all") rows = rows.filter((r) => gradeOf(r.id) === m.grade);
+    if (q) rows = rows.filter((r) => r.id.toLowerCase().indexOf(q) >= 0 || r.name.toLowerCase().indexOf(q) >= 0);
+    rows.sort((a, b) => a.id.localeCompare(b.id, "en", { numeric: true }));
+    const shown = rows.slice(0, m.limit);
+    const chips = [["all", "전체", byGrade.all], ["1", "1학년", byGrade["1"] || 0], ["2", "2학년", byGrade["2"] || 0], ["3", "3학년", byGrade["3"] || 0]];
+    if (byGrade.etc) chips.push(["etc", "기타", byGrade.etc]);
+
+    /* 다시 그린 뒤 목록 스크롤 위치를 되살리고, 방금 고친 행은 그 자리로 데려간다. */
+    const revealId = m.reveal;
+    m.reveal = null;
+    S.app.after(() => {
+      const box = U.qs(".rm-list");
+      if (!box) return;
+      if (revealId) {
+        const row = box.querySelector(`.rm-row[data-row="${revealId}"]`);
+        if (row) {
+          const offset = row.getBoundingClientRect().top - box.getBoundingClientRect().top;
+          box.scrollTop = Math.max(0, box.scrollTop + offset - Math.max(0, (box.clientHeight - row.offsetHeight) / 2));
+        }
+      } else if (m.scroll) {
+        box.scrollTop = m.scroll;
+      }
+    });
+
+    return h`
+      <section class="card card-roster-mgr mt-16" id="rosterManage">
+        <div class="card-head">
+          <div>
+            <h2 class="section-title">저장된 명렬표</h2>
+            <div class="section-desc">지금 저장된 ${size}명입니다. 이름·학번을 바로 고치거나 지우고, 빠진 학생을 넣을 수 있어요. 바꾸면 바로 저장됩니다.</div>
+          </div>
+          <span class="badge ${size ? "badge-ok" : "badge-warn"}">${size}명</span>
+        </div>
+        <div class="card-body">
+          <div class="rm-add">
+            <div class="rm-add-row">
+              <input class="input rm-add-id" id="rosterAddId" inputmode="numeric" maxlength="5" autocomplete="off" placeholder="학번" value="${m.addId}" aria-label="추가할 학생 학번 5자리">
+              <input class="input rm-add-name" id="rosterAddName" maxlength="20" autocomplete="off" placeholder="이름" value="${m.addName}" aria-label="추가할 학생 이름">
+              <button class="btn btn-sm rm-add-btn" data-action="roster-add">${icon("plus")} 추가</button>
+            </div>
+            <div class="helper mt-8">전학생·빠진 학생을 엑셀 없이 한 명씩 넣습니다. <b>학번 5자리</b>와 이름을 적고 <b>추가</b>를 누르세요.</div>
+          </div>
+
+          <div class="rm-tools">
+            <div class="input-wrap rm-search">
+              <span class="input-icon">${icon("search")}</span>
+              <input class="input" id="rosterSearch" autocomplete="off" placeholder="이름 · 학번 검색" value="${m.q}" data-filter="roster-manage" aria-label="명렬표에서 이름 또는 학번 검색">
+            </div>
+            <div class="chip-row">
+              ${chips.map(([key, label, count]) => h`
+                <button class="chip chip-sm ${m.grade === key ? "is-active" : ""}" data-action="roster-grade" data-arg="${key}" aria-pressed="${m.grade === key ? "true" : "false"}">
+                  ${label}<span class="count">${count}</span>
+                </button>`)}
+            </div>
+            <button class="btn btn-secondary btn-sm rm-load" data-action="roster-load-current">${icon("edit")} 현재 명렬표 불러와 일괄 수정</button>
+          </div>
+
+          ${size === 0
+            ? h`<div class="mt-12">${UI.empty("users", "아직 명렬표가 없어요", "아래 ‘명렬표 올리기’에서 엑셀을 올리거나, 위에서 한 명씩 추가해 주세요.")}</div>`
+            : rows.length === 0
+              ? h`<div class="rm-none">
+                  <span>${q ? `“${m.q.trim()}”에 맞는 학생이 없어요` : "이 학년에는 학생이 없어요"}</span>
+                  <button class="btn btn-secondary btn-sm" data-action="roster-search-clear">검색·필터 지우기</button>
+                </div>`
+              : h`
+                <div class="rm-list" role="table" aria-label="저장된 명렬표">
+                  <div class="rm-head" role="row">
+                    <span role="columnheader">학번</span><span role="columnheader">이름</span><span class="rm-head-act" role="columnheader">관리</span>
+                  </div>
+                  ${shown.map((rec) => rosterRow(rec, m))}
+                </div>
+                <div class="rm-foot">
+                  <span class="helper">${rows.length === size ? `${size}명 중 ${shown.length}명 표시` : `검색 결과 ${rows.length}명 중 ${shown.length}명 표시`}</span>
+                  ${rows.length > shown.length
+                    ? h`<button class="btn btn-secondary btn-sm" data-action="roster-more">더 보기 (외 ${rows.length - shown.length}명)</button>`
+                    : ""}
+                </div>`}
+        </div>
+      </section>`;
+  }
+
   S.views.adminRoster = function () {
     const blocked = guard();
     if (blocked) return blocked;
     const st = store.state;
-    const size = Object.keys(st.roster).length;
+    const size = Object.keys(st.roster || {}).length;
     const previewMap = S.ui.rosterPreview || null;
-    const entries = previewMap ? Object.entries(previewMap) : [];
+    /* 미리보기도 학번 숫자 오름차순 — 붙여넣은 순서와 상관없이 1학년 → 3학년, 번호순 */
+    const entries = previewMap
+      ? Object.entries(previewMap).sort((a, b) => String(a[0]).localeCompare(String(b[0]), "en", { numeric: true }))
+      : [];
     const meta = S.ui.rosterMeta || null;
     const stats = meta && meta.stats ? meta.stats : null;
     const skipped = stats ? (stats.empty || 0) + (stats.skipped || 0) : 0;
@@ -8768,7 +9184,7 @@
       ${UI.pageHead({
         eyebrow: "관리자 콘솔",
         title: "명렬표 관리",
-        sub: "엑셀을 올리면 ‘학번,이름’ CSV로 정리합니다. 저장하면 가입 신청 시 이름이 자동으로 채워집니다.",
+        sub: "저장된 명렬표를 바로 고치고, 엑셀을 올려 한 번에 교체할 수 있습니다. 저장하면 가입 신청 시 이름이 자동으로 채워집니다.",
         actions: h`<a class="btn btn-secondary btn-sm" href="#/admin/years">${icon("arrowLeft")} 학년도</a>`,
       })}
       <div class="grid grid-stats">
@@ -8777,6 +9193,8 @@
         ${UI.stat({ label: "가입 신청 자동완성", value: "정상", sub: "학번 → 이름", iconName: "checkCircle", tone: "soft-ok" })}
         ${UI.stat({ label: "보관 위치", value: "Firestore", sub: "GitHub에 올리지 않음", iconName: "lock" })}
       </div>
+
+      ${rosterManageCard(size)}
 
       <div class="split-main mt-16">
         <div class="stack-16">
@@ -8798,7 +9216,7 @@
               <textarea class="textarea roster-text" id="rosterText" rows="8" spellcheck="false" aria-label="정리된 명렬표 CSV" placeholder="엑셀을 올리면 여기에 ‘학번,이름’으로 정리됩니다.
 20101,김도윤
 20102,서예준">${csvText}</textarea>
-              <div class="helper mt-8">저장 전에 여기서 직접 고칠 수 있습니다. 한 줄에 <b>학번,이름</b> 하나씩.</div>
+              <div class="helper mt-8">저장 전에 여기서 직접 고칠 수 있습니다. 한 줄에 <b>학번,이름</b> 하나씩. 위의 <b>현재 명렬표 불러와 일괄 수정</b>을 누르면 지금 명렬표가 여기에 채워집니다.</div>
             </div>
 
             <div class="roster-actions mt-12">
@@ -8842,7 +9260,7 @@
               </div>` : ""}
               <div class="roster-save-foot mt-12">
                 <button class="btn btn-sm" data-action="roster-save">${icon("check")} 이 명렬표로 저장</button>
-                <span class="helper">저장하면 가입 신청 자동완성·선도부 조회에 바로 반영됩니다.</span>
+                <span class="helper">저장하면 <b>지금 명렬표를 이 내용으로 통째로 바꿉니다</b>. 가입 신청 자동완성·선도부 조회에 바로 반영됩니다.</span>
               </div>
             </section>` : ""}
         </div>
@@ -8868,6 +9286,7 @@
               ${UI.kv("내려받기", "엑셀(.xlsx) · CSV")}
               ${UI.kv("저장 위치", "Firestore v2_roster")}
             </div>
+            <button class="btn btn-secondary btn-sm btn-block mt-12" data-action="roster-load-current">${icon("edit")} 일괄 수정으로 불러오기</button>
             <div class="callout callout-warn mt-12">${icon("lock")}<div>명렬표는 <b>Firestore v2_roster</b>에만 저장되고, 로그인한 사용자만 조회할 수 있습니다. 공개 저장소에는 올리지 않습니다.</div></div>
           </section>
           <div class="callout">${icon("info")}<div>저장하면 가입 신청 화면의 자동완성과 선도부 기록 조회에 즉시 반영됩니다.</div></div>
@@ -9428,7 +9847,8 @@
       }
 
       if (tab === "umbrella") {
-        const overdue = st.umbrellas.filter((u) => u.overdue > 0);
+        const umbrellaList = store.umbrellaList();
+        const overdue = umbrellaList.filter((u) => u.overdue > 0);
         return h`
 
           <div class="split-main mt-16">
@@ -9439,7 +9859,7 @@
               </div>
               <div class="card-body" style="padding-top:10px">
                 <div class="umbrella-grid">
-                  ${st.umbrellas.map((u) => h`
+                  ${umbrellaList.map((u) => h`
                     <div class="umbrella ${u.status === "rent" ? (u.overdue ? "overdue" : "rented") : ""}">
                       <div class="no"><span>${u.number}번</span><span class="dot" style="width:5px;height:5px;border-radius:50%;background:currentColor"></span></div>
                       <div class="st">${u.status === "free" ? "대여 가능" : u.name + " · " + (u.overdue ? "연체 " + u.overdue + "일" : U.dateLabel(u.due) + " 반납")}</div>
@@ -9472,7 +9892,7 @@
             <table class="table">
               <thead><tr><th>번호</th><th>학생</th><th>학번</th><th>대여</th><th>반납 기한</th><th>상태</th></tr></thead>
               <tbody>
-                ${st.umbrellas.filter((u) => u.status === "rent").map((u) => h`
+                ${umbrellaList.filter((u) => u.status === "rent").map((u) => h`
                   <tr>
                     <td class="t-strong">${u.number}번</td>
                     <td>${u.name}</td>
@@ -11487,8 +11907,7 @@
         </div>
         <div class="plan-quiet">
           <a href="#/dept/planning/list">기획안 목록</a><span class="dot-sep">·</span>
-          <a href="#/teacher">결재함</a><span class="dot-sep">·</span>
-          <a href="#/dept/planning/write">템플릿으로 쓰기</a>
+          <a href="#/teacher">결재함</a>
         </div>`;
     },
 
@@ -11731,10 +12150,9 @@
 
         <div class="grid grid-3 mt-16">
           <div class="card card-pad">
-            <div class="kicker">기획서 템플릿</div>
-            <div class="stack-16 mt-8">
-              ${["체육 행사", "공연 · 음악회", "캠페인", "환영회"].map((t) => h`<div class="row gap-8"><span class="doc-thumb doc" style="width:26px;height:32px">${icon("doc")}</span><span style="font-size:12px">${t}</span></div>`)}
-            </div>
+            <div class="kicker">공식 서식</div>
+            <div class="helper mt-8">행사 이름만 적으면 「프로젝트 기획안」 공식 서식으로 바로 시작합니다. 양식을 고를 필요가 없어요.</div>
+            <button class="btn btn-secondary btn-sm btn-block mt-12" data-action="proposal-new" ${editable ? "" : "disabled"}>${icon("plus")} 새 기획안</button>
           </div>
           <div class="card card-pad">
             <div class="kicker">최근 승인</div>
@@ -13709,7 +14127,7 @@
           const u = store.approve(arg, { verifyOnly: true });
           UI.closeAll();
           S.app.refresh();
-          UI.toast(`${u.name}님을 재학생으로 승인했어요 (부서 미배정)`);
+          UI.toast(`${u.name}님을 일반 학생으로 승인했어요 (부서 미배정)`);
         },
       });
       return;
@@ -13717,7 +14135,7 @@
     const u = store.approve(arg, { verifyOnly: true });
     UI.closeAll();
     S.app.refresh();
-    UI.toast(`${u.name}님의 재학생 인증을 승인하고 사진을 삭제했어요`);
+    UI.toast(`${u.name}님을 일반 학생으로 승인하고 사진을 삭제했어요`);
   };
   A["apply-find"] = () => {
     const id = U.byId("suId")?.value.trim();
@@ -13960,20 +14378,26 @@
 
   /* 우산 */
   A["umb-rent"] = () => {
-    const l = S.ui.umbLookup;
-    if (!l) return UI.toast("학번을 먼저 확인해 주세요", "warn");
-    if (store.umbrellaOf(l.studentId)) return UI.toast("이미 대여 중인 우산이 있어요", "warn");
-    const res = store.rentUmbrella(l.studentId, l.name);
+    /* 대여는 로그인한 본인 학번으로만 — 입력칸 값이 아니라 계정의 학번을 쓴다. */
+    const me = store.me();
+    const id = me && me.status === "approved" ? String(me.studentId || "").trim() : "";
+    if (!id) return UI.toast("로그인한 재학생만 우산을 빌릴 수 있어요", "warn");
+    if (store.umbrellaOf(id)) return UI.toast("이미 대여 중인 우산이 있어요", "warn");
+    const name = store.nameOf(id) || me.name || "";
+    const res = store.rentUmbrella(id, name);
     if (!res.ok) return UI.toast(res.reason, "warn");
-    UI.toast(`${l.name} · ${res.umbrella.number}번 우산을 대여했어요`);
+    UI.toast(`${res.umbrella.name || name} · ${res.umbrella.number}번 우산을 대여했어요`);
     S.ui.umbLookup = null;
     S.ui.umbReturnLookup = null;
     S.app.refresh();
   };
   A["umb-return"] = () => {
-    const l = S.ui.umbReturnLookup;
-    if (!l) return UI.toast("학번을 먼저 확인해 주세요", "warn");
-    const res = store.returnUmbrellaOf(l.studentId);
+    const me = store.me();
+    const mine = me && me.status === "approved" ? String(me.studentId || "").trim() : "";
+    const canOthers = !!mine && store.roleKind(me) === "council";
+    const id = canOthers ? (S.ui.umbReturnLookup?.studentId || "") : mine;
+    if (!id) return UI.toast(canOthers ? "반납할 학번을 먼저 확인해 주세요" : "로그인한 재학생만 우산을 반납할 수 있어요", "warn");
+    const res = store.returnUmbrellaOf(id);
     if (!res.ok) return UI.toast(res.reason, "warn");
     UI.toast(res.overdue ? `${res.umbrella.number}번 우산 반납 · ${res.overdue}일 연체` : `${res.umbrella.number}번 우산을 반납했어요`, res.overdue ? "warn" : "ok");
     S.ui.umbReturnLookup = null;
@@ -14070,11 +14494,12 @@
       if (t === team) return;
       store.dutyRoster(t).forEach((id) => { busyIn[id] = t; });
     });
+    /* 학생회 활동 목록에는 부서에 소속된 승인 임원만 올린다.
+       일반 학생이나 부서 없는 계정은 여기에 뜨지 않는다. */
     const groups = store.state.departments.map((dept) => ({
       dept,
-      list: store.usersInDept(dept.id),
+      list: store.usersInDept(dept.id).filter((u) => store.roleKind(u) === "council"),
     })).filter((g) => g.list.length);
-    const unassigned = store.approvedUsers().filter((u) => !u.deptId && u.role !== "teacher");
     UI.modal({
       title: `${team} 조원 — ${dayName}요일 급식선도`,
       desc: `${max}명까지 정할 수 있어요. 저장하면 ${team}가 서는 모든 주에 그대로 적용되고, 다음에 바꿀 때까지 유지됩니다.`,
@@ -14091,16 +14516,7 @@
                   <span class="dp-name">${u.name}<em>${busyIn[u.id] && !chosen.has(u.id) ? busyIn[u.id] + " 소속" : u.position}</em></span>
                 </label>`)}
             </div>`)}
-          ${unassigned.length ? h`
-            <div class="dp-group">
-              <div class="dp-label"><span class="dot"></span>부서 없음</div>
-              ${unassigned.map((u) => h`
-                <label class="dp-row ${busyIn[u.id] && !chosen.has(u.id) ? "is-busy" : ""}">
-                  <input type="checkbox" value="${u.id}" ${chosen.has(u.id) ? "checked" : ""} ${busyIn[u.id] && !chosen.has(u.id) ? "disabled" : ""}>
-                  ${UI.avatar(u, "avatar-sm")}
-                  <span class="dp-name">${u.name}<em>${busyIn[u.id] && !chosen.has(u.id) ? busyIn[u.id] + " 소속" : (u.position || "학생회")}</em></span>
-                </label>`)}
-            </div>` : ""}
+          ${groups.length ? "" : h`<div class="callout">${icon("info")}<div>아직 부서에 배정된 학생회 임원이 없어요. 구성원 관리에서 부서를 배정하면 여기에 표시됩니다.</div></div>`}
         </div>`,
       footer: h`
         <button class="btn btn-secondary" data-modal-close="1">취소</button>
@@ -14473,25 +14889,24 @@
   /* ── 기획부 ──────────────────────────────────────────── */
   A["proposal-new"] = () => {
     UI.modal({
-      title: "새 기획서",
-      desc: "템플릿을 고르면 기본 목차가 채워집니다.",
+      title: "새 기획안",
+      desc: "행사 이름만 적으면 공식 「프로젝트 기획안」 서식으로 바로 만들어집니다.",
       body: h`
-        <div class="field"><label class="label" for="npTitle">행사 이름</label><input class="input" id="npTitle" placeholder="예: 신입생 환영회"></div>
-        <div class="field"><label class="label" for="npTemplate">템플릿</label>
-          <select class="select" id="npTemplate">
-            <option value="sports">체육 행사</option>
-            <option value="concert">공연 · 음악회</option>
-            <option value="campaign">캠페인</option>
-            <option value="welcome">환영회</option>
-          </select>
+        <div class="field"><label class="label" for="npTitle">행사 이름</label>
+          <input class="input" id="npTitle" placeholder="예: 신입생 환영회" autocomplete="off">
+          <div class="helper">만들면 바로 작성 화면이 열립니다. 담당교사·일정·내용은 그 화면에서 채우세요.</div>
         </div>`,
-      footer: `<button class="btn btn-secondary" data-modal-close="1">취소</button><button class="btn" data-action="proposal-create">기획서 만들기</button>`,
+      footer: `<button class="btn btn-secondary" data-modal-close="1">취소</button><button class="btn" data-action="proposal-create">기획안 만들기</button>`,
+      onMount(wrap) {
+        const el = wrap.querySelector("#npTitle");
+        if (el) el.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); A["proposal-create"](); } });
+      },
     });
   };
   A["proposal-create"] = () => {
     const title = U.byId("npTitle")?.value.trim();
     if (!title) return UI.toast("행사 이름을 입력해 주세요", "warn");
-    const p = store.addProposal({ title, template: U.byId("npTemplate").value });
+    const p = store.addProposal({ title });
     UI.closeModal();
     S.router.go(`dept/planning/${p.id}`);
     S.app.refresh();
@@ -15053,6 +15468,15 @@
     S.app.refresh();
     UI.toast("가입을 거부했어요");
   };
+  /* 구성원 관리 — 신분 칩(전체 / 학생회 / 일반 학생 / 선생님) */
+  A["member-kind"] = (arg) => {
+    const f = (S.ui.memberFilter = S.ui.memberFilter || { q: "", dept: "all", role: "all" });
+    if (arg === "council") { f.dept = "all"; f.role = "council"; }
+    else if (arg === "student") { f.dept = "student"; f.role = "all"; }
+    else if (arg === "teacher") { f.dept = "teacher"; f.role = "all"; }
+    else { f.dept = "all"; f.role = "all"; }
+    S.app.refresh();
+  };
   A["member-edit"] = (arg) => {
     const u = store.user(arg);
     if (!u) return;
@@ -15060,10 +15484,16 @@
       title: `${u.name} 정보`,
       desc: u.email,
       body: h`
-        <div class="field"><label class="label" for="meDept">부서</label>
-          <select class="select" id="meDept"><option value="">부서 없음</option>
-            ${store.state.departments.map((d) => h`<option value="${d.id}" ${u.deptId === d.id ? "selected" : ""}>${d.name}</option>`)}
+        <div class="field"><label class="label" for="meStudentId">학번</label>
+          <input class="input" id="meStudentId" inputmode="numeric" maxlength="5" value="${u.studentId || ""}" placeholder="예: 20328" autocomplete="off">
+          <div class="helper">학번을 바꾸면 그 학번으로 로그인해도 같은 계정으로 이어집니다(비밀번호 그대로).</div>
+        </div>
+        <div class="field"><label class="label" for="meDept">소속</label>
+          <select class="select" id="meDept">
+            <option value="" ${u.deptId ? "" : "selected"}>일반 학생 (부서 없음)</option>
+            ${store.state.departments.map((d) => h`<option value="${d.id}" ${u.deptId === d.id ? "selected" : ""}>학생회 · ${d.name}</option>`)}
           </select>
+          <div class="helper">학생회 부서를 고르면 학생회 워크스페이스가 열리고, ‘일반 학생’이면 학생 앱만 씁니다.</div>
         </div>
         <div class="field"><label class="label" for="mePosition">직책</label>
           <input class="input" id="mePosition" list="mePositions" value="${u.position || ""}" placeholder="예: 선도부 차장">
@@ -15071,19 +15501,38 @@
         </div>
         <div class="field"><label class="label" for="meRole">권한</label>
           <select class="select" id="meRole">
-            <option value="member" ${u.role === "member" ? "selected" : ""}>구성원</option>
-            <option value="vice" ${u.role === "vice" ? "selected" : ""}>관리자</option>
+            <option value="student" ${u.role === "student" || (!u.deptId && u.role === "member") ? "selected" : ""}>일반 학생</option>
+            <option value="member" ${u.deptId && u.role === "member" ? "selected" : ""}>학생회 임원</option>
+            <option value="vice" ${u.role === "vice" ? "selected" : ""}>관리자 (전체 열람)</option>
+            ${u.role === "teacher" ? h`<option value="teacher" selected>선생님</option>` : ""}
           </select>
+          <div class="helper">‘일반 학생’은 학생 앱만, ‘학생회 임원’은 학생회 워크스페이스까지 씁니다.</div>
         </div>`,
       footer: `<button class="btn btn-secondary" data-modal-close="1">취소</button><button class="btn" data-action="member-save" data-arg="${u.id}">저장</button>`,
     });
   };
   A["member-save"] = (arg) => {
+    const u = store.user(arg);
+    const deptId = U.byId("meDept").value || null;
+    const role = U.byId("meRole").value;
+    const position = U.byId("mePosition").value.trim();
+    const oldId = String(u?.studentId || "").trim();
+    const typedId = (U.byId("meStudentId")?.value || "").replace(/\D/g, "").slice(0, 5);
+    /* 소속과 권한을 서로 맞춘다 — 부서가 없으면 일반 학생, 부서가 있으면 학생회 임원. */
+    let nextRole = role;
+    if (!deptId && ["student", "member"].includes(role)) nextRole = "student";
+    if (deptId && role === "student") nextRole = "member";
     store.updateUser(arg, {
-      deptId: U.byId("meDept").value || null,
-      position: U.byId("mePosition").value.trim(),
-      role: U.byId("meRole").value,
+      deptId,
+      position: !deptId && nextRole === "student" ? (position || "학생") : position,
+      role: nextRole,
+      ...(typedId ? { studentId: typedId } : {}),
     });
+    if (typedId && typedId !== oldId) {
+      /* 새 학번으로 로그인해도 같은 계정으로 이어지게 별칭을 남긴다. */
+      const link = store.linkAccountToStudentId(arg, typedId, oldId);
+      if (link) UI.toast(`${link.to} 학번으로 이어 두었어요. 새 학번 + 기존 비밀번호로 로그인할 수 있어요`);
+    }
     UI.closeModal();
     S.app.refresh();
     UI.toast("구성원 정보를 저장했어요");
@@ -15119,6 +15568,32 @@
       UI.toast(e.message, "warn");
     }
   };
+  /* 명렬표를 저장한 뒤 — 새 학번으로 바뀐 계정을 그대로 이어 준다.
+     (이름이 명렬표에서 유일할 때만. 동명이인은 목록으로 알려 준다) */
+  function linkRosterAccounts(map, { quiet = false } = {}) {
+    const plan = store.rosterLinkPlan(map);
+    if (!plan.links.length && !(plan.ambiguous.length && !quiet)) return;
+    const res = store.applyRosterLinks(plan);
+    if (res.linked) {
+      UI.toast(`${res.linked}명의 계정을 새 학번에 이어 줬어요. 새 학번 + 기존 비밀번호로 로그인합니다`);
+    }
+    if (plan.ambiguous.length && (res.linked || !quiet)) {
+      UI.modal({
+        title: "학번을 자동으로 잇지 못한 계정이 있어요",
+        desc: "이름이 겹쳐 자동으로 연결하지 않았습니다. 구성원 관리에서 학번을 직접 바꿔 주세요.",
+        body: h`<div class="stack-12">${plan.ambiguous.map((a) => h`
+          <div class="row gap-8" style="justify-content:space-between">
+            <span style="font-weight:600">${a.name}</span>
+            <span class="faint" style="font-size:11.5px">명렬표 ${a.ids}명 · 계정 ${a.users}명</span>
+          </div>`)}</div>`,
+        footer: h`<button class="btn btn-secondary" data-modal-close="1">닫기</button>
+          <a class="btn" href="#/admin/members" data-modal-close="1">구성원 관리로</a>`,
+      });
+    } else if (res.linked && plan.missing.length) {
+      UI.toast(`${plan.missing.length}명은 새 명렬표에서 이름을 찾지 못해 연결하지 못했어요`, "warn");
+    }
+  }
+
   A["roster-save"] = () => {
     const text = U.byId("rosterText")?.value;
     let map = S.ui.rosterPreview;
@@ -15127,6 +15602,7 @@
     }
     if (!map || !Object.keys(map).length) return UI.toast("먼저 명렬표를 올리거나 붙여넣고 미리보기를 확인해 주세요", "warn");
     store.saveRoster(map);
+    linkRosterAccounts(map);
     S.ui.rosterPreview = null;
     S.ui.rosterCsv = "";
     S.ui.rosterMeta = null;
@@ -15167,6 +15643,231 @@
       .catch(() => UI.toast("복사하지 못했어요. 입력창을 길게 눌러 직접 복사해 주세요", "warn"));
   };
 
+  /* ── 저장된 명렬표 — 한 명씩 고치기 · 지우기 · 추가 ─────────
+     저장 경로는 새로 만들지 않고 기존 roster-save와 same store.saveRoster()를 쓴다.
+     (state.roster 전체를 Firestore v2_roster/main 문서 하나로 다시 쓴다) */
+  const rmState = () => S.rosterManage.state();
+  const rmMap = () => Object.assign({}, store.state.roster || {});
+  const rmId = (v) => String(v == null ? "" : v).replace(/[^\d]/g, "").slice(0, 5);
+  const rmName = (v) => String(v == null ? "" : v).replace(/\s+/g, " ").trim().slice(0, 20);
+  const rmSorted = (list) => list.sort((a, b) => String(a).localeCompare(String(b), "en", { numeric: true }));
+
+  /* 다시 그리기 전에 목록 스크롤 위치를 기억하고, 방금 바꾼 행은 그 자리로 데려간다. */
+  function rmSnapScroll() {
+    const box = U.qs(".rm-list");
+    if (box) rmState().scroll = box.scrollTop;
+  }
+  function rmFlash(id) {
+    const m = rmState();
+    m.flash = id;
+    m.reveal = id;
+    setTimeout(() => {
+      if (rmState().flash === id) rmState().flash = null;
+    }, 1800);
+  }
+
+  A["roster-add"] = () => {
+    const m = rmState();
+    const idEl = U.byId("rosterAddId");
+    const nameEl = U.byId("rosterAddName");
+    const id = rmId(idEl ? idEl.value : m.addId);
+    const name = rmName(nameEl ? nameEl.value : m.addName);
+    m.addId = id;
+    m.addName = name;
+    if (!/^\d{5}$/.test(id)) {
+      UI.toast("학번은 숫자 5자리로 넣어 주세요 (예: 20328)", "warn");
+      if (idEl) idEl.focus();
+      return;
+    }
+    if (!name) {
+      UI.toast("이름을 넣어 주세요", "warn");
+      if (nameEl) nameEl.focus();
+      return;
+    }
+    const map = rmMap();
+    if (Object.prototype.hasOwnProperty.call(map, id)) {
+      UI.toast(`${id} 학번은 이미 ${map[id]} 님으로 등록되어 있어요`, "warn");
+      rmSnapScroll();
+      m.confirm = null;
+      m.edit = { original: id, id, name: map[id] };
+      m.reveal = id;
+      S.app.refresh();
+      return;
+    }
+    map[id] = name;
+    rmSnapScroll();
+    store.saveRoster(map);
+    m.addId = "";
+    m.addName = "";
+    m.edit = null;
+    m.confirm = null;
+    /* 새 학생이 지금 목록에 보이도록 검색·학년 필터를 풀고, 필요하면 더 보여 준다. */
+    m.q = "";
+    m.grade = "all";
+    const idx = rmSorted(Object.keys(map)).indexOf(id);
+    if (idx >= 0 && idx >= m.limit) m.limit = idx + 20;
+    rmFlash(id);
+    S.app.refresh({ focus: "rosterAddId" });
+    UI.toast(`${name} (${id}) 님을 명렬표에 추가했어요`);
+  };
+
+  A["roster-edit"] = (arg) => {
+    const m = rmState();
+    const map = rmMap();
+    if (!(arg in map)) return UI.toast("이미 지워진 학생이에요", "warn");
+    rmSnapScroll();
+    m.confirm = null;
+    m.flash = null;
+    m.edit = { original: arg, id: arg, name: map[arg] };
+    m.reveal = arg;
+    /* focus는 다시 그리기 전에 예약해야 이번 렌더가 끝난 뒤 실행된다. */
+    S.app.after(() => {
+      const el = U.byId("rosterEditName");
+      if (!el) return;
+      el.focus({ preventScroll: true });
+      const n = el.value.length;
+      if (el.setSelectionRange) el.setSelectionRange(n, n);
+    });
+    S.app.refresh();
+  };
+
+  A["roster-edit-cancel"] = () => {
+    const m = rmState();
+    m.edit = null;
+    S.app.refresh();
+  };
+
+  A["roster-edit-save"] = (arg) => {
+    const m = rmState();
+    const map = rmMap();
+    const original = m.edit ? m.edit.original : arg;
+    if (!original || !(original in map)) {
+      m.edit = null;
+      S.app.refresh();
+      return UI.toast("이미 지워진 학생이에요", "warn");
+    }
+    const idEl = U.byId("rosterEditId");
+    const nameEl = U.byId("rosterEditName");
+    const id = rmId(idEl ? idEl.value : m.edit.id);
+    const name = rmName(nameEl ? nameEl.value : m.edit.name);
+    if (!name) {
+      UI.toast("이름을 넣어 주세요", "warn");
+      if (nameEl) nameEl.focus();
+      return;
+    }
+    if (id !== original && !/^\d{5}$/.test(id)) {
+      UI.toast("학번은 숫자 5자리로 넣어 주세요 (예: 20328)", "warn");
+      if (idEl) idEl.focus();
+      return;
+    }
+    if (id !== original && Object.prototype.hasOwnProperty.call(map, id)) {
+      UI.toast(`${id} 학번은 이미 ${map[id]} 님으로 등록되어 있어요`, "warn");
+      if (idEl) idEl.focus();
+      return;
+    }
+    if (id === original && name === map[original]) {
+      m.edit = null;
+      S.app.refresh();
+      return UI.toast("바뀐 내용이 없어요");
+    }
+    const next = {};
+    Object.keys(map).forEach((key) => {
+      if (key === original) next[id] = name;
+      else next[key] = map[key];
+    });
+    rmSnapScroll();
+    store.saveRoster(next);
+    if (id !== original) linkRosterAccounts(next, { quiet: true });
+    m.edit = null;
+    rmFlash(id);
+    S.app.refresh();
+    UI.toast(`${name} (${id}) 님의 정보를 고쳤어요`);
+  };
+
+  A["roster-delete"] = (arg) => {
+    const m = rmState();
+    if (!(arg in rmMap())) return UI.toast("이미 지워진 학생이에요", "warn");
+    rmSnapScroll();
+    m.edit = null;
+    m.flash = null;
+    m.confirm = arg;
+    S.app.after(() => {
+      const el = U.qs(`[data-action="roster-delete-confirm"][data-arg="${arg}"]`);
+      if (el) el.focus({ preventScroll: true });
+    });
+    S.app.refresh();
+  };
+
+  A["roster-delete-cancel"] = () => {
+    rmState().confirm = null;
+    S.app.refresh();
+  };
+
+  A["roster-delete-confirm"] = (arg) => {
+    const m = rmState();
+    const map = rmMap();
+    if (!(arg in map)) {
+      m.confirm = null;
+      S.app.refresh();
+      return UI.toast("이미 지워진 학생이에요", "warn");
+    }
+    const name = map[arg];
+    delete map[arg];
+    rmSnapScroll();
+    store.saveRoster(map);
+    m.confirm = null;
+    m.reveal = null;
+    S.app.refresh();
+    UI.toast(`${name} (${arg}) 님을 명렬표에서 지웠어요`);
+  };
+
+  A["roster-grade"] = (arg) => {
+    const m = rmState();
+    m.grade = arg || "all";
+    m.limit = S.rosterManage.page;
+    rmSnapScroll();
+    S.app.refresh();
+  };
+
+  A["roster-search-clear"] = () => {
+    const m = rmState();
+    m.q = "";
+    m.grade = "all";
+    m.limit = S.rosterManage.page;
+    S.app.refresh({ focus: "rosterSearch" });
+  };
+
+  A["roster-more"] = () => {
+    const m = rmState();
+    m.limit = (m.limit || S.rosterManage.page) + S.rosterManage.more;
+    rmSnapScroll();
+    S.app.refresh();
+  };
+
+  /* 지금 저장된 명렬표를 아래 편집창(‘학번,이름’ CSV)으로 불러온다.
+     고친 뒤 기존 ‘저장’(roster-save)을 누르면 통째로 교체된다. */
+  A["roster-load-current"] = () => {
+    const map = rmMap();
+    const n = Object.keys(map).length;
+    if (!n) return UI.toast("아직 저장된 명렬표가 없어요. 엑셀을 먼저 올려 주세요", "warn");
+    S.ui.rosterPreview = Object.assign({}, map);
+    S.ui.rosterCsv = S.sheet.toCsv(map);
+    S.ui.rosterMeta = {
+      fileName: "현재 명렬표", sheetName: "", kind: "current",
+      stats: { accepted: n, mode: "current", examples: [] },
+    };
+    S.app.after(() => {
+      const el = U.byId("rosterText");
+      if (!el) return;
+      el.scrollIntoView({ block: "center", behavior: "smooth" });
+      el.focus({ preventScroll: true });
+      const len = el.value.length;
+      if (el.setSelectionRange) el.setSelectionRange(len, len);
+    });
+    S.app.refresh();
+    UI.toast(`현재 명렬표 ${n}명을 편집창에 불러왔어요. 고친 뒤 ‘저장’을 눌러 주세요`);
+  };
+
   /* ── 검색 팔레트 ─────────────────────────────────────── */
   function searchIndex() {
     const items = [];
@@ -15185,7 +15886,7 @@
       (canAll ? store.state.departments : [myDept].filter(Boolean)).forEach((d) => items.push({ group: "부서", title: d.name, type: "부서", href: "#/dept/" + d.id, icon: d.icon }));
       if (canAll) {
         store.state.planning.proposals.forEach((p) => items.push({ group: "기획서", title: p.title, type: "기획", href: "#/dept/planning/" + p.id, icon: "doc" }));
-        store.approvedUsers().forEach((u) => items.push({ group: "구성원", title: u.name, type: u.position || "임원", href: "#/admin/members", icon: "user" }));
+        store.approvedUsers().forEach((u) => items.push({ group: "구성원", title: u.name, type: u.position || store.roleLabel(u.role), href: "#/admin/members", icon: "user" }));
       }
       if (store.isExecOfficer()) {
         items.push({ group: "바로가기", title: "전 부서 제출물", type: "회장단 · 결재", href: "#/dept/exec/submissions", icon: "layers" });
@@ -15342,6 +16043,7 @@
   const debouncedArchive = U.debounce(() => S.app.refresh({ focus: "archiveSearch" }), 300);
   const debouncedMember = U.debounce(() => S.app.refresh({ focus: "memberSearch" }), 300);
   const debouncedCommunity = U.debounce(() => S.app.refresh({ focus: "cmSearch" }), 280);
+  const debouncedRoster = U.debounce(() => S.app.refresh({ focus: "rosterSearch" }), 280);
   const debouncedFaq = U.debounce(() => S.app.refresh({ focus: "faqSearch" }), 280);
   const orderSave = U.debounce(() => store.save(), 500);
 
@@ -15458,6 +16160,18 @@
       S.ui.communityQuery = el.value;
       debouncedCommunity();
     }
+    if (el.getAttribute?.("data-filter") === "roster-manage") {
+      const m = rmState();
+      m.q = el.value;
+      m.limit = S.rosterManage.page;
+      debouncedRoster();
+    }
+    /* 명렬표 — 입력 중인 값은 상태에도 적어 두어, 화면이 다시 그려져도 사라지지 않게 한다. */
+    if (el.id === "rosterText") S.ui.rosterCsv = el.value;
+    if (el.id === "rosterAddId") rmState().addId = rmId(el.value);
+    if (el.id === "rosterAddName") rmState().addName = el.value;
+    if (el.id === "rosterEditId" && rmState().edit) rmState().edit.id = rmId(el.value);
+    if (el.id === "rosterEditName" && rmState().edit) rmState().edit.name = el.value;
     if (el.getAttribute?.("data-filter") === "faq") {
       S.ui.faqQuery = el.value;
       debouncedFaq();
@@ -15587,8 +16301,19 @@
       return;
     }
     if (el.id === "cmAnon") S.ui.commentAnon = el.checked;
-    if (el.id === "memberDept") { S.ui.memberFilter.dept = el.value; S.app.refresh({ focus: "memberSearch" }); }
-    if (el.id === "memberRole") { S.ui.memberFilter.role = el.value; S.app.refresh({ focus: "memberSearch" }); }
+    if (el.id === "memberDept") {
+      const f = S.ui.memberFilter;
+      if (el.value === "council") return;
+      f.dept = el.value;
+      f.role = "all";
+      S.app.refresh({ focus: "memberSearch" });
+    }
+    if (el.id === "memberRole") {
+      const f = S.ui.memberFilter;
+      f.role = el.value;
+      if (["student", "teacher"].includes(el.value)) f.dept = "all";
+      S.app.refresh({ focus: "memberSearch" });
+    }
     if (el.id === "subKind") { (S.ui.submissionFilter = S.ui.submissionFilter || {}).kind = el.value; S.app.refresh(); }
     if (el.id === "subStatus") { (S.ui.submissionFilter = S.ui.submissionFilter || {}).status = el.value; S.app.refresh(); }
     if (el.id === "signupPhoto" || el.id === "signupPhotoCam" || el.id === "signupPhotoFile") {
@@ -15684,6 +16409,21 @@
   }, true);
 
   document.addEventListener("keydown", (e) => {
+    /* 명렬표 — 학번·이름을 적고 Enter로 바로 추가·저장 */
+    if (e.key === "Enter") {
+      const tid = e.target && e.target.id;
+      if (tid === "rosterAddId" || tid === "rosterAddName") {
+        e.preventDefault();
+        A["roster-add"]();
+        return;
+      }
+      if (tid === "rosterEditId" || tid === "rosterEditName") {
+        e.preventDefault();
+        const m = rmState();
+        A["roster-edit-save"](m.edit ? m.edit.original : "");
+        return;
+      }
+    }
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
       e.preventDefault();
       A["open-search"]();

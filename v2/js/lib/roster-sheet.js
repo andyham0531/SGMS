@@ -320,6 +320,7 @@
     if (mode === "id") return "‘학번’·‘이름’ 열 인식";
     if (mode === "split") return "‘학년’·‘반’·‘번호’로 학번 조합";
     if (mode === "text") return "텍스트에서 인식";
+    if (mode === "current") return "현재 명렬표 그대로";
     return "5자리 학번·이름 자동 인식";
   };
 

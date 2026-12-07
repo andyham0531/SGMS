@@ -236,7 +236,7 @@
         ${dmMode ? h`
           <div class="duty-pick mt-12">
             ${deptGroups.map((g) => groupBlock(g.dept.name, g.list, g.dept.id))}
-            ${groupBlock("부서 없음", noDept)}
+            ${groupBlock("회장단", noDept)}
             ${groupBlock("선생님", teachers)}
           </div>` : h`
           <div class="field mt-12">
@@ -250,7 +250,7 @@
           </div>
           <div class="duty-pick chat-pick mt-4">
             ${deptGroups.map((g) => groupBlock(g.dept.name, g.list, g.dept.id))}
-            ${groupBlock("부서 없음", noDept)}
+            ${groupBlock("회장단", noDept)}
             ${groupBlock("선생님", teachers)}
           </div>`}`}`,
       footer: dmMode || nobody

@@ -642,10 +642,77 @@
   }
 
   /* 학번 + 비밀번호 로그인 (내부적으로 Firebase 이메일/비밀번호) */
+  /* ── 진급·학번 변경 로그인 ─────────────────────────────
+     Firebase Auth 계정은 가입할 때의 `{학번}@seoulart.local` 그대로 남는다.
+     학년도가 바뀌어 학번이 바뀐 학생은 새 학번으로 로그인하므로,
+     새 학번 → 원래 계정 이메일을 `v2_meta/loginAliases`에서 찾아 이어서 로그인한다.
+     (이 문서만 로그인 전에 읽을 수 있다 — 읽기 공개, 쓰기는 학생회만) */
+  const ALIAS_COLLECTION = "v2_meta";
+  const ALIAS_DOC_ID = "loginAliases";
+
+  async function readLoginAliases() {
+    if (!FB.fs) return {};
+    try {
+      const snap = await FB.api.getDoc(FB.api.doc(FB.fs, ALIAS_COLLECTION, ALIAS_DOC_ID));
+      const data = snap.exists() ? snap.data() : null;
+      return (data && data.map && typeof data.map === "object") ? data.map : {};
+    } catch (e) {
+      return {};
+    }
+  }
+
+  /* 새 학번 → 원래 로그인 이메일 (없으면 null) */
+  async function resolveAuthEmail(studentId) {
+    const id = String(studentId || "").trim();
+    if (!id) return null;
+    const map = await readLoginAliases();
+    return map[id] || null;
+  }
+
+  /* 별칭 저장 — 학생회(부서 소속)만 쓸 수 있는 v2_meta 문서에 합쳐 쓴다. */
+  async function saveLoginAliases(patch) {
+    if (!FB.fs || !patch || !Object.keys(patch).length) return null;
+    const cur = await readLoginAliases();
+    const map = Object.assign({}, cur, patch);
+    if (JSON.stringify(map) === JSON.stringify(cur)) return map;
+    await FB.api.setDoc(FB.api.doc(FB.fs, ALIAS_COLLECTION, ALIAS_DOC_ID),
+      clean({ map, updatedAt: nowIso() }), { merge: false });
+    return map;
+  }
+
+  const CREDENTIAL_ERRORS = [
+    "auth/invalid-credential", "auth/invalid-login-credentials",
+    "auth/wrong-password", "auth/user-not-found",
+  ];
+  const isCredentialError = (err) => !!err && CREDENTIAL_ERRORS.includes(err.code);
+
+  /* 새 학번 이메일로 먼저 시도하고, 자격 오류면 원래 계정 이메일로 한 번 더 시도한다.
+     (테스트에서 가짜 signer·lookup을 넣어 같은 흐름을 확인할 수 있게 분리) */
+  async function signInWithFallback(studentId, password, trySignIn, lookupAlias) {
+    const direct = emailForStudentId(studentId);
+    let alias = null;
+    try { alias = await lookupAlias(studentId); } catch (e) { alias = null; }
+    const emails = alias && alias !== direct ? [direct, alias] : [direct];
+    let lastErr = null;
+    for (let i = 0; i < emails.length; i += 1) {
+      try {
+        return await trySignIn(emails[i], password);
+      } catch (err) {
+        lastErr = err;
+        if (!isCredentialError(err)) throw err;
+      }
+    }
+    throw lastErr || new Error("로그인에 실패했어요.");
+  }
+
   async function signIn(studentId, password) {
     if (!FB.auth) throw new Error("Firebase 연결을 기다려 주세요.");
-    const email = emailForStudentId(studentId);
-    return FB.api.signInWithEmailAndPassword(FB.auth, email, password);
+    return signInWithFallback(
+      studentId,
+      password,
+      (email, pw) => FB.api.signInWithEmailAndPassword(FB.auth, email, pw),
+      resolveAuthEmail
+    );
   }
 
   /* 학번 + 비밀번호 회원가입 신청 (Auth 계정 생성) */
@@ -687,6 +754,7 @@
       name: String(payload.name || "").trim(),
       studentId: String(payload.studentId || "").trim(),
       email: user.email || String(payload.email || "").trim(),
+      authEmail: user.email || String(payload.email || "").trim(),
       role: founder ? "admin" : "member",
       position: founder ? "선도부장" : "",
       deptId: founder ? "seondo" : null,
@@ -752,6 +820,9 @@
     flushNow() { return flush(); },
 
     signIn, signUp,
+    signInWithFallback,
+    resolveAuthEmail,
+    saveLoginAliases,
     signOut() { return signOutNow(); },
     applyUser,
     emailForStudentId,

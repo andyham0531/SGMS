@@ -42,3 +42,11 @@ python3 build.py --check   # 번들만 만들고 지문은 그대로
 - 기본 부서 8개·기본 채널 9개는 `js/data/seed.js`가 원본이고, Firestore가 비어 있으면
   `js/db.js`의 `bootstrap()`이 이 값으로 만들어 줍니다. 화면 쪽은 `store.ensureBase()`가
   늘 채워 두므로 채널이 비어도 메시지 화면이 죽지 않습니다.
+
+## 권한·계정 (2026-12-07)
+
+- **신분**은 `store.roleKind(user)` 한 곳에서 정합니다 — `teacher` / `council`(부서 소속 또는 회장단) / `student`(부서 없는 일반 학생). 예전에 `role: "member"`로 저장된 부서 없는 계정도 학생으로 봅니다.
+- 가입 신청은 `role: "member"`(보안 규칙상 대기 상태 값)로 저장되고, **재학생 인증 승인**에서 `role: "student"`가 됩니다. 학생회 부서를 배정하면 `member` + `deptId`로 승격됩니다.
+- 학생회 활동 목록(급식선도 조원·메시지 상대·구성원 관리)은 `roleKind === "council"`만 씁니다.
+- **학번이 바뀌는 진급**: 명렬표를 저장하면 `store.rosterLinkPlan()`이 지금 학번이 새 명렬표에 없는 계정을 이름으로 찾아 `studentId`를 새 학번으로 바꾸고 `authEmail`·`prevStudentIds`를 남깁니다(동명이인은 자동 연결 안 함). 로그인 별칭은 `v2_meta/loginAliases` 문서 `{ map: { "새학번": "옛 이메일" } }`에 저장하며, `v2_meta`의 기존 규칙(읽기 공개·쓰기 학생회)을 그대로 씁니다 — **콘솔 규칙 변경 없음**.
+- `db.signIn()`은 새 학번 이메일로 먼저 시도하고, 자격 오류일 때 별칭 이메일로 한 번 더 시도합니다(`signInWithFallback`, 비밀번호는 그대로).

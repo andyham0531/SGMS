@@ -38,7 +38,8 @@
       }
 
       if (tab === "umbrella") {
-        const overdue = st.umbrellas.filter((u) => u.overdue > 0);
+        const umbrellaList = store.umbrellaList();
+        const overdue = umbrellaList.filter((u) => u.overdue > 0);
         return h`
 
           <div class="split-main mt-16">
@@ -49,7 +50,7 @@
               </div>
               <div class="card-body" style="padding-top:10px">
                 <div class="umbrella-grid">
-                  ${st.umbrellas.map((u) => h`
+                  ${umbrellaList.map((u) => h`
                     <div class="umbrella ${u.status === "rent" ? (u.overdue ? "overdue" : "rented") : ""}">
                       <div class="no"><span>${u.number}번</span><span class="dot" style="width:5px;height:5px;border-radius:50%;background:currentColor"></span></div>
                       <div class="st">${u.status === "free" ? "대여 가능" : u.name + " · " + (u.overdue ? "연체 " + u.overdue + "일" : U.dateLabel(u.due) + " 반납")}</div>
@@ -82,7 +83,7 @@
             <table class="table">
               <thead><tr><th>번호</th><th>학생</th><th>학번</th><th>대여</th><th>반납 기한</th><th>상태</th></tr></thead>
               <tbody>
-                ${st.umbrellas.filter((u) => u.status === "rent").map((u) => h`
+                ${umbrellaList.filter((u) => u.status === "rent").map((u) => h`
                   <tr>
                     <td class="t-strong">${u.number}번</td>
                     <td>${u.name}</td>

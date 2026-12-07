@@ -469,9 +469,14 @@
      ============================================================ */
   S.views.umbrella = function () {
     const stats = store.umbrellaStats();
-    const umbrellas = store.state.seondo.umbrellas;
+    const umbrellas = store.umbrellaList();
+    /* 대여는 로그인한 본인 학번으로만 — 입력칸을 미리 채우고 고칠 수 없게 둔다. */
+    const me = store.me();
+    const mine = me && me.status === "approved" ? String(me.studentId || "").trim() : "";
+    const myName = mine ? (store.nameOf(mine) || me.name || "") : "";
+    const canReturnOthers = !!mine && store.roleKind(me) === "council";
     const lookup = S.ui.umbLookup || null;
-    const rented = lookup ? store.umbrellaOf(lookup.studentId) : null;
+    const rented = mine ? store.umbrellaOf(mine) : (lookup ? store.umbrellaOf(lookup.studentId) : null);
     return h`
       ${UI.pageHead({
         eyebrow: "학생 서비스",
@@ -497,39 +502,49 @@
       <div class="split-even mt-16">
         <section class="card card-pad">
           <div class="sec-head">
-            <div><h2>우산 빌리기</h2><div class="sec-sub">학번을 입력하면 이름이 자동으로 채워져요.</div></div>
+            <div><h2>우산 빌리기</h2><div class="sec-sub">${mine ? "로그인한 본인 학번으로만 빌릴 수 있어요." : "로그인하면 본인 학번으로 바로 빌릴 수 있어요."}</div></div>
             <span class="q-ic">${icon("umbrella")}</span>
           </div>
           <div class="field">
             <label class="label" for="umbId">학번</label>
             <div class="input-wrap">
               <span class="input-icon">${icon("user")}</span>
-              <input class="input" id="umbId" inputmode="numeric" maxlength="5" placeholder="예: 20328" autocomplete="off" data-lookup="umb">
-              <span class="input-affix" id="umbLookupAffix"></span>
+              <input class="input" id="umbId" inputmode="numeric" maxlength="5" placeholder="예: 20328" autocomplete="off"
+                value="${mine}" ${mine ? "readonly" : "disabled"} data-lookup="umb" ${mine ? 'aria-readonly="true"' : ""}>
+              <span class="input-affix" id="umbLookupAffix">${mine ? icon("lock") : ""}</span>
             </div>
-            <div class="lookup-result" id="umbLookup">학번을 입력하면 명렬표에서 이름을 확인합니다.</div>
+            <div class="lookup-result ${mine ? "ok" : ""}" id="umbLookup">${mine
+              ? (myName ? `${myName} · 본인 계정으로 대여해요` : "본인 계정으로 대여해요")
+              : "로그인한 본인 학번으로만 대여할 수 있어요."}</div>
           </div>
-          <button class="btn btn-block" data-action="umb-rent" ${!lookup || rented ? "disabled" : ""}>
-            ${rented ? "이미 대여 중이에요" : "우산 대여하기"}
-          </button>
-          ${rented ? h`<div class="callout callout-warn mt-12">${icon("alert")}<div>${rented.number}번 우산을 대여 중입니다. 반납 후 다시 빌릴 수 있어요.</div></div>` : ""}
+          ${mine
+            ? h`<button class="btn btn-block" data-action="umb-rent" ${rented ? "disabled" : ""}>
+                ${rented ? "이미 대여 중이에요" : "우산 대여하기"}
+              </button>
+              ${rented ? h`<div class="callout callout-warn mt-12">${icon("alert")}<div>${rented.number}번 우산을 대여 중입니다. 반납 후 다시 빌릴 수 있어요.</div></div>` : ""}`
+            : h`<button class="btn btn-secondary btn-block" data-action="goto-login">${icon("key")} 로그인하고 빌리기</button>
+              <div class="callout mt-12">${icon("lock")}<div>다른 사람 학번으로 대신 빌릴 수 없도록, 로그인한 본인 학번에만 우산을 대여합니다.</div></div>`}
         </section>
 
         <section class="card card-pad">
           <div class="sec-head">
-            <div><h2>우산 반납하기</h2><div class="sec-sub">반납하면 연체 여부를 바로 확인해 드려요.</div></div>
+            <div><h2>우산 반납하기</h2><div class="sec-sub">${canReturnOthers ? "선도부·회장단은 다른 학생 우산도 반납 처리할 수 있어요." : "반납하면 연체 여부를 바로 확인해 드려요."}</div></div>
             <span class="q-ic">${icon("checkCircle")}</span>
           </div>
           <div class="field">
             <label class="label" for="umbReturnId">학번</label>
             <div class="input-wrap">
               <span class="input-icon">${icon("user")}</span>
-              <input class="input" id="umbReturnId" inputmode="numeric" maxlength="5" placeholder="예: 20328" autocomplete="off" data-lookup="umbReturn">
-              <span class="input-affix" id="umbReturnAffix"></span>
+              <input class="input" id="umbReturnId" inputmode="numeric" maxlength="5" placeholder="예: 20328" autocomplete="off"
+                value="${canReturnOthers ? (S.ui.umbReturnLookup?.studentId || "") : mine}"
+                ${mine && !canReturnOthers ? "readonly" : ""} data-lookup="umbReturn">
+              <span class="input-affix" id="umbReturnAffix">${mine && !canReturnOthers ? icon("lock") : ""}</span>
             </div>
-            <div class="lookup-result" id="umbReturnLookup">대여 기록이 있는 학번만 반납할 수 있어요.</div>
+            <div class="lookup-result" id="umbReturnLookup">${mine && !canReturnOthers
+              ? (store.umbrellaOf(mine) ? `${myName || "본인"} · 대여 기록 확인됨` : "지금 대여 중인 우산이 없어요.")
+              : "대여 기록이 있는 학번만 반납할 수 있어요."}</div>
           </div>
-          <button class="btn btn-secondary btn-block" data-action="umb-return" ${!S.ui.umbReturnLookup ? "disabled" : ""}>우산 반납하기</button>
+          <button class="btn btn-secondary btn-block" data-action="umb-return" ${(mine && !canReturnOthers ? !!store.umbrellaOf(mine) : !!S.ui.umbReturnLookup) ? "" : "disabled"}>우산 반납하기</button>
           <div class="helper mt-8">대여 기록은 선도부에서 확인하며, 개인별 대여 이력은 공개되지 않습니다.</div>
         </section>
       </div>
