@@ -1289,6 +1289,11 @@
 
   /* Ask */
   A["ask-submit"] = () => {
+    if (!store.me()) {
+      UI.toast("인권 Ask는 로그인한 재학생만 남길 수 있어요", "warn");
+      S.router.go("login");
+      return;
+    }
     const text = U.byId("askText")?.value.trim();
     const category = U.byId("askCategory")?.value;
     const grade = U.byId("askGrade")?.value;

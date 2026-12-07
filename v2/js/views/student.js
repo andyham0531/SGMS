@@ -176,7 +176,7 @@
         <div class="meal-hero-head">
           <div>
             <div class="kicker">TODAY · ${U.dateFull(now)}</div>
-            <h2 class="meal-hero-title">${today ? "오늘은 " + today.lunch[2] + "이 나와요" : "급식 정보가 없습니다"}</h2>
+            <h2 class="meal-hero-title">${today ? (today.lunch[2] ? "오늘은 " + today.lunch[2] + "이 나와요" : "오늘의 중식") : "급식 정보가 없습니다"}</h2>
           </div>
           <span class="badge badge-ok"><span class="dot"></span>NEIS 실시간 연동</span>
         </div>

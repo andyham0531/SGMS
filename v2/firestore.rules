@@ -130,7 +130,7 @@ service cloud.firestore {
     }
     match /v2_umbrellas/{id} {
       allow read: if true;
-      allow write: if isCouncil();
+      allow write: if signedIn();
     }
 
     /* ── 커뮤니티 ─────────────────────────────────────────

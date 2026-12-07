@@ -576,6 +576,14 @@
 
     /* 공개 + 권한 있는 데이터 불러오기 */
     for (const e of SCHEMA) await loadEntry(e);
+
+    /* 개인 화면 문서가 없으면 계정 정보로 만들어 둔다 (학생 홈 인사·시간표에 사용) */
+    const prof = SCHEMA.find((e) => e.k === "profile");
+    if (rec && prof && !raws.profile) {
+      appState.student = { studentId: rec.studentId || "", name: rec.name || "", className: "", grade: "" };
+      try { await pushEntry(prof, entryValue(prof)); } catch (e) { /* 무시 */ }
+    }
+
     await bootstrap();
     /* 사용자 문서를 먼저 불러온 뒤라야 권한 판단이 정확하다 → 한 번 더 */
     const usersEntry = SCHEMA.find((e) => e.k === "users");
