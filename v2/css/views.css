@@ -1067,6 +1067,9 @@
   font-size: 12px; line-height: 1.7; min-height: 150px; tab-size: 4;
 }
 .roster-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.roster-save-foot { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 10px; }
+.roster-save-foot .btn { flex: 0 0 auto; }
+.roster-save-foot .helper { flex: 1 1 190px; }
 .roster-chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .roster-examples { display: flex; flex-direction: column; gap: 2px; }
 @media (max-width: 480px) {

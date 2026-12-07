@@ -377,6 +377,10 @@
                 ${stats.examples.map((e) => h`<span>· ${e}</span>`)}
                 <span class="faint">위 CSV를 고쳐 다시 붙여넣으면 반영됩니다.</span>
               </div>` : ""}
+              <div class="roster-save-foot mt-12">
+                <button class="btn btn-sm" data-action="roster-save">${icon("check")} 이 명렬표로 저장</button>
+                <span class="helper">저장하면 가입 신청 자동완성·선도부 조회에 바로 반영됩니다.</span>
+              </div>
             </section>` : ""}
         </div>
 
