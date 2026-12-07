@@ -32,12 +32,14 @@
   }
 
   function postCard(p) {
+    const mine = store.isMyPost(p);
+    const bookmarked = store.postBookmarked(p);
     return h`
       <article class="post-card ${p.hidden ? "is-review" : ""}" data-action="community-open" data-arg="${p.id}" role="button" tabindex="0">
         <div class="pc-top">
-          <span class="pc-cat"><b>${p.category}</b> · ${p.mine ? "내 글" : "익명"}</span>
-          <button class="pc-book ${p.bookmarked ? "is-on" : ""}" data-action="community-bookmark" data-arg="${p.id}"
-            aria-label="북마크" aria-pressed="${p.bookmarked ? "true" : "false"}">${icon("bookmark")}</button>
+          <span class="pc-cat"><b>${p.category}</b> · ${mine ? "내 글" : "익명"}</span>
+          <button class="pc-book ${bookmarked ? "is-on" : ""}" data-action="community-bookmark" data-arg="${p.id}"
+            aria-label="북마크" aria-pressed="${bookmarked ? "true" : "false"}">${icon("bookmark")}</button>
         </div>
         <h3 class="pc-title">${titleOf(p)}</h3>
         ${previewOf(p) ? h`<p class="pc-ex">${previewOf(p)}</p>` : ""}
@@ -45,7 +47,7 @@
         <div class="pc-foot">
           <span class="pc-stat">${icon("eye")}${p.views || 0}</span>
           <span class="pc-stat">${icon("chat")}${countComments(p)}</span>
-          <span class="pc-stat ${p.liked ? "is-liked" : ""}">${icon("heart")}${p.likes}</span>
+          <span class="pc-stat ${store.postLiked(p) ? "is-liked" : ""}">${icon("heart")}${p.likes}</span>
           <span class="pc-time">${U.relative(p.at)}</span>
         </div>
       </article>`;
@@ -105,26 +107,29 @@
     const comments = (p.comments || []).filter((c) => !c.hidden);
     const moderation = canModerate();
     const anon = S.ui.commentAnon !== false;
+    const mine = store.isMyPost(p);
+    const bookmarked = store.postBookmarked(p);
+    const liked = store.postLiked(p);
 
     return h`
       <div class="app-screen post-detail">
         <div class="pd-bar">
           <a class="pd-back" href="#/community">${icon("chevronLeft")} 뒤로가기</a>
           <div class="pd-acts">
-            <button class="pd-act ${p.bookmarked ? "is-on" : ""}" data-action="community-bookmark" data-arg="${p.id}" aria-label="북마크">${icon("bookmark")}</button>
+            <button class="pd-act ${bookmarked ? "is-on" : ""}" data-action="community-bookmark" data-arg="${p.id}" aria-label="북마크">${icon("bookmark")}</button>
             <button class="pd-act" data-action="community-hide" data-arg="${p.id}">숨기기</button>
             <button class="pd-act danger" data-action="community-report" data-arg="${p.id}">신고하기</button>
             <button class="pd-act danger" data-action="community-block" data-arg="${p.id}">차단</button>
           </div>
         </div>
 
-        <div class="pd-cat">${p.category}${p.mine ? " · 내 글" : ""}</div>
+        <div class="pd-cat">${p.category}${mine ? " · 내 글" : ""}</div>
         <h1 class="pd-title">${titleOf(p)}</h1>
-        <div class="pd-meta">${p.mine ? "내가 쓴 글" : "익명"} · ${p.views || 0} 조회 · ${U.dateLabel(p.at, true)} ${U.timeLabel(p.at)}</div>
+        <div class="pd-meta">${mine ? "내가 쓴 글" : "익명"} · ${p.views || 0} 조회 · ${U.dateLabel(p.at, true)} ${U.timeLabel(p.at)}</div>
 
         <div class="pd-body">${p.body}</div>
 
-        <button class="like-pill ${p.liked ? "is-on" : ""}" data-action="community-like" data-arg="${p.id}">
+        <button class="like-pill ${liked ? "is-on" : ""}" data-action="community-like" data-arg="${p.id}">
           ${icon("heart")} 좋아요 ${p.likes}
         </button>
 

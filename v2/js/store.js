@@ -915,12 +915,20 @@
     },
 
     /* ── 총무부 ───────────────────────────────────────── */
+    /* 예산 행사 목록 — Firestore 문서가 비어 있어도 항상 배열(빈 배열)로 돌려준다. */
+    budgetEvents() {
+      state.budget = state.budget && typeof state.budget === "object" ? state.budget : {};
+      if (!Array.isArray(state.budget.events)) state.budget.events = [];
+      return state.budget.events;
+    },
     budgetEvent(id) {
-      return state.budget.events.find((e) => e.id === id) || null;
+      if (!id) return null;
+      return this.budgetEvents().find((e) => e.id === id) || null;
     },
     addBudgetItem(eventId, { label, unit, qty }) {
       const ev = this.budgetEvent(eventId);
       if (!ev) return;
+      if (!Array.isArray(ev.items)) ev.items = [];
       ev.items.push({ id: U.uid("i"), label, unit: Number(unit) || 0, qty: Number(qty) || 1, spent: false });
       this.save();
     },
@@ -932,7 +940,7 @@
     },
     toggleSpent(eventId, itemId) {
       const ev = this.budgetEvent(eventId);
-      const item = ev?.items.find((i) => i.id === itemId);
+      const item = (ev?.items || []).find((i) => i.id === itemId);
       if (!item) return;
       item.spent = !item.spent;
       this.save();
@@ -941,13 +949,13 @@
       return (Number(i.unit) || 0) * (Number(i.qty) || 0);
     },
     eventSpent(ev) {
-      return U.sum(ev.items.filter((i) => i.spent), (i) => this.itemAmount(i));
+      return U.sum((ev?.items || []).filter((i) => i.spent), (i) => this.itemAmount(i));
     },
     eventPlanned(ev) {
-      return U.sum(ev.items, (i) => this.itemAmount(i));
+      return U.sum(ev?.items || [], (i) => this.itemAmount(i));
     },
     budgetSpent() {
-      return U.sum(state.budget.events, (e) => this.eventSpent(e));
+      return U.sum(this.budgetEvents(), (e) => this.eventSpent(e));
     },
     /* ── 전체 행사 예산 합산 ──────────────────────────────
        물품 주문 보고서(예산안)의 합계금액을 모두 더해 총 예산 대비 집행을 본다. */
@@ -1281,8 +1289,13 @@
       if (!rep) return null;
       rep.status = decision === "approved" ? "approved" : "revision";
       rep.reviewedAt = new Date().toISOString();
+      rep.reviewedBy = this.me()?.id || null;
       rep.feedback = rep.feedback || [];
-      rep.feedback.push({ byId: this.me()?.id, text: String(text || "").trim(), at: rep.reviewedAt, decision });
+      /* 승인 시 의견이 비어 있으면 피드백 줄을 만들지 않는다. */
+      const body = String(text || "").trim();
+      if (body) {
+        rep.feedback.push({ byId: this.me()?.id, text: body, at: rep.reviewedAt, decision });
+      }
       this.save();
       return rep;
     },
@@ -1319,8 +1332,14 @@
     },
 
     /* ── 문예부 ───────────────────────────────────────── */
+    posters() {
+      state.arts = state.arts && typeof state.arts === "object" ? state.arts : {};
+      if (!Array.isArray(state.arts.posters)) state.arts.posters = [];
+      return state.arts.posters;
+    },
     poster(id) {
-      return state.arts.posters.find((p) => p.id === id) || null;
+      if (!id) return null;
+      return this.posters().find((p) => p.id === id) || null;
     },
     feedbackOf(posterId) {
       return state.arts.feedback.filter((f) => f.posterId === posterId);
@@ -1341,7 +1360,7 @@
         date: U.ymd(new Date()),
         createdAt: new Date().toISOString(),
       };
-      state.arts.posters.unshift(poster);
+      this.posters().unshift(poster);
       this.save();
       return poster;
     },
@@ -1378,10 +1397,10 @@
       return p;
     },
     pendingPosters() {
-      return state.arts.posters.filter((p) => p.status === "pending");
+      return this.posters().filter((p) => p.status === "pending");
     },
     removePoster(id) {
-      state.arts.posters = state.arts.posters.filter((p) => p.id !== id);
+      state.arts.posters = this.posters().filter((p) => p.id !== id);
       this.save();
     },
 
@@ -1503,12 +1522,13 @@
       if (!p) return;
       p.status = decision === "approved" ? "approved" : "revision";
       p.feedback = p.feedback || [];
-      p.feedback.push({
-        byId: this.me()?.id,
-        text,
-        at: new Date().toISOString(),
-        decision,
-      });
+      p.reviewedAt = new Date().toISOString();
+      p.reviewedBy = this.me()?.id || null;
+      /* 승인은 의견 없이도 된다 — 빈 피드백 줄을 남기지 않는다. */
+      const body = String(text || "").trim();
+      if (body) {
+        p.feedback.push({ byId: this.me()?.id, text: body, at: p.reviewedAt, decision });
+      }
       this.save();
     },
 
@@ -1541,7 +1561,19 @@
         .slice(0, limit);
     },
 
-    /* ── 익명 커뮤니티 ────────────────────────────────── */
+    /* ── 익명 커뮤니티 ──────────────────────────────────
+       게시글은 Firestore v2_posts 에 올라가 모두가 같은 문서를 본다.
+       그래서 「내 글·좋아요·북마크·숨김·차단」 같은 개인 상태를 게시글 문서에 넣으면
+       남의 화면에도 내 상태가 그대로 보인다. 개인 상태는 내 계정 문서(v2_profiles)의
+       myCommunity 에만 두고, 게시글에는 작성자만 authorId 로 남긴다(화면에는 표시하지 않음). */
+    myCommunity() {
+      state.myCommunity = state.myCommunity && typeof state.myCommunity === "object" ? state.myCommunity : {};
+      const m = state.myCommunity;
+      ["liked", "bookmarked", "hidden", "blocked"].forEach((k) => {
+        if (!Array.isArray(m[k])) m[k] = [];
+      });
+      return m;
+    },
     addCommunityPost({ category, body, title }) {
       const post = {
         id: U.uid("cm"),
@@ -1551,23 +1583,41 @@
         body,
         at: new Date().toISOString(),
         likes: 0,
-        liked: false,
         views: 0,
-        bookmarked: false,
         reports: 0,
         comments: [],
-        mine: true,
+        /* 작성자 식별은 이 한 칸으로만 — 다른 사람 화면에는 절대 드러내지 않는다. */
+        authorId: this.me()?.id || null,
       };
       this.posts().unshift(post);
       this.save();
       return post;
     },
+    /* 내가 쓴 글인지 — authorId가 없던 예전 글(mine: true 만 저장된 문서)은
+       남의 글로 본다. 그래야 다른 사람에게 「내 글」로 보이지 않는다. */
+    isMyPost(p) {
+      const me = this.me();
+      if (!me || !p) return false;
+      return p.authorId ? p.authorId === me.id : false;
+    },
+    postLiked(p) {
+      return !!(p && this.myCommunity().liked.includes(p.id));
+    },
+    postBookmarked(p) {
+      return !!(p && this.myCommunity().bookmarked.includes(p.id));
+    },
+    postHiddenByMe(p) {
+      return !!(p && this.myCommunity().hidden.includes(p.id));
+    },
     toggleLike(id) {
       const p = this.posts().find((x) => x.id === id);
-      if (!p) return;
-      p.liked = !p.liked;
-      p.likes += p.liked ? 1 : -1;
+      if (!p) return null;
+      const m = this.myCommunity();
+      const on = m.liked.includes(id);
+      m.liked = on ? m.liked.filter((x) => x !== id) : m.liked.concat(id);
+      p.likes = Math.max(0, (Number(p.likes) || 0) + (on ? -1 : 1));
       this.save();
+      return !on;
     },
     addComment(postId, body, opts = {}) {
       const p = this.posts().find((x) => x.id === postId);
@@ -1603,20 +1653,24 @@
     toggleBookmark(id) {
       const p = this.post(id);
       if (!p) return null;
-      p.bookmarked = !p.bookmarked;
+      const m = this.myCommunity();
+      const on = m.bookmarked.includes(id);
+      m.bookmarked = on ? m.bookmarked.filter((x) => x !== id) : m.bookmarked.concat(id);
       this.save();
-      return p.bookmarked;
+      return !on;
     },
+    /* 숨김도 나만의 상태 — 내 계정 문서에만 남긴다. */
     hidePost(id) {
       const p = this.post(id);
       if (!p) return null;
-      p.hiddenByMe = true;
+      const m = this.myCommunity();
+      if (!m.hidden.includes(id)) m.hidden = m.hidden.concat(id);
       this.save();
       return p;
     },
     unhidePost(id) {
-      const p = this.post(id);
-      if (p) p.hiddenByMe = false;
+      const m = this.myCommunity();
+      m.hidden = m.hidden.filter((x) => x !== id);
       this.save();
     },
     /* 게시글 배열 — community.posts 가 아직/늦게 들어와도 항상 배열을 돌려준다. */
@@ -1625,29 +1679,29 @@
       if (!Array.isArray(state.community.posts)) state.community.posts = [];
       return state.community.posts;
     },
+    /* 차단한 닉네임도 개인 설정이라 내 계정 문서에만 둔다(공용 문서에 두면
+       한 사람이 차단한 닉네임이 모두의 목록에서 사라진다). */
     blockedNicks() {
-      state.community = state.community && typeof state.community === "object" ? state.community : {};
-      if (!Array.isArray(state.community.blocked)) state.community.blocked = [];
-      return state.community.blocked;
+      return this.myCommunity().blocked;
     },
     isBlocked(nick) {
       return this.blockedNicks().includes(nick);
     },
     blockNick(nick) {
-      const list = this.blockedNicks();
-      if (!list.includes(nick)) list.push(nick);
+      const m = this.myCommunity();
+      if (!m.blocked.includes(nick)) m.blocked = m.blocked.concat(nick);
       this.save();
     },
     unblockNick(nick) {
-      state.community.blocked = this.blockedNicks().filter((n) => n !== nick);
+      const m = this.myCommunity();
+      m.blocked = m.blocked.filter((n) => n !== nick);
       this.save();
     },
     visiblePosts() {
-      /* community 객체는 posts 목록과 차단 목록이 따로 들어오므로,
-         어느 한쪽이 늦게 도착해도 목록이 사라지지 않게 방어한다. */
+      /* 내가 숨긴 글·차단한 닉네임은 내 화면에서만 뺀다. */
       const posts = this.posts();
-      const blocked = this.blockedNicks();
-      return posts.filter((p) => p && !p.hiddenByMe && !blocked.includes(p.nick));
+      const me = this.myCommunity();
+      return posts.filter((p) => p && !me.hidden.includes(p.id) && !me.blocked.includes(p.nick));
     },
     reportComment(postId, commentId, reason) {
       const post = this.posts().find((x) => x.id === postId);

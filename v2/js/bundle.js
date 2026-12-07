@@ -173,6 +173,7 @@
         todos: appState.todos,
         notifications: appState.notifications,
         readAt: appState.readAt,
+        myCommunity: appState.myCommunity,
       };
     }
     let v = getPath(appState, e.p);
@@ -191,6 +192,7 @@
         if (Array.isArray(v.todos)) appState.todos = v.todos;
         if (Array.isArray(v.notifications)) appState.notifications = v.notifications;
         if (v.readAt && typeof v.readAt === "object") appState.readAt = v.readAt;
+        if (v.myCommunity && typeof v.myCommunity === "object") appState.myCommunity = v.myCommunity;
       }
       return;
     }
@@ -2467,6 +2469,9 @@
       /* 공지 · 커뮤니티 · 일정 */
       studentNotices: [],
       community: { blocked: [], posts: [] },
+      /* 내 계정에만 저장되는 개인 상태 (좋아요·북마크·숨김·차단한 닉네임)
+         — 게시글 문서(v2_posts)에 넣으면 모두에게 보이므로 프로필 문서에 둔다. */
+      myCommunity: { liked: [], bookmarked: [], hidden: [], blocked: [] },
       schoolSchedule: [],
       events: [],
       notifications: [],
@@ -3430,12 +3435,20 @@
     },
 
     /* ── 총무부 ───────────────────────────────────────── */
+    /* 예산 행사 목록 — Firestore 문서가 비어 있어도 항상 배열(빈 배열)로 돌려준다. */
+    budgetEvents() {
+      state.budget = state.budget && typeof state.budget === "object" ? state.budget : {};
+      if (!Array.isArray(state.budget.events)) state.budget.events = [];
+      return state.budget.events;
+    },
     budgetEvent(id) {
-      return state.budget.events.find((e) => e.id === id) || null;
+      if (!id) return null;
+      return this.budgetEvents().find((e) => e.id === id) || null;
     },
     addBudgetItem(eventId, { label, unit, qty }) {
       const ev = this.budgetEvent(eventId);
       if (!ev) return;
+      if (!Array.isArray(ev.items)) ev.items = [];
       ev.items.push({ id: U.uid("i"), label, unit: Number(unit) || 0, qty: Number(qty) || 1, spent: false });
       this.save();
     },
@@ -3447,7 +3460,7 @@
     },
     toggleSpent(eventId, itemId) {
       const ev = this.budgetEvent(eventId);
-      const item = ev?.items.find((i) => i.id === itemId);
+      const item = (ev?.items || []).find((i) => i.id === itemId);
       if (!item) return;
       item.spent = !item.spent;
       this.save();
@@ -3456,13 +3469,13 @@
       return (Number(i.unit) || 0) * (Number(i.qty) || 0);
     },
     eventSpent(ev) {
-      return U.sum(ev.items.filter((i) => i.spent), (i) => this.itemAmount(i));
+      return U.sum((ev?.items || []).filter((i) => i.spent), (i) => this.itemAmount(i));
     },
     eventPlanned(ev) {
-      return U.sum(ev.items, (i) => this.itemAmount(i));
+      return U.sum(ev?.items || [], (i) => this.itemAmount(i));
     },
     budgetSpent() {
-      return U.sum(state.budget.events, (e) => this.eventSpent(e));
+      return U.sum(this.budgetEvents(), (e) => this.eventSpent(e));
     },
     /* ── 전체 행사 예산 합산 ──────────────────────────────
        물품 주문 보고서(예산안)의 합계금액을 모두 더해 총 예산 대비 집행을 본다. */
@@ -3796,8 +3809,13 @@
       if (!rep) return null;
       rep.status = decision === "approved" ? "approved" : "revision";
       rep.reviewedAt = new Date().toISOString();
+      rep.reviewedBy = this.me()?.id || null;
       rep.feedback = rep.feedback || [];
-      rep.feedback.push({ byId: this.me()?.id, text: String(text || "").trim(), at: rep.reviewedAt, decision });
+      /* 승인 시 의견이 비어 있으면 피드백 줄을 만들지 않는다. */
+      const body = String(text || "").trim();
+      if (body) {
+        rep.feedback.push({ byId: this.me()?.id, text: body, at: rep.reviewedAt, decision });
+      }
       this.save();
       return rep;
     },
@@ -3834,8 +3852,14 @@
     },
 
     /* ── 문예부 ───────────────────────────────────────── */
+    posters() {
+      state.arts = state.arts && typeof state.arts === "object" ? state.arts : {};
+      if (!Array.isArray(state.arts.posters)) state.arts.posters = [];
+      return state.arts.posters;
+    },
     poster(id) {
-      return state.arts.posters.find((p) => p.id === id) || null;
+      if (!id) return null;
+      return this.posters().find((p) => p.id === id) || null;
     },
     feedbackOf(posterId) {
       return state.arts.feedback.filter((f) => f.posterId === posterId);
@@ -3856,7 +3880,7 @@
         date: U.ymd(new Date()),
         createdAt: new Date().toISOString(),
       };
-      state.arts.posters.unshift(poster);
+      this.posters().unshift(poster);
       this.save();
       return poster;
     },
@@ -3893,10 +3917,10 @@
       return p;
     },
     pendingPosters() {
-      return state.arts.posters.filter((p) => p.status === "pending");
+      return this.posters().filter((p) => p.status === "pending");
     },
     removePoster(id) {
-      state.arts.posters = state.arts.posters.filter((p) => p.id !== id);
+      state.arts.posters = this.posters().filter((p) => p.id !== id);
       this.save();
     },
 
@@ -4018,12 +4042,13 @@
       if (!p) return;
       p.status = decision === "approved" ? "approved" : "revision";
       p.feedback = p.feedback || [];
-      p.feedback.push({
-        byId: this.me()?.id,
-        text,
-        at: new Date().toISOString(),
-        decision,
-      });
+      p.reviewedAt = new Date().toISOString();
+      p.reviewedBy = this.me()?.id || null;
+      /* 승인은 의견 없이도 된다 — 빈 피드백 줄을 남기지 않는다. */
+      const body = String(text || "").trim();
+      if (body) {
+        p.feedback.push({ byId: this.me()?.id, text: body, at: p.reviewedAt, decision });
+      }
       this.save();
     },
 
@@ -4056,7 +4081,19 @@
         .slice(0, limit);
     },
 
-    /* ── 익명 커뮤니티 ────────────────────────────────── */
+    /* ── 익명 커뮤니티 ──────────────────────────────────
+       게시글은 Firestore v2_posts 에 올라가 모두가 같은 문서를 본다.
+       그래서 「내 글·좋아요·북마크·숨김·차단」 같은 개인 상태를 게시글 문서에 넣으면
+       남의 화면에도 내 상태가 그대로 보인다. 개인 상태는 내 계정 문서(v2_profiles)의
+       myCommunity 에만 두고, 게시글에는 작성자만 authorId 로 남긴다(화면에는 표시하지 않음). */
+    myCommunity() {
+      state.myCommunity = state.myCommunity && typeof state.myCommunity === "object" ? state.myCommunity : {};
+      const m = state.myCommunity;
+      ["liked", "bookmarked", "hidden", "blocked"].forEach((k) => {
+        if (!Array.isArray(m[k])) m[k] = [];
+      });
+      return m;
+    },
     addCommunityPost({ category, body, title }) {
       const post = {
         id: U.uid("cm"),
@@ -4066,23 +4103,41 @@
         body,
         at: new Date().toISOString(),
         likes: 0,
-        liked: false,
         views: 0,
-        bookmarked: false,
         reports: 0,
         comments: [],
-        mine: true,
+        /* 작성자 식별은 이 한 칸으로만 — 다른 사람 화면에는 절대 드러내지 않는다. */
+        authorId: this.me()?.id || null,
       };
       this.posts().unshift(post);
       this.save();
       return post;
     },
+    /* 내가 쓴 글인지 — authorId가 없던 예전 글(mine: true 만 저장된 문서)은
+       남의 글로 본다. 그래야 다른 사람에게 「내 글」로 보이지 않는다. */
+    isMyPost(p) {
+      const me = this.me();
+      if (!me || !p) return false;
+      return p.authorId ? p.authorId === me.id : false;
+    },
+    postLiked(p) {
+      return !!(p && this.myCommunity().liked.includes(p.id));
+    },
+    postBookmarked(p) {
+      return !!(p && this.myCommunity().bookmarked.includes(p.id));
+    },
+    postHiddenByMe(p) {
+      return !!(p && this.myCommunity().hidden.includes(p.id));
+    },
     toggleLike(id) {
       const p = this.posts().find((x) => x.id === id);
-      if (!p) return;
-      p.liked = !p.liked;
-      p.likes += p.liked ? 1 : -1;
+      if (!p) return null;
+      const m = this.myCommunity();
+      const on = m.liked.includes(id);
+      m.liked = on ? m.liked.filter((x) => x !== id) : m.liked.concat(id);
+      p.likes = Math.max(0, (Number(p.likes) || 0) + (on ? -1 : 1));
       this.save();
+      return !on;
     },
     addComment(postId, body, opts = {}) {
       const p = this.posts().find((x) => x.id === postId);
@@ -4118,20 +4173,24 @@
     toggleBookmark(id) {
       const p = this.post(id);
       if (!p) return null;
-      p.bookmarked = !p.bookmarked;
+      const m = this.myCommunity();
+      const on = m.bookmarked.includes(id);
+      m.bookmarked = on ? m.bookmarked.filter((x) => x !== id) : m.bookmarked.concat(id);
       this.save();
-      return p.bookmarked;
+      return !on;
     },
+    /* 숨김도 나만의 상태 — 내 계정 문서에만 남긴다. */
     hidePost(id) {
       const p = this.post(id);
       if (!p) return null;
-      p.hiddenByMe = true;
+      const m = this.myCommunity();
+      if (!m.hidden.includes(id)) m.hidden = m.hidden.concat(id);
       this.save();
       return p;
     },
     unhidePost(id) {
-      const p = this.post(id);
-      if (p) p.hiddenByMe = false;
+      const m = this.myCommunity();
+      m.hidden = m.hidden.filter((x) => x !== id);
       this.save();
     },
     /* 게시글 배열 — community.posts 가 아직/늦게 들어와도 항상 배열을 돌려준다. */
@@ -4140,29 +4199,29 @@
       if (!Array.isArray(state.community.posts)) state.community.posts = [];
       return state.community.posts;
     },
+    /* 차단한 닉네임도 개인 설정이라 내 계정 문서에만 둔다(공용 문서에 두면
+       한 사람이 차단한 닉네임이 모두의 목록에서 사라진다). */
     blockedNicks() {
-      state.community = state.community && typeof state.community === "object" ? state.community : {};
-      if (!Array.isArray(state.community.blocked)) state.community.blocked = [];
-      return state.community.blocked;
+      return this.myCommunity().blocked;
     },
     isBlocked(nick) {
       return this.blockedNicks().includes(nick);
     },
     blockNick(nick) {
-      const list = this.blockedNicks();
-      if (!list.includes(nick)) list.push(nick);
+      const m = this.myCommunity();
+      if (!m.blocked.includes(nick)) m.blocked = m.blocked.concat(nick);
       this.save();
     },
     unblockNick(nick) {
-      state.community.blocked = this.blockedNicks().filter((n) => n !== nick);
+      const m = this.myCommunity();
+      m.blocked = m.blocked.filter((n) => n !== nick);
       this.save();
     },
     visiblePosts() {
-      /* community 객체는 posts 목록과 차단 목록이 따로 들어오므로,
-         어느 한쪽이 늦게 도착해도 목록이 사라지지 않게 방어한다. */
+      /* 내가 숨긴 글·차단한 닉네임은 내 화면에서만 뺀다. */
       const posts = this.posts();
-      const blocked = this.blockedNicks();
-      return posts.filter((p) => p && !p.hiddenByMe && !blocked.includes(p.nick));
+      const me = this.myCommunity();
+      return posts.filter((p) => p && !me.hidden.includes(p.id) && !me.blocked.includes(p.nick));
     },
     reportComment(postId, commentId, reason) {
       const post = this.posts().find((x) => x.id === postId);
@@ -6007,12 +6066,16 @@
     );
   }
 
-  function collect(users, channelId) {
+  /* opts.includeMe — 작성자 본인 기기에도 보낼지.
+     메시지는 내가 보낸 것을 나에게 다시 알리지 않지만, 공지(전교생 발송)는
+     작성자 폰에도 울려야 혼자 켜 두고 바로 확인할 수 있다. */
+  function collect(users, channelId, opts = {}) {
     const seen = {};
     const out = [];
     const me = S.store && S.store.me ? S.store.me() : null;
     (users || []).forEach((u) => {
-      if (!u || (me && u.id === me.id)) return;      /* 나에게는 보내지 않는다 */
+      if (!u) return;
+      if (me && u.id === me.id && !opts.includeMe) return;   /* 내 메시지는 나에게 보내지 않는다 */
       subsOf(u, channelId).forEach((s) => {
         if (seen[s.endpoint]) return;
         seen[s.endpoint] = true;
@@ -6069,15 +6132,19 @@
     });
   }
 
-  /* 중요 공지 — 승인된 재학생 전원 */
+  /* 공지 — 승인된 재학생 전원 + 글쓴이 본인 기기.
+     일반 공지도, 중요 공지도 모두 알린다. 결과(sent·total)를 돌려주어 화면에서
+     「알림 N대 발송」처럼 바로 확인할 수 있게 한다. */
   function notifyNotice(notice) {
-    if (!notice || !S.store) return null;
+    if (!notice || !S.store) return Promise.resolve({ ok: false, code: "no_store", sent: 0 });
     const users = S.store.approvedUsers ? S.store.approvedUsers() : [];
-    const subs = collect(users, null);
-    if (!subs.length) return null;
+    const subs = collect(users, null, { includeMe: true });
+    if (!subs.length) return Promise.resolve({ ok: false, code: "no_subscribers", sent: 0, total: 0 });
+    const head = String(notice.title || "").replace(/\s+/g, " ").trim();
+    const rest = String(notice.body || "").replace(/\s+/g, " ").trim();
     return fanout(subs, {
-      title: "중요 공지 · 서울미술고등학교+",
-      body: String(notice.title || "").slice(0, 120),
+      title: notice.pinned ? "중요 공지 · 서울미술고등학교+" : "새 공지 · 서울미술고등학교+",
+      body: rest ? `${head} · ${rest}`.slice(0, 140) : head.slice(0, 120),
       url: appUrl("/notices"),
       tag: "sgms-notice",
       ttl: 43200,
@@ -8196,12 +8263,14 @@
   }
 
   function postCard(p) {
+    const mine = store.isMyPost(p);
+    const bookmarked = store.postBookmarked(p);
     return h`
       <article class="post-card ${p.hidden ? "is-review" : ""}" data-action="community-open" data-arg="${p.id}" role="button" tabindex="0">
         <div class="pc-top">
-          <span class="pc-cat"><b>${p.category}</b> · ${p.mine ? "내 글" : "익명"}</span>
-          <button class="pc-book ${p.bookmarked ? "is-on" : ""}" data-action="community-bookmark" data-arg="${p.id}"
-            aria-label="북마크" aria-pressed="${p.bookmarked ? "true" : "false"}">${icon("bookmark")}</button>
+          <span class="pc-cat"><b>${p.category}</b> · ${mine ? "내 글" : "익명"}</span>
+          <button class="pc-book ${bookmarked ? "is-on" : ""}" data-action="community-bookmark" data-arg="${p.id}"
+            aria-label="북마크" aria-pressed="${bookmarked ? "true" : "false"}">${icon("bookmark")}</button>
         </div>
         <h3 class="pc-title">${titleOf(p)}</h3>
         ${previewOf(p) ? h`<p class="pc-ex">${previewOf(p)}</p>` : ""}
@@ -8209,7 +8278,7 @@
         <div class="pc-foot">
           <span class="pc-stat">${icon("eye")}${p.views || 0}</span>
           <span class="pc-stat">${icon("chat")}${countComments(p)}</span>
-          <span class="pc-stat ${p.liked ? "is-liked" : ""}">${icon("heart")}${p.likes}</span>
+          <span class="pc-stat ${store.postLiked(p) ? "is-liked" : ""}">${icon("heart")}${p.likes}</span>
           <span class="pc-time">${U.relative(p.at)}</span>
         </div>
       </article>`;
@@ -8269,26 +8338,29 @@
     const comments = (p.comments || []).filter((c) => !c.hidden);
     const moderation = canModerate();
     const anon = S.ui.commentAnon !== false;
+    const mine = store.isMyPost(p);
+    const bookmarked = store.postBookmarked(p);
+    const liked = store.postLiked(p);
 
     return h`
       <div class="app-screen post-detail">
         <div class="pd-bar">
           <a class="pd-back" href="#/community">${icon("chevronLeft")} 뒤로가기</a>
           <div class="pd-acts">
-            <button class="pd-act ${p.bookmarked ? "is-on" : ""}" data-action="community-bookmark" data-arg="${p.id}" aria-label="북마크">${icon("bookmark")}</button>
+            <button class="pd-act ${bookmarked ? "is-on" : ""}" data-action="community-bookmark" data-arg="${p.id}" aria-label="북마크">${icon("bookmark")}</button>
             <button class="pd-act" data-action="community-hide" data-arg="${p.id}">숨기기</button>
             <button class="pd-act danger" data-action="community-report" data-arg="${p.id}">신고하기</button>
             <button class="pd-act danger" data-action="community-block" data-arg="${p.id}">차단</button>
           </div>
         </div>
 
-        <div class="pd-cat">${p.category}${p.mine ? " · 내 글" : ""}</div>
+        <div class="pd-cat">${p.category}${mine ? " · 내 글" : ""}</div>
         <h1 class="pd-title">${titleOf(p)}</h1>
-        <div class="pd-meta">${p.mine ? "내가 쓴 글" : "익명"} · ${p.views || 0} 조회 · ${U.dateLabel(p.at, true)} ${U.timeLabel(p.at)}</div>
+        <div class="pd-meta">${mine ? "내가 쓴 글" : "익명"} · ${p.views || 0} 조회 · ${U.dateLabel(p.at, true)} ${U.timeLabel(p.at)}</div>
 
         <div class="pd-body">${p.body}</div>
 
-        <button class="like-pill ${p.liked ? "is-on" : ""}" data-action="community-like" data-arg="${p.id}">
+        <button class="like-pill ${liked ? "is-on" : ""}" data-action="community-like" data-arg="${p.id}">
           ${icon("heart")} 좋아요 ${p.likes}
         </button>
 
@@ -8704,8 +8776,13 @@
     const done = proposals.filter((p) => ["approved", "revision"].includes(p.status));
     const drafts = proposals.filter((p) => p.status === "draft");
     const list = tab === "done" ? done : tab === "drafts" ? drafts : submitted;
+    /* 검토 대기 = 기획서 + 문예부 포스터 + 체육부 진행 보고서.
+       (부서 도구에서 올린 것도 같은 결재함에서 보여야 「검토 대기에 없다」는 일이 없다.) */
+    const pendingPosters = store.pendingPosters();
+    const pendingSports = store.pendingSportsReports();
+    const waitCount = submitted.length + pendingPosters.length + pendingSports.length;
     const tabDefs = [
-      ["inbox", "검토 대기", submitted.length],
+      ["inbox", "검토 대기", waitCount],
       ["done", "처리 완료", done.length],
       ["drafts", "임시 저장", drafts.length],
     ];
@@ -8735,25 +8812,25 @@
     return h`
       ${head}
 
-      ${store.isTeacher() && store.pendingPosters().length ? h`
+      ${tab === "inbox" && pendingPosters.length ? h`
         <div class="sec-head mt-20">
-          <div><h2>선생님 승인 — 포스터</h2><div class="sec-sub">문예부 포스터는 선생님만 승인합니다. 가입·부서 승인과 따로 처리됩니다.</div></div>
-          <span class="badge badge-info">${store.pendingPosters().length}건</span>
+          <div><h2>포스터 승인 대기</h2><div class="sec-sub">문예부가 올린 포스터입니다. 승인·반려는 선생님만 할 수 있고, 다른 부서는 확인·내려받기만 합니다.</div></div>
+          <span class="badge badge-info">${pendingPosters.length}건</span>
         </div>
         <section class="card teacher-approve">
           <div class="card-body" style="padding-top:10px">
-            <div class="stack-12">${store.pendingPosters().map(S.posterApprovalCard)}</div>
+            <div class="stack-12">${pendingPosters.map(S.posterApprovalCard)}</div>
           </div>
         </section>` : ""}
 
-      ${store.pendingSportsReports().length ? h`
+      ${tab === "inbox" && pendingSports.length ? h`
         <div class="sec-head mt-20">
           <div><h2>체육부 진행 보고서</h2><div class="sec-sub">체육대회 운영 계획을 확인하고 승인합니다.</div></div>
-          <span class="badge badge-info">${store.pendingSportsReports().length}건</span>
+          <span class="badge badge-info">${pendingSports.length}건</span>
         </div>
         <section class="card">
           <div class="card-body" style="padding-top:6px">
-            ${store.pendingSportsReports().map((r) => h`
+            ${pendingSports.map((r) => h`
               <div class="list-row">
                 <span class="mini-dept-ic" style="width:30px;height:30px" data-dept="sports">${icon("doc")}</span>
                 <div class="main">
@@ -8769,7 +8846,13 @@
         </section>` : ""}
       <div class="split-main mt-16">
         <div class="stack-16">
-          ${list.length === 0 ? h`<div class="card card-pad">${UI.empty("checkCircle", "처리할 기획서가 없어요", "새 기획서가 제출되면 이곳에 표시됩니다.")}</div>` : list.map((p) => {
+          ${list.length === 0 ? h`<div class="card card-pad">${UI.empty(
+            "checkCircle",
+            tab === "inbox" && (pendingPosters.length || pendingSports.length) ? "기획서는 대기 중이 없어요" : "처리할 기획서가 없어요",
+            tab === "inbox" && (pendingPosters.length || pendingSports.length)
+              ? "포스터·체육 보고서 결재는 위에서 처리할 수 있어요."
+              : "새 기획서가 제출되면 이곳에 표시됩니다."
+          )}</div>` : list.map((p) => {
             const owner = store.user(p.ownerId);
             const dept = store.dept(p.deptId);
             /* 빈 값(장소 미정 등)은 빼고 점(·)으로 잇는다 — 끝에 · 가 남지 않게. */
@@ -9701,22 +9784,29 @@
     `;
   };
 
+  /* 포스터 승인 카드 — 승인·반려는 선생님만. 회장단·관리자가 보면 상태 안내만 보여 준다. */
   function posterApprovalCard(p) {
     const author = store.user(p.requestedBy || p.designerId);
+    const canReview = store.canReviewPoster();
     return h`
       <article class="pa-card">
         <div class="pa-thumb">
-          ${p.image ? h`<img src="${p.image}" alt="${p.title} 포스터">` : h`<span class="pa-noimg">${icon("palette")}</span>`}
+          ${p.image
+            ? h`<img src="${p.image}" alt="${p.title || "포스터"}">`
+            : (S.posterArt ? h`<span class="pa-art">${S.posterArt(p)}</span>` : h`<span class="pa-noimg">${icon("palette")}</span>`)}
         </div>
         <div class="pa-main">
           <div class="pa-title">${p.title || "이름 없는 포스터"}</div>
           <div class="pa-meta">${p.event || "행사 미지정"} · ${author?.name || "—"} · ${U.relative(p.requestedAt || p.createdAt || p.date)} 요청</div>
           ${p.note ? h`<p class="pa-note">${p.note}</p>` : ""}
+          ${canReview ? "" : h`<p class="pa-note pa-lock">선생님 승인 대기 중이에요. 승인·반려는 선생님만 할 수 있습니다.</p>`}
         </div>
         <div class="pa-actions">
           <button class="btn btn-secondary btn-sm" data-action="poster-download" data-arg="${p.id}">${icon("download")} 내려받기</button>
-          <button class="btn btn-sm" data-action="poster-review" data-arg="${p.id}|ok">${icon("check")} 승인</button>
-          <button class="btn btn-secondary btn-sm" data-action="poster-review" data-arg="${p.id}|no">반려</button>
+          <button class="btn btn-secondary btn-sm" data-action="poster-view" data-arg="${p.id}">${icon("search")} 크게 보기</button>
+          ${canReview ? h`
+            <button class="btn btn-sm" data-action="poster-review" data-arg="${p.id}|ok">${icon("check")} 승인</button>
+            <button class="btn btn-secondary btn-sm" data-action="poster-review" data-arg="${p.id}|no">반려</button>` : h`<span class="badge badge-info">선생님 승인 대기</span>`}
         </div>
       </article>`;
   }
@@ -10551,6 +10641,7 @@
     ],
     promo: [
       { id: "compose", label: "공지 · 홍보 작성", desc: "학생회 공지를 쓰고 게시를 요청", icon: "megaphone" },
+      { id: "posters", label: "문예부 포스터", desc: "문예부가 만든 포스터를 확인하고 내려받기", icon: "palette" },
       { id: "channels", label: "공식 채널 · 링크", desc: "인스타그램·유튜브와 바로가기 링크", icon: "external" },
       { id: "calendar", label: "콘텐츠 캘린더", desc: "이번 달 게시 계획과 게시 요청", icon: "calendar" },
     ],
@@ -10578,7 +10669,7 @@
     exec: { overview: "overview", submissions: "submissions", schedule: "schedule", review: "review", minutes: "minutes" },
     seondo: { duty: "duty", morning: "morning", records: "today", umbrella: "umbrella" },
     rights: { ask: "board", community: "moderation", faq: "faq" },
-    promo: { compose: "compose", channels: "youtube", calendar: "calendar" },
+    promo: { compose: "compose", posters: "posters", channels: "youtube", calendar: "calendar" },
     budget: { workspace: "workspace", summary: "summary" },
     arts: { posters: "posters", minutes: "minutes" },
     planning: { write: "write", list: "list" },
@@ -11579,11 +11670,111 @@
     return h`<span class="cal-chip ${cls}" title="${p.title} · ${p.time}">${p.title}</span>`;
   }
 
+  /* ============================================================
+     문예부 포스터 — 홍보부에서 확인하고 그대로 내려받는다.
+     목록은 문예부가 올린 포스터(store.state.arts.posters)를 그대로 쓴다.
+     ============================================================ */
+  const POSTER_STATUS = {
+    draft: ["작성 중", "badge-neutral"],
+    pending: ["선생님 승인 대기", "badge-info"],
+    approved: ["승인", "badge-ok"],
+    final: ["승인", "badge-ok"],
+    rejected: ["반려", "badge-danger"],
+  };
+  const posterStatusOf = (p) => POSTER_STATUS[p.status] || ["작성 중", "badge-neutral"];
+  const isApprovedPoster = (p) => p.status === "approved" || p.status === "final";
+
+  /* 작성일 — 날짜가 비어 있거나 잘못돼도 화면에 NaN이 뜨지 않게 */
+  function posterDate(p) {
+    const raw = p.date || String(p.createdAt || p.requestedAt || "").slice(0, 10);
+    return /^\d{4}-\d{2}-\d{2}/.test(String(raw || "")) ? String(raw).slice(0, 10) : "";
+  }
+  const posterDateLabel = (p) => (posterDate(p) ? U.dateLabel(posterDate(p), true) : "날짜 미정");
+
+  function posterShot(p) {
+    if (p.image) return h`<img src="${p.image}" alt="${p.title || "포스터"} 포스터 이미지">`;
+    return S.posterArt ? S.posterArt(p) : "";
+  }
+
+  function promoPosterCard(p) {
+    const [label, cls] = posterStatusOf(p);
+    const designer = store.user(p.designerId);
+    return h`
+      <article class="pp-card">
+        <button class="pp-shot" type="button" data-action="poster-view" data-arg="${p.id}" aria-label="${p.title || "포스터"} 크게 보기">
+          ${posterShot(p)}
+        </button>
+        <div class="pp-body">
+          <div class="ps-top">
+            <div class="ps-title">${p.title || "이름 없는 포스터"}</div>
+            <span class="badge ${cls}">${label}</span>
+          </div>
+          <div class="pp-meta">
+            <span>${p.event || "행사 미지정"}</span>
+            <span class="dot-sep">·</span><span>${posterDateLabel(p)}</span>
+            ${designer ? h`<span class="dot-sep">·</span><span>${designer.name}</span>` : ""}
+          </div>
+          <div class="pp-acts">
+            <button class="btn btn-sm" type="button" data-action="poster-download" data-arg="${p.id}">${icon("download")} 내려받기</button>
+            <button class="btn btn-secondary btn-sm" type="button" data-action="poster-view" data-arg="${p.id}">${icon("search")} 크게 보기</button>
+          </div>
+        </div>
+      </article>`;
+  }
+
+  function postersView() {
+    const all = (store.state.arts?.posters || []).slice();
+    const filter = S.ui.promoPosterFilter || "approved";
+    const approved = all.filter(isApprovedPoster);
+    const pending = all.filter((p) => p.status === "pending");
+    const shown = (filter === "all" ? all : approved).slice().sort((a, b) => String(posterDate(b)).localeCompare(String(posterDate(a))));
+    const chips = [
+      { id: "approved", label: "승인된 포스터", count: approved.length },
+      { id: "all", label: "전체", count: all.length },
+    ];
+
+    return h`
+      <div class="sec-head">
+        <div>
+          <h2>문예부 포스터</h2>
+          <div class="sec-sub">문예부가 만든 포스터를 확인하고 그대로 내려받아 공식 채널에 올립니다.</div>
+        </div>
+        <div class="row gap-6" style="flex-wrap:wrap">
+          ${pending.length ? h`<span class="badge badge-info">승인 대기 ${pending.length}장</span>` : ""}
+          ${store.canViewAll() ? h`<a class="sec-link" href="#/dept/arts/posters">문예부 포스터 화면 ${icon("chevronRight")}</a>` : ""}
+        </div>
+      </div>
+
+      <div class="chip-row" style="margin-bottom:14px">
+        ${chips.map((c) => h`
+          <button class="chip chip-sm ${filter === c.id ? "is-active" : ""}" data-action="promo-poster-filter" data-arg="${c.id}">
+            ${c.label}<span class="count">${c.count}</span>
+          </button>`)}
+      </div>
+
+      ${shown.length
+        ? h`<div class="pp-grid">${shown.map(promoPosterCard)}</div>`
+        : h`<div class="card card-pad">${UI.empty(
+            "palette",
+            filter === "all" ? "아직 문예부 포스터가 없어요" : all.length ? "승인된 포스터가 아직 없어요" : "아직 문예부 포스터가 없어요",
+            filter === "all"
+              ? "문예부가 포스터를 올리면 여기에서 바로 내려받을 수 있어요."
+              : all.length
+                ? "문예부 포스터가 선생님 승인을 받으면 여기에 표시됩니다. 「전체」에서 검토 중인 포스터도 볼 수 있어요."
+                : "문예부가 행사 포스터를 올리면 여기에서 바로 내려받을 수 있어요.",
+            all.length && filter !== "all" ? `<button class="btn btn-secondary" data-action="promo-poster-filter" data-arg="all">전체 포스터 보기</button>` : ""
+          )}</div>`}
+
+      <p class="app-foot-note" style="margin-top:14px">${icon("shield")}내려받은 포스터는 공식 인스타그램·유튜브 게시에만 씁니다. 최종안은 문예부·선생님 승인을 받은 파일입니다.</p>`;
+  }
+
   S.deptViews.promo = {
     render(tab, dept, { editable }) {
       const st = store.state.promo;
       const posts = st.posts;
       const now = new Date();
+
+      if (tab === "posters") return postersView();
 
       if (tab === "compose") {
         const recent = (store.state.studentNotices || [])
@@ -12154,13 +12345,28 @@
   S.summaryRows = summaryRows;
   S.summaryCsv = summaryCsv;
 
+  /* 행사 목록이 아직 없는(빈 DB) 상태에서도 화면이 열리도록 항상 배열로 다룬다. */
+  const eventsOf = () => (Array.isArray(store.state.budget?.events) ? store.state.budget.events : []);
+
+  /* 예산 행사가 하나도 없을 때 — 예산안 작성으로 이어지는 빈 상태 안내 */
+  function noEventCard(editable) {
+    return h`<div class="card card-pad">${UI.empty(
+      "wallet",
+      "아직 예산 행사가 없어요",
+      "물품 주문 보고서를 만들면 행사별 예산과 집행 내역이 여기에 함께 정리됩니다.",
+      `<a class="btn btn-secondary" href="#/dept/budget/workspace">${icon("sheet")} 예산안 작성으로</a>`
+    )}</div>`;
+  }
+
   S.deptViews.budget = {
     render(tab, dept, { editable }) {
-      const b = store.state.budget;
-      const selectedId = S.ui.budgetEventId || b.events[0].id;
-      const selected = store.budgetEvent(selectedId) || b.events[0];
+      const b = store.state.budget || (store.state.budget = {});
+      const events = eventsOf();
 
       if (tab === "summary") return summaryView(editable);
+
+      const selectedId = S.ui.budgetEventId || (events[0] && events[0].id) || null;
+      const selected = (selectedId && store.budgetEvent(selectedId)) || events[0] || null;
 
       if (tab === "workspace" || tab === "orders") {
         const reps = store.orderReports();
@@ -12179,7 +12385,7 @@
         const linked = selected.proposalId ? store.proposal(selected.proposalId) : null;
         const linkedBudget = linked?.linked?.budgetEventId
           ? store.budgetEvent(linked.linked.budgetEventId)
-          : (b.events.find((e) => e.name === selected.eventName) || null);
+          : (events.find((e) => e.name === selected.eventName) || null);
         const pStatus = {
           draft: ["작성 중", "badge-neutral"],
           submitted: ["제출", "badge-info"],
@@ -12261,13 +12467,14 @@
                 </div>
                 <div class="mt-12">${UI.bar(U.pct(t.spent, linkedBudget.allocated), t.over ? "bar-danger" : "")}</div>
                 <div class="helper mt-8">집행 ${U.pct(t.spent, linkedBudget.allocated)}% · 이 보고서 총액은 배정의 ${U.pct(sum, linkedBudget.allocated)}%</div>`; })()
-              : h`<div class="bud-mini-list">${b.events.map((e) => { const t = totals(e); return h`
+              : (events.length ? h`<div class="bud-mini-list">${events.map((e) => { const t = totals(e); return h`
                   <div class="bud-mini-row">
                     <span class="n">${e.name}</span>
                     <span class="faint">${U.dateLabel(e.date)}</span>
                     <span class="v">${U.won(t.spent)} / ${U.won(e.allocated)}원</span>
                     <span class="w">${UI.bar(U.pct(t.spent, e.allocated), t.over ? "bar-danger" : "")}</span>
-                  </div>`; })}</div>`}
+                  </div>`; })}</div>`
+                : h`<p class="bud-link-empty">${icon("info")} 아직 배정된 행사 예산이 없어요. 행사를 추가하면 이 보고서를 행사 예산과 묶어 볼 수 있습니다. <a class="sec-link" href="#/dept/budget/workspace">예산안 작성</a></p>`)}
           </section>`;
       }
 
@@ -12278,7 +12485,7 @@
             <table class="table">
               <thead><tr><th>날짜</th><th>행사</th><th>내용</th><th>담당</th><th class="num">금액</th><th></th></tr></thead>
               <tbody>
-                ${[...store.state.budget.expenses].sort((a, b) => new Date(b.date) - new Date(a.date)).map((e) => {
+                ${[...(store.state.budget.expenses || [])].sort((a, b) => new Date(b.date) - new Date(a.date)).map((e) => {
                   const ev = store.budgetEvent(e.eventId);
                   return h`
                     <tr>
@@ -12297,11 +12504,12 @@
       }
 
       if (tab === "event") {
+        if (!selected) return h`${noEventCard(editable)}`;
         const t = totals(selected);
-        const items = selected.items;
+        const items = selected.items || [];
         return h`
           <div class="chip-row mt-16">
-            ${b.events.map((e) => h`
+            ${events.map((e) => h`
               <button class="chip ${e.id === selected.id ? "is-active" : ""}" data-action="budget-select" data-arg="${e.id}">
                 ${e.name}<span class="count">${U.pct(store.eventSpent(e), e.allocated)}%</span>
               </button>`)}
@@ -12387,7 +12595,7 @@
           <table class="table">
             <thead><tr><th>행사</th><th>날짜</th><th class="num">배정</th><th class="num">집행</th><th class="num">잔액</th><th style="width:160px">진행률</th></tr></thead>
             <tbody>
-              ${b.events.map((e) => {
+              ${events.length ? events.map((e) => {
                 const t = totals(e);
                 return h`
                   <tr data-action="budget-select" data-arg="${e.id}" style="cursor:pointer">
@@ -12398,7 +12606,12 @@
                     <td class="num" style="color:${t.left < 0 ? "var(--danger)" : "var(--ink-2)"}">${U.won(t.left)}원</td>
                     <td><div class="row gap-8">${UI.bar(U.pct(t.spent, e.allocated), t.over ? "bar-danger" : "")}<span class="faint" style="font-size:11px;width:32px">${U.pct(t.spent, e.allocated)}%</span></div></td>
                   </tr>`;
-              })}
+              }) : h`<tr><td colspan="6" style="padding:20px">${UI.empty(
+                "wallet",
+                "아직 행사 예산이 없어요",
+                "물품 주문 보고서를 만들면 행사별 배정·집행·잔액이 여기에 표로 정리됩니다.",
+                `<a class="btn btn-secondary" href="#/dept/budget/workspace">${icon("sheet")} 예산안 작성으로</a>`
+              )}</td></tr>`}
             </tbody>
           </table>
         </div>
@@ -12684,19 +12897,22 @@
   S.views.posterModal = function (id) {
     const p = store.poster(id);
     if (!p) return;
+    const [statusLabel] = statusOf(p);
     UI.modal({
-      title: p.title,
-      desc: `${p.event} · ${p.size} · ${p.status === "final" ? "최종본" : "시안"}`,
+      title: p.title || "포스터",
+      desc: [p.event || "행사 미지정", p.size || "업로드 이미지", statusLabel].filter(Boolean).join(" · "),
       size: "modal-lg",
       body: h`
         <div style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:18px;align-items:start">
-          <div class="poster" style="pointer-events:none">${posterArt(p)}</div>
+          <div class="poster" style="pointer-events:none;overflow:hidden;border-radius:10px">
+            ${p.image ? h`<img src="${p.image}" alt="${p.title || "포스터"} 이미지" style="width:100%;display:block">` : posterArt(p)}
+          </div>
           <div>
-            ${UI.kv("행사", p.event)}
-            ${UI.kv("규격", p.size)}
-            ${UI.kv("게시일", U.dateLabel(p.date))}
+            ${UI.kv("행사", p.event || "행사 미지정")}
+            ${UI.kv("규격", p.size || "업로드 이미지")}
+            ${UI.kv("게시일", p.date ? U.dateLabel(p.date, true) : "날짜 미정")}
             ${UI.kv("디자이너", store.user(p.designerId)?.name || "—")}
-            ${UI.kv("상태", p.status === "final" ? "최종본" : "시안")}
+            ${UI.kv("상태", statusLabel)}
             <div class="callout mt-12">${icon("info")}<div>최종본은 홍보부 게시 요청과 연결되어 있습니다.</div></div>
           </div>
         </div>`,
@@ -14386,7 +14602,7 @@
         <div class="review-meta">${[U.dateLabel(rep.date), rep.place, "담당교사 " + (rep.teacher || "—")].filter((t) => String(t || "").trim()).join(" · ")}</div>
         <div class="callout mt-12">${icon("info")}<div>진행 순서 ${(rep.order || []).length}줄 · 종목 ${(rep.events || []).length}개 · 안전 대책이 적혀 있습니다.</div></div>
         <div class="field mt-16">
-          <label class="label" for="srepReviewText">피드백</label>
+          <label class="label" for="srepReviewText">피드백 <span class="faint" style="font-weight:500">(수정 요청 시 필수 · 승인 시 선택)</span></label>
           <textarea class="textarea" id="srepReviewText" placeholder="예: 우천 시 축소 운영 인원을 보완해 주세요."></textarea>
         </div>`,
       footer: h`
@@ -14398,7 +14614,8 @@
   A["sports-report-review-save"] = (arg) => {
     const [id, decision] = String(arg).split("|");
     const text = (U.byId("srepReviewText")?.value || "").trim();
-    if (!text) return UI.toast("피드백을 남겨 주세요", "warn");
+    /* 수정 요청일 때만 피드백을 필수로 — 승인은 바로 된다. */
+    if (decision !== "approved" && !text) return UI.toast("수정 요청에는 피드백을 남겨 주세요", "warn");
     store.reviewSportsReport(id, decision, text);
     UI.closeModal();
     S.app.refresh();
@@ -15020,6 +15237,20 @@
   };
 
   /* ── 홍보부 — 공지·홍보 작성 ──────────────────────────── */
+  /* 공지 작성 → 푸시 발송 → 결과 안내(공지 작성 두 화면이 함께 쓴다) */
+  function announceNotice(notice, baseText) {
+    if (!notice) return;
+    if (!S.push) return UI.toast(baseText);
+    Promise.resolve(S.push.notifyNotice(notice))
+      .then((res) => {
+        if (res && res.sent > 0) UI.toast(`${baseText} · 알림 ${res.sent}대 발송`);
+        else if (res && res.code === "no_subscribers") UI.toast(`${baseText} · 알림 받을 기기가 아직 없어요`);
+        else if (res && (res.error || res.ok === false)) UI.toast(`${baseText} · 알림은 보내지 못했어요`, "warn");
+        else UI.toast(baseText);
+      })
+      .catch(() => UI.toast(baseText));
+  }
+
   A["promo-notice-create"] = () => {
     const title = (U.byId("pcTitle")?.value || "").trim();
     const body = (U.byId("pcBody")?.value || "").trim();
@@ -15032,8 +15263,8 @@
       type: U.byId("pcType")?.value || "공지",
       pinned: !!U.byId("pcPin")?.checked,
     });
-    if (notice && notice.pinned && S.push) S.push.notifyNotice(notice);
-    UI.toast("공지를 게시했어요");
+    /* 일반 공지도 알림을 보낸다 — 올리면 잠금화면에 바로 울린다. */
+    announceNotice(notice, "공지를 게시했어요");
     S.app.refresh();
   };
 
@@ -15350,13 +15581,13 @@
     if (!title) return UI.toast("제목을 입력해 주세요", "warn");
     if (!body) return UI.toast("내용을 입력해 주세요", "warn");
     const notice = store.addNotice({ title, body, deptId, type, pinned });
-    /* 중요 공지는 잠금화면으로도 알린다(앱을 닫아 둔 재학생에게) */
-    if (pinned && notice && S.push) S.push.notifyNotice(notice);
     UI.closeModal();
     S.ui.noticeFilter = "전체";
     if (pinned) S.ui.heroIndex = 0;
     S.app.refresh();
-    UI.toast(pinned ? "중요 공지를 올렸어요 · 홈 배너에 먼저 보여요" : "공지를 올렸어요");
+    /* 공지는 일반·중요 모두 잠금화면으로 알린다(앱을 닫아 둔 재학생에게).
+       발송 결과(알림 N대)를 토스트로 바로 보여 준다. */
+    announceNotice(notice, pinned ? "중요 공지를 올렸어요 · 홈 배너에 먼저 보여요" : "공지를 올렸어요");
   };
   A["event-view"] = (arg) => {
     const e = store.state.schoolSchedule.find((x) => x.id === arg);
@@ -15874,8 +16105,14 @@
     setTimeout(() => window.print(), 150);
   };
 
-  /* ── 문예부 ──────────────────────────────────────────── */
+  /* ── 문예부 · 홍보부 포스터 ───────────────────────────── */
   A["poster-open"] = (arg) => S.views.posterModal(arg);
+  A["poster-view"] = (arg) => S.views.posterModal(arg);
+  /* 홍보부 문예부 포스터 — 승인된 것만 / 전체 보기 */
+  A["promo-poster-filter"] = (arg) => {
+    S.ui.promoPosterFilter = arg === "all" ? "all" : "approved";
+    S.app.refresh();
+  };
   A["poster-download"] = (arg) => {
     const p = store.poster(arg);
     if (!p) return;
@@ -15996,7 +16233,7 @@
         <div class="review-meta">${[U.dateLabel(p.eventDate), p.place].filter((t) => String(t || "").trim()).join(" · ")}</div>
         <p class="muted" style="font-size:12.5px;line-height:1.65;margin-top:8px">${p.summary}</p>
         <div class="field mt-16">
-          <label class="label" for="reviewText">피드백</label>
+          <label class="label" for="reviewText">피드백 <span class="faint" style="font-weight:500">(수정 요청 시 필수 · 승인 시 선택)</span></label>
           <textarea class="textarea" id="reviewText" placeholder="예: 안전 인원 부분을 보완해서 다시 올려주세요.">${p.feedback[p.feedback.length - 1]?.decision === "revision" ? p.feedback[p.feedback.length - 1].text : ""}</textarea>
         </div>`,
       footer: h`
@@ -16007,8 +16244,9 @@
   };
   A["proposal-review-save"] = (arg) => {
     const [id, decision] = String(arg).split("|");
-    const text = U.byId("reviewText")?.value.trim();
-    if (!text) return UI.toast("피드백을 남겨 주세요", "warn");
+    const text = U.byId("reviewText")?.value.trim() || "";
+    /* 수정 요청은 무엇을 고쳐야 하는지 꼭 남기게 하고, 승인은 의견 없이도 바로 된다. */
+    if (decision !== "approved" && !text) return UI.toast("수정 요청에는 피드백을 남겨 주세요", "warn");
     store.reviewProposal(id, decision, text);
     UI.closeModal();
     S.app.refresh();

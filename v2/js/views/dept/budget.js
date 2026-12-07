@@ -333,13 +333,28 @@
   S.summaryRows = summaryRows;
   S.summaryCsv = summaryCsv;
 
+  /* 행사 목록이 아직 없는(빈 DB) 상태에서도 화면이 열리도록 항상 배열로 다룬다. */
+  const eventsOf = () => (Array.isArray(store.state.budget?.events) ? store.state.budget.events : []);
+
+  /* 예산 행사가 하나도 없을 때 — 예산안 작성으로 이어지는 빈 상태 안내 */
+  function noEventCard(editable) {
+    return h`<div class="card card-pad">${UI.empty(
+      "wallet",
+      "아직 예산 행사가 없어요",
+      "물품 주문 보고서를 만들면 행사별 예산과 집행 내역이 여기에 함께 정리됩니다.",
+      `<a class="btn btn-secondary" href="#/dept/budget/workspace">${icon("sheet")} 예산안 작성으로</a>`
+    )}</div>`;
+  }
+
   S.deptViews.budget = {
     render(tab, dept, { editable }) {
-      const b = store.state.budget;
-      const selectedId = S.ui.budgetEventId || b.events[0].id;
-      const selected = store.budgetEvent(selectedId) || b.events[0];
+      const b = store.state.budget || (store.state.budget = {});
+      const events = eventsOf();
 
       if (tab === "summary") return summaryView(editable);
+
+      const selectedId = S.ui.budgetEventId || (events[0] && events[0].id) || null;
+      const selected = (selectedId && store.budgetEvent(selectedId)) || events[0] || null;
 
       if (tab === "workspace" || tab === "orders") {
         const reps = store.orderReports();
@@ -358,7 +373,7 @@
         const linked = selected.proposalId ? store.proposal(selected.proposalId) : null;
         const linkedBudget = linked?.linked?.budgetEventId
           ? store.budgetEvent(linked.linked.budgetEventId)
-          : (b.events.find((e) => e.name === selected.eventName) || null);
+          : (events.find((e) => e.name === selected.eventName) || null);
         const pStatus = {
           draft: ["작성 중", "badge-neutral"],
           submitted: ["제출", "badge-info"],
@@ -440,13 +455,14 @@
                 </div>
                 <div class="mt-12">${UI.bar(U.pct(t.spent, linkedBudget.allocated), t.over ? "bar-danger" : "")}</div>
                 <div class="helper mt-8">집행 ${U.pct(t.spent, linkedBudget.allocated)}% · 이 보고서 총액은 배정의 ${U.pct(sum, linkedBudget.allocated)}%</div>`; })()
-              : h`<div class="bud-mini-list">${b.events.map((e) => { const t = totals(e); return h`
+              : (events.length ? h`<div class="bud-mini-list">${events.map((e) => { const t = totals(e); return h`
                   <div class="bud-mini-row">
                     <span class="n">${e.name}</span>
                     <span class="faint">${U.dateLabel(e.date)}</span>
                     <span class="v">${U.won(t.spent)} / ${U.won(e.allocated)}원</span>
                     <span class="w">${UI.bar(U.pct(t.spent, e.allocated), t.over ? "bar-danger" : "")}</span>
-                  </div>`; })}</div>`}
+                  </div>`; })}</div>`
+                : h`<p class="bud-link-empty">${icon("info")} 아직 배정된 행사 예산이 없어요. 행사를 추가하면 이 보고서를 행사 예산과 묶어 볼 수 있습니다. <a class="sec-link" href="#/dept/budget/workspace">예산안 작성</a></p>`)}
           </section>`;
       }
 
@@ -457,7 +473,7 @@
             <table class="table">
               <thead><tr><th>날짜</th><th>행사</th><th>내용</th><th>담당</th><th class="num">금액</th><th></th></tr></thead>
               <tbody>
-                ${[...store.state.budget.expenses].sort((a, b) => new Date(b.date) - new Date(a.date)).map((e) => {
+                ${[...(store.state.budget.expenses || [])].sort((a, b) => new Date(b.date) - new Date(a.date)).map((e) => {
                   const ev = store.budgetEvent(e.eventId);
                   return h`
                     <tr>
@@ -476,11 +492,12 @@
       }
 
       if (tab === "event") {
+        if (!selected) return h`${noEventCard(editable)}`;
         const t = totals(selected);
-        const items = selected.items;
+        const items = selected.items || [];
         return h`
           <div class="chip-row mt-16">
-            ${b.events.map((e) => h`
+            ${events.map((e) => h`
               <button class="chip ${e.id === selected.id ? "is-active" : ""}" data-action="budget-select" data-arg="${e.id}">
                 ${e.name}<span class="count">${U.pct(store.eventSpent(e), e.allocated)}%</span>
               </button>`)}
@@ -566,7 +583,7 @@
           <table class="table">
             <thead><tr><th>행사</th><th>날짜</th><th class="num">배정</th><th class="num">집행</th><th class="num">잔액</th><th style="width:160px">진행률</th></tr></thead>
             <tbody>
-              ${b.events.map((e) => {
+              ${events.length ? events.map((e) => {
                 const t = totals(e);
                 return h`
                   <tr data-action="budget-select" data-arg="${e.id}" style="cursor:pointer">
@@ -577,7 +594,12 @@
                     <td class="num" style="color:${t.left < 0 ? "var(--danger)" : "var(--ink-2)"}">${U.won(t.left)}원</td>
                     <td><div class="row gap-8">${UI.bar(U.pct(t.spent, e.allocated), t.over ? "bar-danger" : "")}<span class="faint" style="font-size:11px;width:32px">${U.pct(t.spent, e.allocated)}%</span></div></td>
                   </tr>`;
-              })}
+              }) : h`<tr><td colspan="6" style="padding:20px">${UI.empty(
+                "wallet",
+                "아직 행사 예산이 없어요",
+                "물품 주문 보고서를 만들면 행사별 배정·집행·잔액이 여기에 표로 정리됩니다.",
+                `<a class="btn btn-secondary" href="#/dept/budget/workspace">${icon("sheet")} 예산안 작성으로</a>`
+              )}</td></tr>`}
             </tbody>
           </table>
         </div>

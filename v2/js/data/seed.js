@@ -137,6 +137,9 @@
       /* 공지 · 커뮤니티 · 일정 */
       studentNotices: [],
       community: { blocked: [], posts: [] },
+      /* 내 계정에만 저장되는 개인 상태 (좋아요·북마크·숨김·차단한 닉네임)
+         — 게시글 문서(v2_posts)에 넣으면 모두에게 보이므로 프로필 문서에 둔다. */
+      myCommunity: { liked: [], bookmarked: [], hidden: [], blocked: [] },
       schoolSchedule: [],
       events: [],
       notifications: [],

@@ -224,12 +224,16 @@
     );
   }
 
-  function collect(users, channelId) {
+  /* opts.includeMe — 작성자 본인 기기에도 보낼지.
+     메시지는 내가 보낸 것을 나에게 다시 알리지 않지만, 공지(전교생 발송)는
+     작성자 폰에도 울려야 혼자 켜 두고 바로 확인할 수 있다. */
+  function collect(users, channelId, opts = {}) {
     const seen = {};
     const out = [];
     const me = S.store && S.store.me ? S.store.me() : null;
     (users || []).forEach((u) => {
-      if (!u || (me && u.id === me.id)) return;      /* 나에게는 보내지 않는다 */
+      if (!u) return;
+      if (me && u.id === me.id && !opts.includeMe) return;   /* 내 메시지는 나에게 보내지 않는다 */
       subsOf(u, channelId).forEach((s) => {
         if (seen[s.endpoint]) return;
         seen[s.endpoint] = true;
@@ -286,15 +290,19 @@
     });
   }
 
-  /* 중요 공지 — 승인된 재학생 전원 */
+  /* 공지 — 승인된 재학생 전원 + 글쓴이 본인 기기.
+     일반 공지도, 중요 공지도 모두 알린다. 결과(sent·total)를 돌려주어 화면에서
+     「알림 N대 발송」처럼 바로 확인할 수 있게 한다. */
   function notifyNotice(notice) {
-    if (!notice || !S.store) return null;
+    if (!notice || !S.store) return Promise.resolve({ ok: false, code: "no_store", sent: 0 });
     const users = S.store.approvedUsers ? S.store.approvedUsers() : [];
-    const subs = collect(users, null);
-    if (!subs.length) return null;
+    const subs = collect(users, null, { includeMe: true });
+    if (!subs.length) return Promise.resolve({ ok: false, code: "no_subscribers", sent: 0, total: 0 });
+    const head = String(notice.title || "").replace(/\s+/g, " ").trim();
+    const rest = String(notice.body || "").replace(/\s+/g, " ").trim();
     return fanout(subs, {
-      title: "중요 공지 · 서울미술고등학교+",
-      body: String(notice.title || "").slice(0, 120),
+      title: notice.pinned ? "중요 공지 · 서울미술고등학교+" : "새 공지 · 서울미술고등학교+",
+      body: rest ? `${head} · ${rest}`.slice(0, 140) : head.slice(0, 120),
       url: appUrl("/notices"),
       tag: "sgms-notice",
       ttl: 43200,

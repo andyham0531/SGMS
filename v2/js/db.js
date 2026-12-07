@@ -171,6 +171,7 @@
         todos: appState.todos,
         notifications: appState.notifications,
         readAt: appState.readAt,
+        myCommunity: appState.myCommunity,
       };
     }
     let v = getPath(appState, e.p);
@@ -189,6 +190,7 @@
         if (Array.isArray(v.todos)) appState.todos = v.todos;
         if (Array.isArray(v.notifications)) appState.notifications = v.notifications;
         if (v.readAt && typeof v.readAt === "object") appState.readAt = v.readAt;
+        if (v.myCommunity && typeof v.myCommunity === "object") appState.myCommunity = v.myCommunity;
       }
       return;
     }

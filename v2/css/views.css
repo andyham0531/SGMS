@@ -3089,6 +3089,7 @@ body.council-mode .dept-hub-card,
 body.council-mode .year-card,
 body.council-mode .poster,
 body.council-mode .ps-card,
+body.council-mode .pp-card,
 body.council-mode .pa-card,
 body.council-mode .cal-card,
 body.council-mode .tool-tile,
@@ -3755,6 +3756,30 @@ body.council-mode .ch-chip.is-role { background: #32387a; border-color: #32387a;
 .ps-drop-s { font-size: 11px; color: var(--gray-40); }
 .ps-file { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
 .ps-list { display: flex; flex-direction: column; gap: 10px; }
+
+/* ── 홍보부 · 문예부 포스터 내려받기 ─────────────────────── */
+.pp-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(184px, 1fr)); gap: 14px; }
+.pp-card {
+  display: flex; flex-direction: column; overflow: hidden;
+  border-radius: 14px; border: 1px solid var(--line);
+  background: var(--surface); box-shadow: var(--shadow-xs);
+}
+.pp-shot {
+  display: block; width: 100%; padding: 0; border: 0;
+  aspect-ratio: 3 / 4; overflow: hidden; cursor: zoom-in;
+  background: var(--surface-3);
+}
+.pp-shot img, .pp-shot > svg { display: block; width: 100%; height: 100%; object-fit: cover; }
+.pp-shot:hover img, .pp-shot:hover > svg { opacity: .92; }
+.pp-body { display: flex; flex-direction: column; gap: 5px; padding: 10px 12px 12px; }
+.pp-meta { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 11px; color: var(--gray-40); }
+.pp-acts { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 4px; }
+.pp-acts .btn { flex: 1 1 auto; justify-content: center; }
+@media (max-width: 560px) {
+  .pp-grid { grid-template-columns: repeat(auto-fill, minmax(136px, 1fr)); gap: 10px; }
+  .pp-body { padding: 8px 9px 10px; }
+  .pp-acts .btn { font-size: 11px; padding-left: 6px; padding-right: 6px; }
+}
 .ps-card {
   display: flex; gap: 14px;
   padding: 12px;
@@ -3889,10 +3914,14 @@ body.council-mode .ch-chip.is-role { background: #32387a; border-color: #32387a;
 .pa-thumb img { width: 100%; height: 100%; object-fit: cover; }
 .pa-noimg { color: var(--gray-35); display: grid; place-items: center; }
 .pa-noimg svg { width: 20px; height: 20px; }
+.pa-art { display: block; width: 100%; height: 100%; }
+.pa-art svg { display: block; width: 100%; height: 100%; }
 .pa-main { flex: 1; min-width: 0; }
 .pa-title { font-size: 13px; font-weight: 700; color: var(--ink); }
 .pa-meta { margin-top: 2px; font-size: 11px; color: var(--gray-40); }
 .pa-note { margin-top: 4px; font-size: 11.5px; color: var(--gray-70); }
+.pa-lock { color: var(--brand-700); }
+.pa-note svg { width: 13px; height: 13px; vertical-align: -2px; margin-right: 4px; }
 .pa-actions { display: flex; gap: 6px; flex: none; }
 
 @media (max-width: 980px) {

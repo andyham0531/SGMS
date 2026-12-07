@@ -22,11 +22,111 @@
     return h`<span class="cal-chip ${cls}" title="${p.title} · ${p.time}">${p.title}</span>`;
   }
 
+  /* ============================================================
+     문예부 포스터 — 홍보부에서 확인하고 그대로 내려받는다.
+     목록은 문예부가 올린 포스터(store.state.arts.posters)를 그대로 쓴다.
+     ============================================================ */
+  const POSTER_STATUS = {
+    draft: ["작성 중", "badge-neutral"],
+    pending: ["선생님 승인 대기", "badge-info"],
+    approved: ["승인", "badge-ok"],
+    final: ["승인", "badge-ok"],
+    rejected: ["반려", "badge-danger"],
+  };
+  const posterStatusOf = (p) => POSTER_STATUS[p.status] || ["작성 중", "badge-neutral"];
+  const isApprovedPoster = (p) => p.status === "approved" || p.status === "final";
+
+  /* 작성일 — 날짜가 비어 있거나 잘못돼도 화면에 NaN이 뜨지 않게 */
+  function posterDate(p) {
+    const raw = p.date || String(p.createdAt || p.requestedAt || "").slice(0, 10);
+    return /^\d{4}-\d{2}-\d{2}/.test(String(raw || "")) ? String(raw).slice(0, 10) : "";
+  }
+  const posterDateLabel = (p) => (posterDate(p) ? U.dateLabel(posterDate(p), true) : "날짜 미정");
+
+  function posterShot(p) {
+    if (p.image) return h`<img src="${p.image}" alt="${p.title || "포스터"} 포스터 이미지">`;
+    return S.posterArt ? S.posterArt(p) : "";
+  }
+
+  function promoPosterCard(p) {
+    const [label, cls] = posterStatusOf(p);
+    const designer = store.user(p.designerId);
+    return h`
+      <article class="pp-card">
+        <button class="pp-shot" type="button" data-action="poster-view" data-arg="${p.id}" aria-label="${p.title || "포스터"} 크게 보기">
+          ${posterShot(p)}
+        </button>
+        <div class="pp-body">
+          <div class="ps-top">
+            <div class="ps-title">${p.title || "이름 없는 포스터"}</div>
+            <span class="badge ${cls}">${label}</span>
+          </div>
+          <div class="pp-meta">
+            <span>${p.event || "행사 미지정"}</span>
+            <span class="dot-sep">·</span><span>${posterDateLabel(p)}</span>
+            ${designer ? h`<span class="dot-sep">·</span><span>${designer.name}</span>` : ""}
+          </div>
+          <div class="pp-acts">
+            <button class="btn btn-sm" type="button" data-action="poster-download" data-arg="${p.id}">${icon("download")} 내려받기</button>
+            <button class="btn btn-secondary btn-sm" type="button" data-action="poster-view" data-arg="${p.id}">${icon("search")} 크게 보기</button>
+          </div>
+        </div>
+      </article>`;
+  }
+
+  function postersView() {
+    const all = (store.state.arts?.posters || []).slice();
+    const filter = S.ui.promoPosterFilter || "approved";
+    const approved = all.filter(isApprovedPoster);
+    const pending = all.filter((p) => p.status === "pending");
+    const shown = (filter === "all" ? all : approved).slice().sort((a, b) => String(posterDate(b)).localeCompare(String(posterDate(a))));
+    const chips = [
+      { id: "approved", label: "승인된 포스터", count: approved.length },
+      { id: "all", label: "전체", count: all.length },
+    ];
+
+    return h`
+      <div class="sec-head">
+        <div>
+          <h2>문예부 포스터</h2>
+          <div class="sec-sub">문예부가 만든 포스터를 확인하고 그대로 내려받아 공식 채널에 올립니다.</div>
+        </div>
+        <div class="row gap-6" style="flex-wrap:wrap">
+          ${pending.length ? h`<span class="badge badge-info">승인 대기 ${pending.length}장</span>` : ""}
+          ${store.canViewAll() ? h`<a class="sec-link" href="#/dept/arts/posters">문예부 포스터 화면 ${icon("chevronRight")}</a>` : ""}
+        </div>
+      </div>
+
+      <div class="chip-row" style="margin-bottom:14px">
+        ${chips.map((c) => h`
+          <button class="chip chip-sm ${filter === c.id ? "is-active" : ""}" data-action="promo-poster-filter" data-arg="${c.id}">
+            ${c.label}<span class="count">${c.count}</span>
+          </button>`)}
+      </div>
+
+      ${shown.length
+        ? h`<div class="pp-grid">${shown.map(promoPosterCard)}</div>`
+        : h`<div class="card card-pad">${UI.empty(
+            "palette",
+            filter === "all" ? "아직 문예부 포스터가 없어요" : all.length ? "승인된 포스터가 아직 없어요" : "아직 문예부 포스터가 없어요",
+            filter === "all"
+              ? "문예부가 포스터를 올리면 여기에서 바로 내려받을 수 있어요."
+              : all.length
+                ? "문예부 포스터가 선생님 승인을 받으면 여기에 표시됩니다. 「전체」에서 검토 중인 포스터도 볼 수 있어요."
+                : "문예부가 행사 포스터를 올리면 여기에서 바로 내려받을 수 있어요.",
+            all.length && filter !== "all" ? `<button class="btn btn-secondary" data-action="promo-poster-filter" data-arg="all">전체 포스터 보기</button>` : ""
+          )}</div>`}
+
+      <p class="app-foot-note" style="margin-top:14px">${icon("shield")}내려받은 포스터는 공식 인스타그램·유튜브 게시에만 씁니다. 최종안은 문예부·선생님 승인을 받은 파일입니다.</p>`;
+  }
+
   S.deptViews.promo = {
     render(tab, dept, { editable }) {
       const st = store.state.promo;
       const posts = st.posts;
       const now = new Date();
+
+      if (tab === "posters") return postersView();
 
       if (tab === "compose") {
         const recent = (store.state.studentNotices || [])

@@ -342,8 +342,13 @@
     const done = proposals.filter((p) => ["approved", "revision"].includes(p.status));
     const drafts = proposals.filter((p) => p.status === "draft");
     const list = tab === "done" ? done : tab === "drafts" ? drafts : submitted;
+    /* 검토 대기 = 기획서 + 문예부 포스터 + 체육부 진행 보고서.
+       (부서 도구에서 올린 것도 같은 결재함에서 보여야 「검토 대기에 없다」는 일이 없다.) */
+    const pendingPosters = store.pendingPosters();
+    const pendingSports = store.pendingSportsReports();
+    const waitCount = submitted.length + pendingPosters.length + pendingSports.length;
     const tabDefs = [
-      ["inbox", "검토 대기", submitted.length],
+      ["inbox", "검토 대기", waitCount],
       ["done", "처리 완료", done.length],
       ["drafts", "임시 저장", drafts.length],
     ];
@@ -373,25 +378,25 @@
     return h`
       ${head}
 
-      ${store.isTeacher() && store.pendingPosters().length ? h`
+      ${tab === "inbox" && pendingPosters.length ? h`
         <div class="sec-head mt-20">
-          <div><h2>선생님 승인 — 포스터</h2><div class="sec-sub">문예부 포스터는 선생님만 승인합니다. 가입·부서 승인과 따로 처리됩니다.</div></div>
-          <span class="badge badge-info">${store.pendingPosters().length}건</span>
+          <div><h2>포스터 승인 대기</h2><div class="sec-sub">문예부가 올린 포스터입니다. 승인·반려는 선생님만 할 수 있고, 다른 부서는 확인·내려받기만 합니다.</div></div>
+          <span class="badge badge-info">${pendingPosters.length}건</span>
         </div>
         <section class="card teacher-approve">
           <div class="card-body" style="padding-top:10px">
-            <div class="stack-12">${store.pendingPosters().map(S.posterApprovalCard)}</div>
+            <div class="stack-12">${pendingPosters.map(S.posterApprovalCard)}</div>
           </div>
         </section>` : ""}
 
-      ${store.pendingSportsReports().length ? h`
+      ${tab === "inbox" && pendingSports.length ? h`
         <div class="sec-head mt-20">
           <div><h2>체육부 진행 보고서</h2><div class="sec-sub">체육대회 운영 계획을 확인하고 승인합니다.</div></div>
-          <span class="badge badge-info">${store.pendingSportsReports().length}건</span>
+          <span class="badge badge-info">${pendingSports.length}건</span>
         </div>
         <section class="card">
           <div class="card-body" style="padding-top:6px">
-            ${store.pendingSportsReports().map((r) => h`
+            ${pendingSports.map((r) => h`
               <div class="list-row">
                 <span class="mini-dept-ic" style="width:30px;height:30px" data-dept="sports">${icon("doc")}</span>
                 <div class="main">
@@ -407,7 +412,13 @@
         </section>` : ""}
       <div class="split-main mt-16">
         <div class="stack-16">
-          ${list.length === 0 ? h`<div class="card card-pad">${UI.empty("checkCircle", "처리할 기획서가 없어요", "새 기획서가 제출되면 이곳에 표시됩니다.")}</div>` : list.map((p) => {
+          ${list.length === 0 ? h`<div class="card card-pad">${UI.empty(
+            "checkCircle",
+            tab === "inbox" && (pendingPosters.length || pendingSports.length) ? "기획서는 대기 중이 없어요" : "처리할 기획서가 없어요",
+            tab === "inbox" && (pendingPosters.length || pendingSports.length)
+              ? "포스터·체육 보고서 결재는 위에서 처리할 수 있어요."
+              : "새 기획서가 제출되면 이곳에 표시됩니다."
+          )}</div>` : list.map((p) => {
             const owner = store.user(p.ownerId);
             const dept = store.dept(p.deptId);
             /* 빈 값(장소 미정 등)은 빼고 점(·)으로 잇는다 — 끝에 · 가 남지 않게. */

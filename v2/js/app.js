@@ -346,7 +346,7 @@
         <div class="review-meta">${[U.dateLabel(rep.date), rep.place, "담당교사 " + (rep.teacher || "—")].filter((t) => String(t || "").trim()).join(" · ")}</div>
         <div class="callout mt-12">${icon("info")}<div>진행 순서 ${(rep.order || []).length}줄 · 종목 ${(rep.events || []).length}개 · 안전 대책이 적혀 있습니다.</div></div>
         <div class="field mt-16">
-          <label class="label" for="srepReviewText">피드백</label>
+          <label class="label" for="srepReviewText">피드백 <span class="faint" style="font-weight:500">(수정 요청 시 필수 · 승인 시 선택)</span></label>
           <textarea class="textarea" id="srepReviewText" placeholder="예: 우천 시 축소 운영 인원을 보완해 주세요."></textarea>
         </div>`,
       footer: h`
@@ -358,7 +358,8 @@
   A["sports-report-review-save"] = (arg) => {
     const [id, decision] = String(arg).split("|");
     const text = (U.byId("srepReviewText")?.value || "").trim();
-    if (!text) return UI.toast("피드백을 남겨 주세요", "warn");
+    /* 수정 요청일 때만 피드백을 필수로 — 승인은 바로 된다. */
+    if (decision !== "approved" && !text) return UI.toast("수정 요청에는 피드백을 남겨 주세요", "warn");
     store.reviewSportsReport(id, decision, text);
     UI.closeModal();
     S.app.refresh();
@@ -980,6 +981,20 @@
   };
 
   /* ── 홍보부 — 공지·홍보 작성 ──────────────────────────── */
+  /* 공지 작성 → 푸시 발송 → 결과 안내(공지 작성 두 화면이 함께 쓴다) */
+  function announceNotice(notice, baseText) {
+    if (!notice) return;
+    if (!S.push) return UI.toast(baseText);
+    Promise.resolve(S.push.notifyNotice(notice))
+      .then((res) => {
+        if (res && res.sent > 0) UI.toast(`${baseText} · 알림 ${res.sent}대 발송`);
+        else if (res && res.code === "no_subscribers") UI.toast(`${baseText} · 알림 받을 기기가 아직 없어요`);
+        else if (res && (res.error || res.ok === false)) UI.toast(`${baseText} · 알림은 보내지 못했어요`, "warn");
+        else UI.toast(baseText);
+      })
+      .catch(() => UI.toast(baseText));
+  }
+
   A["promo-notice-create"] = () => {
     const title = (U.byId("pcTitle")?.value || "").trim();
     const body = (U.byId("pcBody")?.value || "").trim();
@@ -992,8 +1007,8 @@
       type: U.byId("pcType")?.value || "공지",
       pinned: !!U.byId("pcPin")?.checked,
     });
-    if (notice && notice.pinned && S.push) S.push.notifyNotice(notice);
-    UI.toast("공지를 게시했어요");
+    /* 일반 공지도 알림을 보낸다 — 올리면 잠금화면에 바로 울린다. */
+    announceNotice(notice, "공지를 게시했어요");
     S.app.refresh();
   };
 
@@ -1310,13 +1325,13 @@
     if (!title) return UI.toast("제목을 입력해 주세요", "warn");
     if (!body) return UI.toast("내용을 입력해 주세요", "warn");
     const notice = store.addNotice({ title, body, deptId, type, pinned });
-    /* 중요 공지는 잠금화면으로도 알린다(앱을 닫아 둔 재학생에게) */
-    if (pinned && notice && S.push) S.push.notifyNotice(notice);
     UI.closeModal();
     S.ui.noticeFilter = "전체";
     if (pinned) S.ui.heroIndex = 0;
     S.app.refresh();
-    UI.toast(pinned ? "중요 공지를 올렸어요 · 홈 배너에 먼저 보여요" : "공지를 올렸어요");
+    /* 공지는 일반·중요 모두 잠금화면으로 알린다(앱을 닫아 둔 재학생에게).
+       발송 결과(알림 N대)를 토스트로 바로 보여 준다. */
+    announceNotice(notice, pinned ? "중요 공지를 올렸어요 · 홈 배너에 먼저 보여요" : "공지를 올렸어요");
   };
   A["event-view"] = (arg) => {
     const e = store.state.schoolSchedule.find((x) => x.id === arg);
@@ -1834,8 +1849,14 @@
     setTimeout(() => window.print(), 150);
   };
 
-  /* ── 문예부 ──────────────────────────────────────────── */
+  /* ── 문예부 · 홍보부 포스터 ───────────────────────────── */
   A["poster-open"] = (arg) => S.views.posterModal(arg);
+  A["poster-view"] = (arg) => S.views.posterModal(arg);
+  /* 홍보부 문예부 포스터 — 승인된 것만 / 전체 보기 */
+  A["promo-poster-filter"] = (arg) => {
+    S.ui.promoPosterFilter = arg === "all" ? "all" : "approved";
+    S.app.refresh();
+  };
   A["poster-download"] = (arg) => {
     const p = store.poster(arg);
     if (!p) return;
@@ -1956,7 +1977,7 @@
         <div class="review-meta">${[U.dateLabel(p.eventDate), p.place].filter((t) => String(t || "").trim()).join(" · ")}</div>
         <p class="muted" style="font-size:12.5px;line-height:1.65;margin-top:8px">${p.summary}</p>
         <div class="field mt-16">
-          <label class="label" for="reviewText">피드백</label>
+          <label class="label" for="reviewText">피드백 <span class="faint" style="font-weight:500">(수정 요청 시 필수 · 승인 시 선택)</span></label>
           <textarea class="textarea" id="reviewText" placeholder="예: 안전 인원 부분을 보완해서 다시 올려주세요.">${p.feedback[p.feedback.length - 1]?.decision === "revision" ? p.feedback[p.feedback.length - 1].text : ""}</textarea>
         </div>`,
       footer: h`
@@ -1967,8 +1988,9 @@
   };
   A["proposal-review-save"] = (arg) => {
     const [id, decision] = String(arg).split("|");
-    const text = U.byId("reviewText")?.value.trim();
-    if (!text) return UI.toast("피드백을 남겨 주세요", "warn");
+    const text = U.byId("reviewText")?.value.trim() || "";
+    /* 수정 요청은 무엇을 고쳐야 하는지 꼭 남기게 하고, 승인은 의견 없이도 바로 된다. */
+    if (decision !== "approved" && !text) return UI.toast("수정 요청에는 피드백을 남겨 주세요", "warn");
     store.reviewProposal(id, decision, text);
     UI.closeModal();
     S.app.refresh();

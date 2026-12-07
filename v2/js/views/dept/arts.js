@@ -274,19 +274,22 @@
   S.views.posterModal = function (id) {
     const p = store.poster(id);
     if (!p) return;
+    const [statusLabel] = statusOf(p);
     UI.modal({
-      title: p.title,
-      desc: `${p.event} · ${p.size} · ${p.status === "final" ? "최종본" : "시안"}`,
+      title: p.title || "포스터",
+      desc: [p.event || "행사 미지정", p.size || "업로드 이미지", statusLabel].filter(Boolean).join(" · "),
       size: "modal-lg",
       body: h`
         <div style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:18px;align-items:start">
-          <div class="poster" style="pointer-events:none">${posterArt(p)}</div>
+          <div class="poster" style="pointer-events:none;overflow:hidden;border-radius:10px">
+            ${p.image ? h`<img src="${p.image}" alt="${p.title || "포스터"} 이미지" style="width:100%;display:block">` : posterArt(p)}
+          </div>
           <div>
-            ${UI.kv("행사", p.event)}
-            ${UI.kv("규격", p.size)}
-            ${UI.kv("게시일", U.dateLabel(p.date))}
+            ${UI.kv("행사", p.event || "행사 미지정")}
+            ${UI.kv("규격", p.size || "업로드 이미지")}
+            ${UI.kv("게시일", p.date ? U.dateLabel(p.date, true) : "날짜 미정")}
             ${UI.kv("디자이너", store.user(p.designerId)?.name || "—")}
-            ${UI.kv("상태", p.status === "final" ? "최종본" : "시안")}
+            ${UI.kv("상태", statusLabel)}
             <div class="callout mt-12">${icon("info")}<div>최종본은 홍보부 게시 요청과 연결되어 있습니다.</div></div>
           </div>
         </div>`,
