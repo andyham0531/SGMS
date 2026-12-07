@@ -5704,7 +5704,28 @@
 
   async function fanout(subs, payload) {
     if (!subs.length) return { ok: false, code: "no_subscribers" };
-    return post("/send", Object.assign({ ttl: 3600 }, payload, { subscriptions: subs }));
+    /* Workers 무료 플랜은 '워커 1회 실행당 서뱄리퀘스트 50개'까지만 허용한다.
+       전교생(약 400명)에게 보낼 때를 대비해 45개씩 나누어 순서대로 보낸다. */
+    const BATCH = 45;
+    const total = { ok: false, sent: 0, failed: 0, gone: 0, total: 0, batches: 0, results: [] };
+    for (let i = 0; i < subs.length; i += BATCH) {
+      const chunk = subs.slice(i, i + BATCH);
+      const res = await post("/send", Object.assign({ ttl: 3600 }, payload, { subscriptions: chunk }));
+      total.batches += 1;
+      if (res && typeof res.sent === "number") {
+        total.sent += res.sent;
+        total.failed += res.failed || 0;
+        total.gone += res.gone || 0;
+        total.total += res.total || chunk.length;
+        if (Array.isArray(res.results)) total.results = total.results.concat(res.results);
+      } else {
+        total.failed += chunk.length;
+        total.total += chunk.length;
+        if (res && res.error) total.error = res.error;
+      }
+    }
+    total.ok = total.sent > 0;
+    return total;
   }
 
   /* 새 메시지 — 그 방을 볼 수 있는 사람 중 나·알림 끈 기기 제외 */
