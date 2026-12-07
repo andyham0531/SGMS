@@ -285,6 +285,7 @@
   }
 
   /* ── 명렬표 관리 (별도 탭) ─────────────────────────── */
+  /* ── 명렬표 관리 (별도 탭) ─────────────────────────── */
   S.views.adminRoster = function () {
     const blocked = guard();
     if (blocked) return blocked;
@@ -292,11 +293,19 @@
     const size = Object.keys(st.roster).length;
     const previewMap = S.ui.rosterPreview || null;
     const entries = previewMap ? Object.entries(previewMap) : [];
+    const meta = S.ui.rosterMeta || null;
+    const stats = meta && meta.stats ? meta.stats : null;
+    const skipped = stats ? (stats.empty || 0) + (stats.skipped || 0) : 0;
+    const csvText = S.ui.rosterCsv || "";
+    const sourceLabel = meta && meta.fileName
+      ? `${meta.fileName}${meta.sheetName ? ` · ${meta.sheetName} 시트` : ""}`
+      : "직접 붙여넣기";
+    S.sheet.preload();
     return h`
       ${UI.pageHead({
         eyebrow: "관리자 콘솔",
         title: "명렬표 관리",
-        sub: "학번과 이름을 올리면 가입 신청 시 이름이 자동으로 채워집니다.",
+        sub: "엑셀을 올리면 ‘학번,이름’ CSV로 정리합니다. 저장하면 가입 신청 시 이름이 자동으로 채워집니다.",
         actions: h`<a class="btn btn-secondary btn-sm" href="#/admin/years">${icon("arrowLeft")} 학년도</a>`,
       })}
       <div class="grid grid-stats">
@@ -309,31 +318,51 @@
       <div class="split-main mt-16">
         <div class="stack-16">
           <section class="card card-pad">
-            <div class="sec-head"><div><h2>명렬표 올리기</h2><div class="sec-sub">JSON · CSV · “학번,이름” 목록을 모두 받습니다.</div></div><span class="badge badge-info">관리자 전용</span></div>
-            <label class="roster-drop mt-12" for="rosterFile" style="cursor:pointer">
+            <div class="sec-head"><div><h2>명렬표 올리기</h2><div class="sec-sub">엑셀(.xlsx · .xls) · CSV · JSON을 올리면 시스템이 쓰는 ‘학번,이름’으로 정리합니다.</div></div><span class="badge badge-info">관리자 전용</span></div>
+            <label class="roster-drop mt-12" for="rosterFile" data-roster-drop style="cursor:pointer">
               <span class="ic">${icon("upload")}</span>
-              <span class="t">파일 선택 또는 끌어다 놓기</span>
-              <span class="s">sgms-students-backup.json · students.csv</span>
-              <input type="file" id="rosterFile" accept=".json,.csv,.txt" hidden data-action="roster-file">
+              <span class="t">엑셀 파일 선택 또는 끌어다 놓기</span>
+              <span class="s" data-default="명렬표.xlsx · 명렬표.xls · 명렬표.csv">명렬표.xlsx · 명렬표.xls · 명렬표.csv</span>
+              <input type="file" id="rosterFile" accept=".xlsx,.xls,.xlsm,.csv,.json,.txt,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,text/csv" hidden data-action="roster-file">
             </label>
+            <div class="helper mt-8">첫 시트에서 ‘학번’·‘이름’ 열을 찾고, 없으면 ‘학년’·‘반’·‘번호’ 열로 학번을 만듭니다. 제목 행·빈 행은 자동으로 건너뜁니다.</div>
+
             <div class="field mt-16">
-              <label class="label" for="rosterText">또는 직접 붙여넣기</label>
-              <textarea class="textarea" id="rosterText" rows="6" style="min-height:120px" placeholder='{ "20101": "김도윤", "20102": "서예준" }
-또는
+              <div class="roster-label-row">
+                <label class="label" for="rosterText">정리된 명렬표 — ‘학번,이름’ CSV</label>
+                <button class="btn btn-ghost btn-sm" data-action="roster-copy-csv">${icon("copy")} CSV 복사</button>
+              </div>
+              <textarea class="textarea roster-text" id="rosterText" rows="8" spellcheck="false" aria-label="정리된 명렬표 CSV" placeholder="엑셀을 올리면 여기에 ‘학번,이름’으로 정리됩니다.
 20101,김도윤
-20102,서예준'></textarea>
+20102,서예준">${csvText}</textarea>
+              <div class="helper mt-8">저장 전에 여기서 직접 고칠 수 있습니다. 한 줄에 <b>학번,이름</b> 하나씩.</div>
             </div>
-            <div class="row gap-8">
+
+            <div class="roster-actions mt-12">
               <button class="btn btn-secondary" data-action="roster-parse">${icon("eye")} 미리보기</button>
               <button class="btn" data-action="roster-save">${icon("check")} 저장</button>
               <span class="grow"></span>
-              <button class="btn btn-ghost" data-action="roster-download">${icon("download")} 현재 명렬표</button>
+              <button class="btn btn-ghost btn-sm" data-action="roster-download-csv">${icon("file")} CSV</button>
+              <button class="btn btn-ghost btn-sm" data-action="roster-download">${icon("download")} 현재 명렬표 (.xlsx)</button>
             </div>
+            <div class="helper mt-8">‘현재 명렬표’는 엑셀(.xlsx)로 내려받습니다. 비어 있으면 머리글만 있는 빈 양식이 내려갑니다.</div>
           </section>
 
           ${previewMap ? h`
             <section class="card">
-              <div class="card-head"><div><h2 class="section-title">미리보기</h2><div class="section-desc">${entries.length}명 인식 · 형식 오류 0건</div></div><span class="badge badge-ok">저장 가능</span></div>
+              <div class="card-head">
+                <div>
+                  <h2 class="section-title">미리보기</h2>
+                  <div class="section-desc">${sourceLabel} · ${entries.length}명${stats && stats.mode ? " · " + S.sheet.modeLabel(stats.mode) : ""}</div>
+                </div>
+                <span class="badge ${stats && stats.invalid ? "badge-warn" : "badge-ok"}">${stats && stats.invalid ? "확인 필요" : "저장 가능"}</span>
+              </div>
+              ${stats ? h`<div class="roster-chips mt-8">
+                <span class="badge badge-ok">인식 ${entries.length}명</span>
+                ${skipped ? h`<span class="badge badge-neutral">건너뜀 ${skipped}행</span>` : ""}
+                ${stats.dupes ? h`<span class="badge badge-warn">중복 ${stats.dupes}건</span>` : ""}
+                ${stats.invalid ? h`<span class="badge badge-warn">형식 오류 ${stats.invalid}건</span>` : ""}
+              </div>` : ""}
               <div class="roster-preview mt-12">
                 <table class="table table-compact">
                   <thead><tr><th>학번</th><th>이름</th><th>상태</th></tr></thead>
@@ -343,6 +372,11 @@
                 </table>
               </div>
               ${entries.length > 12 ? h`<div class="helper mt-8">외 ${entries.length - 12}명은 저장 후 확인할 수 있어요.</div>` : ""}
+              ${stats && stats.examples && stats.examples.length ? h`<div class="helper roster-examples mt-8">
+                <b>저장에서 빠지는 행</b>
+                ${stats.examples.map((e) => h`<span>· ${e}</span>`)}
+                <span class="faint">위 CSV를 고쳐 다시 붙여넣으면 반영됩니다.</span>
+              </div>` : ""}
             </section>` : ""}
         </div>
 
@@ -355,10 +389,16 @@
             <div class="lookup-result" id="rosterLookup">학번을 입력하면 명렬표에서 이름을 확인합니다.</div>
           </section>
           <section class="card card-pad">
+            <div class="kicker">엑셀 양식</div>
+            <div class="helper mt-8">‘학번’·‘이름’ 열과 작성 안내 시트가 담긴 빈 양식입니다. 받아서 채운 뒤 그대로 올리면 됩니다.</div>
+            <button class="btn btn-secondary btn-sm btn-block mt-12" data-action="roster-template">${icon("sheet")} 양식(.xlsx) 받기</button>
+          </section>
+          <section class="card card-pad">
             <div class="kicker">현재 명렬표</div>
             <div class="stack-16 mt-8">
               ${UI.kv("등록 인원", size + "명")}
-              ${UI.kv("형식", "학번 5자리")}
+              ${UI.kv("형식", "학번 5자리 · 이름")}
+              ${UI.kv("내려받기", "엑셀(.xlsx) · CSV")}
               ${UI.kv("저장 위치", "Firestore v2_roster")}
             </div>
             <div class="callout callout-warn mt-12">${icon("lock")}<div>명렬표는 <b>Firestore v2_roster</b>에만 저장되고, 로그인한 사용자만 조회할 수 있습니다. 공개 저장소에는 올리지 않습니다.</div></div>

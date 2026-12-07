@@ -2745,6 +2745,10 @@ kbd {
   transition: border-color .15s, background .15s;
 }
 .roster-drop:hover { border-color: var(--brand-300); background: var(--brand-50); }
+.roster-drop.is-drag { border-color: var(--brand-500); background: var(--brand-50); box-shadow: 0 0 0 3px rgba(107, 118, 185, .14); }
+.roster-drop.is-busy { opacity: .7; pointer-events: none; }
+.roster-drop.is-busy .ic { animation: roster-pulse 1s ease-in-out infinite; }
+@keyframes roster-pulse { 50% { transform: scale(.9); opacity: .55; } }
 .roster-drop .ic { width: 38px; height: 38px; border-radius: 50%; background: var(--surface); border: 1px solid var(--line); display: flex; align-items: center; justify-content: center; color: var(--gray-40); margin-bottom: 9px; }
 .roster-drop .ic svg { width: 17px; height: 17px; }
 .roster-drop .t { font-size: 12.5px; font-weight: 600; color: var(--ink-2); }
@@ -2752,6 +2756,19 @@ kbd {
 
 .roster-preview { max-height: 260px; overflow: auto; border: 1px solid var(--line); border-radius: var(--r-md); }
 .roster-preview .table th { position: sticky; top: 0; z-index: 1; }
+
+.roster-label-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.roster-text {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px; line-height: 1.7; min-height: 150px; tab-size: 4;
+}
+.roster-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.roster-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.roster-examples { display: flex; flex-direction: column; gap: 2px; }
+@media (max-width: 480px) {
+  .roster-actions .btn { flex: 1 1 auto; justify-content: center; }
+  .roster-actions .grow { display: none; width: 100%; }
+}
 
 /* ============================================================
    선생님 뷰

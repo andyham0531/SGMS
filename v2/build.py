@@ -30,6 +30,7 @@ JS_FILES = [
     "js/lib/util.js",
     "js/lib/icons.js",
     "js/lib/ui.js",
+    "js/lib/roster-sheet.js",
     "js/data/council-schedule.js",
     "js/data/seed.js",
     "js/store.js",
@@ -76,6 +77,9 @@ def check_sources():
     listed = set(JS_FILES)
     missing = []
     for dirpath, _dirs, files in os.walk(os.path.join(ROOT, "js")):
+        # vendor/ 는 필요할 때만 동적으로 부르는 외부 라이브러리라 번들에 넣지 않는다.
+        if os.path.basename(dirpath) == "vendor":
+            continue
         for name in files:
             if not name.endswith(".js") or name.startswith("bundle"):
                 continue
@@ -129,7 +133,7 @@ def stamp(digest):
     # index.html 안의 빌드 코멘트도 날짜와 함께 갱신
     text = read("index.html")
     text = re.sub(r"<!-- build: [^>]*-->",
-                  "<!-- build: %s · 번들(css/bundle.css + js/bundle.js) · 학생회 메시지 수정 · Safari 속도 최적화 -->" % digest,
+                  "<!-- build: %s · 번들(css/bundle.css + js/bundle.js) -->" % digest,
                   text)
     write("index.html", text)
 

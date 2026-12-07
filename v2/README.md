@@ -20,6 +20,8 @@
 | `js/store.js` | 앱 상태와 화면이 쓰는 모든 조회 함수 |
 | `js/views/*.js` | 화면 |
 | `js/integrations/neis.js` | 나이스 급식·학사일정·시간표 |
+| `js/lib/roster-sheet.js` | 명렬표 엑셀(.xlsx·.xls)·CSV 읽기 → ‘학번,이름’ 정리, 엑셀/CSV 쓰기 |
+| `js/vendor/xlsx.full.min.js` | SheetJS — 명렬표 화면에서 엑셀이 필요할 때만 동적으로 부른다(번들에 넣지 않음) |
 | `js/app.js` | 부트·라우팅·버튼 동작(`S.actions`) |
 
 ## build.py
@@ -30,7 +32,8 @@ python3 build.py --check   # 번들만 만들고 지문은 그대로
 ```
 
 - 파일 순서는 `build.py`의 `CSS_FILES` / `JS_FILES` 목록이 기준입니다. 새 화면 파일을 만들면
-  목록에 넣어야 하고, 빠뜨리면 빌드가 실패합니다(실수 방지).
+  목록에 넣어야 하고, 빠뜨리면 빌드가 실패합니다(실수 방지). 단, `js/vendor/`는 필요할 때만
+  부르는 외부 라이브러리라 번들에 넣지 않고 검사에서도 빠집니다.
 - 압축은 하지 않습니다 — GitHub Pages가 gzip으로 내려 줍니다(JS 약 650KB → 전송 184KB).
 
 ## 주의

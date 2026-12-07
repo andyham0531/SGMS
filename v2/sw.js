@@ -1,13 +1,17 @@
 /* ============================================================
    SGMS v2 — service worker (PWA 캐시)
 
+   v21 (2026-12-07)
+     · 명렬표 관리에 엑셀(.xlsx · .xls) 올리기와 엑셀·CSV 내려받기를 붙였다.
+       엑셀 라이브러리(js/vendor/xlsx.full.min.js)는 그 화면에서만 동적으로 받고,
+       한 번 받은 뒤에는 CACHE_URLS 메시지로 캐시에 넣어 오프라인에서도 쓴다.
    v20 (2026-12-07)
      · CSS·JS를 css/bundle.css · js/bundle.js 두 파일로 묶어 요청 수를 줄였다.
      · 모든 요청을 stale-while-revalidate 로 바꿨다. 재방문·새로고침에서
        캐시된 껍데기를 곧바로 띄우고 최신 버전은 뒤에서 받아 다음 방문에 쓴다.
        (새 배포는 BUILD 값이 바뀌므로 캐시 이름과 파일 주소가 함께 바뀐다.)
    ============================================================ */
-const BUILD = "6727504c";
+const BUILD = "a4eec2f8";
 const CACHE = "smhs-plus-shell-" + BUILD;
 const ASSETS = [
   "./",
@@ -78,9 +82,18 @@ self.addEventListener("fetch", (event) => {
   staleWhileRevalidate(event);
 });
 
-/* 새 버전이 준비되면 앱이 알려 준다(앱은 다음 방문에 새 껍데기를 쓴다). */
+/* 새 버전이 준비되면 앱이 알려 준다(앱은 다음 방문에 새 껍데기를 쓴다).
+   CACHE_URLS — 명렬표 엑셀 라이브러리처럼 나중에 쓰는 파일을 첫 사용 뒤 캐시에 넣어 둔다. */
 self.addEventListener("message", (event) => {
   if (event.data && event.data.type === "SKIP_WAITING") self.skipWaiting();
+  if (event.data && event.data.type === "CACHE_URLS" && Array.isArray(event.data.urls)) {
+    const urls = event.data.urls.filter((u) => typeof u === "string" && u.indexOf(location.origin) === 0);
+    event.waitUntil(
+      caches.open(CACHE).then((cache) =>
+        Promise.all(urls.map((u) => cache.add(new Request(u, { cache: "reload" })).catch(() => undefined)))
+      )
+    );
+  }
 });
 
 /* ============================================================

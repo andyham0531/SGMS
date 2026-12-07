@@ -2419,8 +2419,13 @@
     try {
       const map = U.parseRoster(text);
       S.ui.rosterPreview = map;
+      S.ui.rosterCsv = S.sheet.toCsv(map);
+      S.ui.rosterMeta = {
+        fileName: "", sheetName: "", kind: "text",
+        stats: { accepted: Object.keys(map).length, mode: "text", examples: [] },
+      };
       S.app.refresh();
-      UI.toast(`${Object.keys(map).length}명을 인식했어요`);
+      UI.toast(`${Object.keys(map).length}명을 ‘학번,이름’ CSV로 정리했어요`);
     } catch (e) {
       UI.toast(e.message, "warn");
     }
@@ -2431,16 +2436,46 @@
     if (text && text.trim()) {
       try { map = U.parseRoster(text); } catch (e) { return UI.toast(e.message, "warn"); }
     }
-    if (!map || !Object.keys(map).length) return UI.toast("먼저 명렬표를 붙여넣거나 미리보기를 눌러 주세요", "warn");
+    if (!map || !Object.keys(map).length) return UI.toast("먼저 명렬표를 올리거나 붙여넣고 미리보기를 확인해 주세요", "warn");
     store.saveRoster(map);
     S.ui.rosterPreview = null;
+    S.ui.rosterCsv = "";
+    S.ui.rosterMeta = null;
     S.app.refresh();
     UI.toast(`${Object.keys(map).length}명 명렬표를 저장했어요`);
   };
-  A["roster-download"] = () => {
-    const text = JSON.stringify(store.state.roster, null, 2) + "\n";
-    downloadText("sgms-roster.json", text);
-    UI.toast("현재 명렬표를 내려받았어요");
+  A["roster-download"] = async () => {
+    const map = store.state.roster || {};
+    const n = Object.keys(map).length;
+    try {
+      await S.sheet.downloadXlsx(map, S.sheet.filename("xlsx"));
+      UI.toast(n ? `현재 명렬표 ${n}명을 엑셀(.xlsx)로 내려받았어요` : "머리글만 있는 빈 양식(.xlsx)을 내려받았어요");
+    } catch (e) {
+      UI.toast(e.message || "엑셀로 내려받지 못했어요", "warn");
+    }
+  };
+  A["roster-template"] = async () => {
+    try {
+      await S.sheet.downloadTemplate();
+      UI.toast("명렬표 양식(.xlsx)을 내려받았어요");
+    } catch (e) {
+      UI.toast(e.message || "양식을 내려받지 못했어요", "warn");
+    }
+  };
+  A["roster-download-csv"] = () => {
+    const map = S.ui.rosterPreview || store.state.roster || {};
+    const n = Object.keys(map).length;
+    if (!n) return UI.toast("내려받을 명렬표가 없어요. 엑셀을 올리거나 먼저 저장해 주세요", "warn");
+    S.sheet.downloadCsv(map, S.sheet.filename("csv"));
+    UI.toast(`${n}명을 ‘학번,이름’ CSV로 내려받았어요`);
+  };
+  A["roster-copy-csv"] = () => {
+    const area = U.byId("rosterText");
+    const text = (area?.value || "").trim() || S.sheet.toCsv(S.ui.rosterPreview || store.state.roster || {}).trim();
+    if (!text) return UI.toast("복사할 명렬표가 없어요", "warn");
+    copyText(text)
+      .then(() => UI.toast("‘학번,이름’ CSV를 복사했어요"))
+      .catch(() => UI.toast("복사하지 못했어요. 입력창을 길게 눌러 직접 복사해 주세요", "warn"));
   };
 
   /* ── 검색 팔레트 ─────────────────────────────────────── */
@@ -2892,23 +2927,34 @@
     }
     if (el.id === "rosterFile") {
       const file = el.files?.[0];
-      if (!file) return;
-      const reader = new FileReader();
-      reader.onload = () => {
-        const text = String(reader.result || "");
-        const area = U.byId("rosterText");
-        if (area) area.value = text;
-        try {
-          const map = U.parseRoster(text);
-          S.ui.rosterPreview = map;
-          S.app.refresh();
-          UI.toast(`${file.name} · ${Object.keys(map).length}명을 인식했어요`);
-        } catch (err) {
-          UI.toast(err.message, "warn");
-        }
-      };
-      reader.readAsText(file);
+      el.value = ""; /* 같은 파일을 다시 골라도 읽도록 */
+      if (file) handleRosterFile(file);
+      return;
     }
+  });
+
+  /* 명렬표 — 파일을 끌어다 놓아도 바로 읽는다 */
+  ["dragenter", "dragover"].forEach((type) => {
+    document.addEventListener(type, (e) => {
+      const zone = e.target.closest?.("[data-roster-drop]");
+      if (!zone || !e.dataTransfer) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = "copy";
+      zone.classList.add("is-drag");
+    });
+  });
+  document.addEventListener("dragleave", (e) => {
+    const zone = e.target.closest?.("[data-roster-drop]");
+    if (zone && !zone.contains(e.relatedTarget)) zone.classList.remove("is-drag");
+  });
+  document.addEventListener("drop", (e) => {
+    const zone = e.target.closest?.("[data-roster-drop]");
+    if (!zone) return;
+    e.preventDefault();
+    zone.classList.remove("is-drag");
+    const file = e.dataTransfer?.files?.[0];
+    if (file) handleRosterFile(file);
+    else UI.toast("파일을 찾지 못했어요. 다시 시도해 주세요", "warn");
   });
 
   /* 홈 배너 — 손가락이 닿아 있는 동안은 자동 넘김을 멈춘다 */
@@ -2970,6 +3016,58 @@
     }, 500);
   }
   S.downloadText = downloadText;
+
+  /* ── 명렬표 파일 읽기 — 엑셀은 ‘학번,이름’ CSV로 정리해 미리보기까지 ── */
+  async function handleRosterFile(file) {
+    const zone = U.qs("[data-roster-drop]");
+    const setBusy = (on) => {
+      if (!zone) return;
+      zone.classList.toggle("is-busy", on);
+      const sub = zone.querySelector(".s");
+      if (!sub) return;
+      if (on) sub.textContent = `“${file.name}” 읽는 중…`;
+      else if (sub.dataset.default) sub.textContent = sub.dataset.default;
+    };
+    setBusy(true);
+    /* 읽는 데 시간이 걸릴 때만 안내한다(빠르면 결과 토스트 하나만). */
+    const slowNotice = setTimeout(() => UI.toast(`${file.name} · 엑셀을 읽는 중이에요…`), 700);
+    try {
+      const out = await S.sheet.readRosterFile(file);
+      clearTimeout(slowNotice);
+      const count = Object.keys(out.map).length;
+      S.ui.rosterPreview = out.map;
+      S.ui.rosterCsv = out.csv || S.sheet.toCsv(out.map);
+      S.ui.rosterMeta = { fileName: out.fileName, sheetName: out.sheetName || "", kind: out.kind, stats: out.stats };
+      S.app.refresh();
+      const tail = S.sheet.statsLine(out.stats);
+      UI.toast(`${tail ? tail + " · " : ""}‘학번,이름’ CSV로 정리했어요`, out.stats && out.stats.invalid ? "warn" : "ok");
+    } catch (err) {
+      clearTimeout(slowNotice);
+      setBusy(false);
+      UI.toast(err.message || "파일을 읽지 못했어요", "warn");
+    }
+  }
+
+  function copyText(text) {
+    if (navigator.clipboard && navigator.clipboard.writeText) return navigator.clipboard.writeText(text);
+    return new Promise((resolve, reject) => {
+      try {
+        const ta = document.createElement("textarea");
+        ta.value = text;
+        ta.setAttribute("readonly", "");
+        ta.style.position = "fixed";
+        ta.style.top = "-1000px";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.select();
+        const ok = document.execCommand("copy");
+        ta.remove();
+        ok ? resolve() : reject(new Error("copy failed"));
+      } catch (e) {
+        reject(e);
+      }
+    });
+  }
 
   /* ============================================================
      부트
