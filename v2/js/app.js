@@ -133,8 +133,9 @@
        (메시지·알림처럼 데이터가 자주 들어오는 화면에서 통째로 다시 그리며
         로고·헤더까지 깜박이고 스크롤이 튀는 것을 막는다) */
     const tabScreenNow = isAuthScreen ? false : S.shell.isTabScreen(route);
-    /* h`` 는 String 객체를 돌려주므로 값으로 비교한다. */
-    const contentStr = String(content);
+    /* h`` 는 String 객체를 돌려주므로 값으로 비교한다. 드로어(사이드바) 열림처럼
+       내용 밖 껍데기 상태가 바뀌는 경우도 함께 본다. */
+    const contentStr = String(content) + (S.ui.drawerOpen ? "|drawer" : "|");
     if (sameRoute && contentStr === lastContent && tabScreenNow === lastTabScreen) {
       /* 화면을 그리지 않아도 예약된 후처리(모달 열기 등)는 그대로 실행한다. */
       const pending = S.app.afterFns.splice(0);

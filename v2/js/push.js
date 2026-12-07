@@ -206,6 +206,15 @@
     }
   }
 
+  /* 메시지(v2_messages)는 학생회만 읽을 수 있다(보안 규칙 isCouncil).
+     '전체 공지' 채널은 모든 로그인 사용자가 목록에서 보지만 실제 대화는 학생회 전용이라,
+     일반 학생에게 학생회 대화 미리보기가 알림으로 새지 않게 수신자를 걸러 낸다. */
+  function canReceiveMessages(u) {
+    if (!u || u.status !== "approved" || u.transferred) return false;
+    if (u.role === "teacher") return true;
+    return ["president", "vice", "admin"].indexOf(u.role) >= 0 || !!u.deptId;
+  }
+
   function subsOf(user, channelId) {
     const list = Array.isArray(user && user.pushSubs) ? user.pushSubs : [];
     return list.filter(
@@ -239,7 +248,7 @@
   function notifyChannel(channel, msg) {
     if (!channel || !msg || !S.store) return null;
     const users = S.store.channelMembers ? S.store.channelMembers(channel) : [];
-    const subs = collect(users, channel.id);
+    const subs = collect(users.filter(canReceiveMessages), channel.id);
     if (!subs.length) return null;
     const sender = S.store.user ? S.store.user(msg.userId) : null;
     const who = (sender && sender.name) || "학생회";
