@@ -6499,6 +6499,7 @@
     },
 
     accountMenu(anchor) {
+      const me = store.me();
       const items = me
         ? [
             { label: me.name + " · " + (me.position || store.roleLabel(me.role)) },
