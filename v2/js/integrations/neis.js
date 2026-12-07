@@ -205,36 +205,53 @@
       return meal;
     },
 
-    /** 기간 급식 (월~금) */
+    /** 기간 급식 (월~금) — 하루씩 조회해 합친다(기간 조회는 서버에서 무시되는 경우가 있다) */
     async meals(fromYmd, toYmd) {
       const key = { from: compact(fromYmd), to: compact(toYmd) };
       const cached = readCache("meal", key);
       if (cached) return cached;
-      const rows = await request("mealServiceDietInfo", {
-        MLSV_FROM_YMD: key.from,
-        MLSV_TO_YMD: key.to,
-      });
-      const byDate = {};
-      rows.forEach((r) => {
-        const ymd = expand(r.MLSV_YMD);
-        (byDate[ymd] = byDate[ymd] || []).push(r);
-      });
-      const out = Object.keys(byDate)
-        .sort()
-        .map((ymd) => mealFromRows(ymd, byDate[ymd]));
+      const out = [];
+      const start = new Date(String(fromYmd).slice(0, 10) + "T00:00:00");
+      const end = new Date(String(toYmd).slice(0, 10) + "T00:00:00");
+      for (let d = start; d <= end; d = new Date(d.getTime() + 86400000)) {
+        const ymd = ymdOf(d);
+        try {
+          const one = await api.meal(ymd);
+          if ((one.breakfast || []).length || (one.lunch || []).length || (one.dinner || []).length) out.push(one);
+        } catch (e) {
+          /* 급식이 없는 날(주말·방학)은 건너뛴다 */
+        }
+      }
       writeCache("meal", key, out);
       return out;
     },
 
-    /** 학사일정 (기간) */
+    /** 학사일정 (기간) — 달 단위로 나눠 받아 100건 제한에 잘리지 않게 한다 */
     async schedule(fromYmd, toYmd) {
       const key = { from: compact(fromYmd), to: compact(toYmd) };
       const cached = readCache("schedule", key);
       if (cached) return cached;
-      const rows = await request("SchoolSchedule", {
-        AA_FROM_YMD: key.from,
-        AA_TO_YMD: key.to,
-      });
+      const from = new Date(String(fromYmd).slice(0, 10) + "T00:00:00");
+      const to = new Date(String(toYmd).slice(0, 10) + "T00:00:00");
+      let cursor = new Date(from.getFullYear(), from.getMonth(), 1);
+      const rows = [];
+      while (cursor <= to) {
+        const monthStart = new Date(cursor.getFullYear(), cursor.getMonth(), 1);
+        const monthEnd = new Date(cursor.getFullYear(), cursor.getMonth() + 1, 0);
+        const a = monthStart < from ? from : monthStart;
+        const b = monthEnd > to ? to : monthEnd;
+        try {
+          const part = await request("SchoolSchedule", {
+            AA_FROM_YMD: compact(ymdOf(a)),
+            AA_TO_YMD: compact(ymdOf(b)),
+            pSize: "1000",
+          });
+          rows.push(...part);
+        } catch (e) {
+          /* 해당 달에 일정이 없으면 넘어간다 */
+        }
+        cursor = new Date(cursor.getFullYear(), cursor.getMonth() + 1, 1);
+      }
       const out = groupSchedule(rows);
       writeCache("schedule", key, out);
       return out;
