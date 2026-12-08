@@ -239,11 +239,12 @@
         <select class="select" id="memberRole" style="width:150px" data-filter-select="memberRole">
           <option value="all">전체 권한</option>
           <option value="leader" ${f.role === "leader" ? "selected" : ""}>부장단</option>
-          <option value="council" ${f.role === "council" ? "selected" : ""}>학생회 임원</option>
-          <option value="student" ${f.role === "student" ? "selected" : ""}>일반 학생</option>
-          <option value="teacher" ${f.role === "teacher" ? "selected" : ""}>선생님</option>
-          <option value="president" ${f.role === "president" ? "selected" : ""}>전교회장</option>
-          <option value="vice" ${f.role === "vice" ? "selected" : ""}>전교부회장</option>
+          <option value="council" ${f.role === "council" ? "selected" : ""}>학생회 부원</option>
+          <option value="student" ${f.role === "student" ? "selected" : ""}>${store.roleLabel("student")}</option>
+          <option value="teacher" ${f.role === "teacher" ? "selected" : ""}>${store.roleLabel("teacher")}</option>
+          <option value="president" ${f.role === "president" ? "selected" : ""}>${store.roleLabel("president")}</option>
+          <option value="vice" ${f.role === "vice" ? "selected" : ""}>${store.roleLabel("vice")}</option>
+          <option value="admin" ${f.role === "admin" ? "selected" : ""}>${store.roleLabel("admin")}</option>
         </select>
         <span class="badge badge-neutral">${list.length}명</span>
       </div>
@@ -280,7 +281,7 @@
           </tbody>
         </table>
       </div>
-      <div class="callout mt-16">${icon("users")}<div>일반 학생은 학생 앱만 쓰고, 학생회 부서를 배정하면 워크스페이스·선도·승인 기능이 함께 열립니다. 학년도가 바뀌면 새 명렬표를 올리고 부서를 일괄 교체할 수 있어요.</div></div>
+      <div class="callout mt-16">${icon("users")}<div>${store.roleLabel("student")}은 학생 앱만 쓰고, 학생회 부서를 배정하면 워크스페이스·선도·승인 기능이 함께 열립니다. 학년도가 바뀌면 새 명렬표를 올리고 부서를 일괄 교체할 수 있어요.</div></div>
     `;
   }
 

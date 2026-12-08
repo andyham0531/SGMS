@@ -236,13 +236,12 @@
     leaderLabel(user) {
       const u = user || this.me();
       if (!u) return "—";
-      if (u.role === "teacher") return "교사";
-      if (this.roleKind(u) === "student") return "학생";
-      if (u.role === "admin") return "최고 관리자";
-      if (u.role === "president") return "전교회장";
-      if (this.isDeptHead(u)) return "부장단";
-      if (u.role === "vice") return "전교부회장";
-      return "임원";
+      if (u.role === "teacher") return "선생님";
+      if (["admin", "president", "vice"].includes(u.role)) return this.roleLabel(u.role);
+      if (this.roleKind(u) === "student") return "일반 학생";
+      if (this.isDeptHead(u)) return "부장";
+      if (/차장/.test(String(u.position || ""))) return "차장";
+      return "부원";
     },
     isCouncilMember() {
       const me = this.me();
@@ -280,15 +279,23 @@
     isReadOnly() {
       return state.meta.viewYear !== state.meta.currentYear;
     },
-    roleLabel(role) {
-      return {
-        president: "전교회장",
-        vice: "전교부회장",
-        admin: "최고 관리자",
-        teacher: "교사",
-        member: "임원",
-        student: "학생",
-      }[role] || "구성원";
+    /* 권한 이름의 단일 기준 — 드롭다운·배지·안내 표가 모두 이 값을 쓴다.
+       president 전교회장 · vice 전교부회장 · admin 최고 관리자 ·
+       head 부장 · deputy 차장 · member 부원(부서가 없으면 일반 학생) ·
+       teacher 선생님 · student 일반 학생 */
+    roleLabel(role, user) {
+      const u = role && typeof role === "object" ? role : user;
+      const key = role && typeof role === "object" ? role.role : role;
+      if (!key) return "구성원";
+      if (key === "teacher") return "선생님";
+      if (key === "admin") return "최고 관리자";
+      if (key === "president") return "전교회장";
+      if (key === "vice") return "전교부회장";
+      if (key === "head") return "부장";
+      if (key === "deputy") return "차장";
+      if (key === "member") return u && u.deptId ? "부원" : "일반 학생";
+      if (key === "student") return "일반 학생";
+      return "구성원";
     },
     canEdit(deptId) {
       if (this.isReadOnly()) return false;
@@ -310,8 +317,11 @@
       const d = this.dept(deptId);
       return state.users.find((u) => u.id === d?.leadId) || null;
     },
-    /* 부서 대표의 직함 — 회장단은 부서장이 아니라 전교회장이 맡는다. */
+    /* 부서 대표의 직함 — 맡은 사람의 직책을 먼저 쓰고, 없으면 부서 기준(회장단은 전교회장) */
     leadTitle(deptId) {
+      const lead = this.leadOf(deptId);
+      const pos = String(lead?.position || "").trim();
+      if (pos) return pos.replace(/^\S+부\s+/, "").replace(/^회장단\s+/, "") || pos;
       return deptId === "exec" ? "전교회장" : "부장";
     },
     user(id) {
@@ -703,17 +713,17 @@
     approve(id, { deptId, position, role, verifyOnly = false } = {}) {
       const u = this.user(id);
       if (!u) return null;
-      /* 교사 신청은 회장단·최고관리자·기존 교사만 승인한다.
+      /* 교사 신청과 「선생님」 권한 부여는 회장단·최고관리자·기존 교사만 승인한다.
          화면에서 버튼을 숨기는 것과 별개로, 권한이 없으면 여기서 막는다. */
-      if (u.signupRole === "teacher" && !this.canApproveTeacher()) return null;
+      if ((u.signupRole === "teacher" || role === "teacher") && !this.canApproveTeacher()) return null;
       u.status = "approved";
       u.verified = true;
-      if (u.signupRole === "teacher") {
+      if (u.signupRole === "teacher" || role === "teacher") {
         /* 선생님 — 학생회 부서(deptId)에 넣지 않는다. 학교 소속 부서는 schoolDept 로만
            남겨서 학생회 부서 명단·인원 통계에 섞이지 않게 한다.
            role teacher 자체가 전 부서 열람·결재 권한이라 deptId 없이도 권한은 그대로다. */
         u.deptId = null;
-        u.schoolDept = String(u.schoolDept || u.requestedDept || "").trim();
+        u.schoolDept = String(u.schoolDept || (role === "teacher" ? "" : u.requestedDept) || "").trim();
         u.position = u.schoolDept ? `${u.schoolDept} 선생님` : "선생님";
         u.role = "teacher";
       } else if (verifyOnly) {
@@ -2424,7 +2434,7 @@
           at: r.submittedAt || r.updatedAt, submitted: !!r.submittedAt,
           note: r.safety || "",
           meta: [r.place, r.date ? U.dateLabel(r.date) : "", `${(r.order || []).length}단계 · ${(r.events || []).length}종목`],
-          download: "sports", print: true, href: "#/dept/sports/report",
+          download: "sports", print: true, href: `#/dept/sports/${r.id}`,
         });
       });
 
@@ -2453,7 +2463,7 @@
           at: r.submittedAt || r.updatedAt || r.createdAt, submitted: !!r.submittedAt,
           note: pr ? `연결 기획안 · ${pr.title}` : "기획안에 연결되지 않은 예산안",
           meta: [`품목 ${(r.rows || []).length}개`, `${U.won(total)}원`],
-          download: "order", print: true, href: "#/dept/budget/workspace",
+          download: "order", print: true, href: `#/dept/budget/${r.id}`,
         });
       });
 

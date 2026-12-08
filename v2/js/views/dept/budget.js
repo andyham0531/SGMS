@@ -355,6 +355,55 @@
     )}</div>`;
   }
 
+  /* 결재 단계 — 작성 → 제출 → 검토 → 승인 */
+  const ORDER_STEP = { draft: 0, submitted: 1, revision: 2, approved: 3 };
+  const orderStep = (rep) => ORDER_STEP[store.orderStatus(rep)] ?? 0;
+
+  /* 목록 · 상태 — 총무부 도구 「물품 주문 보고서 · 예산 작성」의 첫 화면.
+     기획부 기획안과 같은 틀(dept.js 의 deptDocHead · deptDocRow)을 쓴다.
+     한 줄을 누르면 그 보고서의 편집기(왼쪽) · 미리보기(오른쪽)가 열린다. */
+  function orderList(editable) {
+    const reps = store.orderReports();
+    const total = reps.reduce((n, r) => n + store.orderReportTotal(r), 0);
+    const n = (st2) => reps.filter((r) => store.orderStatus(r) === st2).length;
+    /* 배지와 같은 낱말로 센다 */
+    const label = (st2) => store.submissionStatus("order", st2)[0];
+    return h`
+      ${S.deptDocHead({
+        badge: "물품 주문 보고서",
+        title: "예산안 작성 · 결재",
+        meta: `전체 ${reps.length}건 · ${label("draft")} ${n("draft")} · ${label("submitted")} ${n("submitted")} · ${label("approved")} ${n("approved")} · 합계 ${U.won(total)}원`,
+        action: "order-add-report",
+        actionLabel: "새 예산안",
+        editable,
+      })}
+      <div class="card plan-list">
+        ${reps.length
+          ? reps.map((r) => {
+              const st = store.orderStatus(r);
+              const items = (r.rows || []).length;
+              return S.deptDocRow({
+                href: `#/dept/budget/${r.id}`,
+                title: store.orderTitle(r),
+                sub: [
+                  items ? `품목 ${items}개` : "품목 없음",
+                  `총액 ${U.won(store.orderReportTotal(r))}원`,
+                  r.updatedAt ? `${U.relative(r.updatedAt)} 수정` : "",
+                ].filter(Boolean).join(" · "),
+                badge: orderBadge(r),
+                step: orderStep(r),
+                openLabel: st === "approved" ? "보기" : items ? "이어 쓰기" : "작성하기",
+                submit: editable && (st === "draft" || st === "revision") ? { action: "order-submit", arg: r.id, label: st === "revision" ? "다시 제출" : "제출" } : null,
+              });
+            })
+          : UI.empty("sheet", "아직 예산안이 없어요", "「새 예산안」으로 첫 물품 주문 보고서를 만들어 보세요.")}
+      </div>
+      <div class="plan-quiet">
+        <a href="#/dept/budget/workspace">예산안 작성</a><span class="dot-sep">·</span>
+        <a href="#/dept/budget/summary">예산 합산 · 집행 현황</a>
+      </div>`;
+  }
+
   S.deptViews.budget = {
     render(tab, dept, { editable }) {
       const b = store.state.budget || (store.state.budget = {});
@@ -365,19 +414,17 @@
       const selectedId = S.ui.budgetEventId || (events[0] && events[0].id) || null;
       const selected = (selectedId && store.budgetEvent(selectedId)) || events[0] || null;
 
-      if (tab === "workspace" || tab === "orders") {
-        const reps = store.orderReports();
-        const proposals = store.state.planning.proposals;
-        if (!reps.length) {
-          return h`
-            <div class="sec-head">
-              <div><h2>물품 주문 보고서</h2><div class="sec-sub">행사별 주문 내역을 실제 엑셀 서식 그대로 적습니다.</div></div>
-              <button class="btn btn-sm" data-action="order-add-report">${icon("plus")} 새 보고서</button>
-            </div>
-            <div class="card card-pad">${UI.empty("sheet", "아직 보고서가 없어요", "행사 이름으로 첫 물품 주문 보고서를 만들어 보세요.", `<button class="btn" data-action="order-add-report">새 보고서 만들기</button>`)}</div>`;
+      /* 목록 · 상태 — 예산안 목록(총무부 도구의 첫 번째 버튼) */
+      if (tab === "workspace" || tab === "orders") return orderList(editable);
+
+      /* 예산안 한 건 — 왼쪽 편집기 / 오른쪽 미리보기 */
+      if (/^or/.test(tab)) {
+        const selected = store.orderReport(tab);
+        if (!selected) {
+          return h`<div class="card card-pad">${UI.empty("sheet", "예산안을 찾을 수 없어요", "목록에서 다시 골라 주세요.", `<a class="btn btn-secondary" href="#/dept/budget/workspace">예산안 목록</a>`)}</div>`;
         }
-        const selected = store.orderReport(S.ui.orderReportId) || reps[0];
         S.ui.orderReportId = selected.id;
+        const proposals = store.state.planning.proposals;
         const sum = store.orderReportTotal(selected);
         const linked = selected.proposalId ? store.proposal(selected.proposalId) : null;
         const linkedBudget = linked?.linked?.budgetEventId
@@ -416,19 +463,10 @@
               </div>` : h`<p class="bud-link-empty">${icon("info")} 기획안을 연결하면 이 보고서가 그 기획안의 예산과 함께 묶여 보입니다.</p>`}
           </div>
 
-          <div class="orpt-toolbar">
-            <div class="chip-row">
-              ${reps.map((r) => h`
-                <button class="chip ${r.id === selected.id ? "is-active" : ""}" data-action="order-report-select" data-arg="${r.id}">
-                  ${r.eventName || "이름 없는 행사"}<span class="count">${numText(store.orderReportTotal(r))}</span>
-                </button>`)}
-              <button class="chip orpt-chip-add" data-action="order-add-report">${icon("plus")} 새 보고서</button>
-            </div>
-            <div class="orpt-meta">
-              <b>${store.orderTitle(selected)}</b>
-              <span class="dot-sep">·</span><span>항목 ${selected.rows.length}개</span>
-              <span class="dot-sep">·</span><span>총액 <b>${numText(sum)}원</b></span>
-            </div>
+          <div class="row gap-8 mb-12 pform-topbar" style="flex-wrap:wrap">
+            <a class="sec-link" href="#/dept/budget/workspace">${icon("arrowLeft")} 예산안 목록</a>
+            <span class="grow"></span>
+            <span class="faint" style="font-size:11px">항목 ${selected.rows.length}개 · 총액 ${numText(sum)}원</span>
           </div>
 
           ${UI.docBar({
@@ -469,7 +507,7 @@
           <section class="card card-pad mt-16 bud-summary">
             <div class="sec-head">
               <div><h2>예산</h2><div class="sec-sub">${linkedBudget ? linkedBudget.name + " 예산에 이 보고서를 묶어 봅니다." : "연결된 행사 예산이 없어 전체 예산 현황을 보여 드려요."}</div></div>
-              <a class="sec-link" href="#/dept/budget/workspace">예산 관리 ${icon("chevronRight")}</a>
+              <a class="sec-link" href="#/dept/budget/summary">예산 합산 보기 ${icon("chevronRight")}</a>
             </div>
             ${linkedBudget ? (() => {
               const t = totals(linkedBudget);

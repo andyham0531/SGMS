@@ -345,18 +345,20 @@
   }
   const reportFile = (rep, ext) => String(rep.title || "체육대회 운영 보고서").replace(/[\\/:*?"<>|]/g, "-") + ext;
   A["sports-report-select"] = (arg) => {
+    if (!store.sportsReport(arg)) return;
     S.ui.sportsReportId = arg;
-    S.app.refresh();
+    S.router.go(`dept/sports/${arg}`);
   };
   /* 결재함에서 그 보고서를 골라 보고서 화면으로 바로 간다. */
   A["sports-report-open"] = (arg) => {
     if (!store.sportsReport(arg)) return UI.toast("보고서를 찾을 수 없어요", "warn");
     S.ui.sportsReportId = arg;
-    S.router.go("dept/sports/report");
+    S.router.go(`dept/sports/${arg}`);
   };
   A["sports-report-new"] = () => {
     const rep = store.addSportsReport();
     S.ui.sportsReportId = rep.id;
+    S.router.go(`dept/sports/${rep.id}`);
     S.app.refresh();
     UI.toast("진행표·종목·준비물을 불러와 보고서를 만들었어요");
   };
@@ -440,7 +442,7 @@
     if (decision !== "approved" && !text) return UI.toast("수정 요청에는 피드백을 남겨 주세요", "warn");
     store.reviewSportsReport(id, decision, text);
     const reviewedReport = store.sportsReport(id);
-    if (reviewedReport) pushReviewed("sports", reviewedReport, decision, text, "/dept/sports/report");
+    if (reviewedReport) pushReviewed("sports", reviewedReport, decision, text, `/dept/sports/${reviewedReport.id}`);
     UI.closeModal();
     S.app.refresh();
     UI.toast(decision === "approved" ? "보고서를 승인했어요" : "수정 요청을 보냈어요");
@@ -614,10 +616,10 @@
     if (kind === "proposal") S.router.go(`dept/planning/${id}`);
     else if (kind === "sports") {
       S.ui.sportsReportId = id;
-      S.router.go("dept/sports/report");
+      S.router.go(`dept/sports/${id}`);
     } else if (kind === "order") {
       S.ui.orderReportId = id;
-      S.router.go("dept/budget/workspace");
+      S.router.go(`dept/budget/${id}`);
     }
     UI.toast("인쇄 창에서 'PDF로 저장'을 고를 수 있어요");
     setTimeout(() => window.print(), 700);
@@ -1994,14 +1996,36 @@
   /* ── 선도·벌점 당사자 알림 ─────────────────────────────
      기록이 생기면 그 학번 학생의 기기로만 보낸다(다른 학생에게 가지 않는다).
      발송이 늦어도 화면 기록을 막지 않도록 기다리지 않고 보낸다. */
+  /* 학번 한 명(당사자)에게 알림 — 결과(sent·code)를 그대로 돌려준다.
+     같은 tag 를 쓰면 iOS 사파리·홈화면 앱이 앞 알림을 조용히 덮어써서 안 온 것처럼 보인다.
+     그래서 알림마다 tag 뒤에 시각을 붙여 고유하게 만든다. */
   function notifyStudentRecord(studentId, payload) {
-    if (!studentId || !S.push || !S.push.notifyStudentById) return;
-    S.push.notifyStudentById(studentId, payload)
+    if (!studentId || !S.push || !S.push.notifyStudentById) return Promise.resolve({ ok: false, code: "no_push", sent: 0 });
+    const body = Object.assign({ ttl: 43200 }, payload);
+    if (body.tag) body.tag = String(body.tag).slice(0, 40) + "-" + Date.now().toString(36);
+    return S.push.notifyStudentById(studentId, body)
       .then((r) => {
         if (r && r.sent > 0) console.info("[SGMS] 당사자 알림", studentId, r.sent, "대");
         else console.info("[SGMS] 당사자 알림 건너뜀", studentId, (r && r.code) || "");
+        return r || { ok: false, code: "no_result", sent: 0 };
       })
-      .catch((e) => console.info("[SGMS] 당사자 알림 실패", (e && e.message) || e));
+      .catch((e) => {
+        console.info("[SGMS] 당사자 알림 실패", (e && e.message) || e);
+        return { ok: false, code: "error", sent: 0, message: (e && e.message) || String(e) };
+      });
+  }
+  /* 알림이 어디까지 갔는지 한 줄로 — 기록 토스트 뒤에 붙인다 */
+  function pushNote(r) {
+    if (!r) return "";
+    if (r.sent > 0) return ` · 알림 ${r.sent}대 발송`;
+    if (r.code === "no_user") return " · 앱에 가입하지 않은 학번 — 알림 없음";
+    if (r.code === "no_subscribers") return " · 알림을 켜 둔 기기가 없음";
+    if (r.code === "no_push") return " · 알림 기능을 쓸 수 없음";
+    return " · 알림 발송 실패";
+  }
+  /* 알림 결과를 기다리되 너무 오래 걸리면 기다리지 않는다(기록 자체는 이미 저장됨) */
+  function settledPush(p, ms = 3500) {
+    return Promise.race([p || Promise.resolve(null), new Promise((res) => setTimeout(() => res(null), ms))]).catch(() => null);
   }
   function recordPushUrl() {
     return S.push && S.push.appUrl ? S.push.appUrl("/my-record") : null;
@@ -2057,7 +2081,7 @@
   }
 
   /* ── 아침선도 기록 (원본 SGMS morning.html 그대로) ────── */
-  A["morning-add"] = () => {
+  A["morning-add"] = async () => {
     const id = (U.byId("mnId")?.value || "").trim();
     const name = (U.byId("mnName")?.value || "").trim();
     const radio = document.querySelector('input[name="mnReason"]:checked');
@@ -2074,15 +2098,15 @@
     }
     const res = store.morningAdd({ studentId: id, studentName: name, reason, score });
     if (!res.ok) return UI.toast(res.reason, "warn");
-    notifyStudentRecord(res.record.studentId, {
+    const pushed = await settledPush(notifyStudentRecord(res.record.studentId, {
       title: "아침선도 기록",
       body: `아침선도 기록이 등록됐어요 · ${res.record.reason} (${res.record.score}점)`,
       url: recordPushUrl(),
       tag: "sgms-penalty",
-    });
+    }));
     S.ui.morningReason = "정복미착용";
     S.app.refresh();
-    UI.toast(`${res.record.studentName} · ${res.record.reason} ${res.record.score}점을 기록했어요`);
+    UI.toast(`${res.record.studentName} · ${res.record.reason} ${res.record.score}점을 기록했어요${pushNote(pushed)}`);
   };
   A["morning-del"] = (arg) => {
     const rec = (store.state.seondo.morningRecords || []).find((r) => r.id === arg);
@@ -2118,21 +2142,22 @@
     S.ui.morningFilter = arg === "due" ? "due" : "all";
     S.app.refresh();
   };
-  A["morning-give"] = (arg) => {
+  A["morning-give"] = async (arg) => {
     if (!store.isTeacher()) return UI.toast("선생님 계정만 벌점을 부여할 수 있어요", "warn");
     /* 기록 한 건에 바로 부여 — 확인 창·대기 단계 없음 */
     const res = store.morningGrantRecord(arg);
     S.app.refresh();
+    let pushed = null;
     if (res.ok) {
-      notifyStudentRecord(res.record.studentId, {
+      pushed = await settledPush(notifyStudentRecord(res.record.studentId, {
         title: "벌점 최종 부여",
         body: `아침선도 벌점 ${res.points}점이 최종 부여됐어요.`,
         url: recordPushUrl(),
         tag: "sgms-penalty",
-      });
+      }));
     }
     UI.toast(
-      res.ok ? `${res.name} · 벌점 ${res.points}점을 부여했어요` : res.reason,
+      res.ok ? `${res.name} · 벌점 ${res.points}점을 부여했어요${pushNote(pushed)}` : res.reason,
       res.ok ? "ok" : "warn"
     );
   };
@@ -2165,19 +2190,19 @@
 
   /* ── 급식선도 기록 (원본 SGMS lunch.html 그대로) ─────── */
   const LUNCH_DELETE_PW = "0531"; /* 원본 lunch.html과 같은 전체 삭제 비밀번호 */
-  A["lunch-register"] = () => {
+  A["lunch-register"] = async () => {
     const id = (U.byId("luId")?.value || "").trim();
     const name = (U.byId("luName")?.value || "").trim();
     const res = store.lunchRegister({ studentId: id, studentName: name });
     if (!res.ok) return UI.toast(res.reason, "warn");
-    notifyStudentRecord(res.entry.studentId, {
+    const pushed = await settledPush(notifyStudentRecord(res.entry.studentId, {
       title: "급식선도 기록",
       body: `급식선도 1회가 기록됐어요 (현재 누적 ${res.entry.count}회)`,
       url: recordPushUrl(),
       tag: "sgms-penalty",
-    });
+    }));
     S.app.refresh();
-    UI.toast(`${res.entry.studentName} · ${res.entry.count}회로 등록했어요`);
+    UI.toast(`${res.entry.studentName} · ${res.entry.count}회로 등록했어요${pushNote(pushed)}`);
   };
   A["lunch-select"] = (arg) => {
     S.ui.lunchSel = S.ui.lunchSel === arg ? null : arg;
@@ -2187,18 +2212,18 @@
     S.ui.lunchSel = null;
     S.app.refresh();
   };
-  A["lunch-plus"] = (arg) => {
+  A["lunch-plus"] = async (arg) => {
     const cur = store.lunchAdjust(arg, 1);
     if (!cur) S.ui.lunchSel = null;
     S.app.refresh();
     if (cur) {
-      notifyStudentRecord(arg, {
+      const pushed = await settledPush(notifyStudentRecord(arg, {
         title: "급식선도 기록",
         body: `급식선도 1회가 기록됐어요 (현재 누적 ${cur.count}회)`,
         url: recordPushUrl(),
         tag: "sgms-penalty",
-      });
-      UI.toast(`${cur.studentName} · ${cur.count}회`);
+      }));
+      UI.toast(`${cur.studentName} · ${cur.count}회${pushNote(pushed)}`);
     }
   };
   A["lunch-minus"] = (arg) => {
@@ -2212,23 +2237,24 @@
       UI.toast(`${cur.studentName} · ${cur.count}회`);
     }
   };
-  A["lunch-grant"] = (arg) => {
+  A["lunch-grant"] = async (arg) => {
     /* 확인 창 없이 바로 부여 — 학생 「내 벌점」에 즉시 반영된다. */
     const entry = store.lunchEntry(arg);
     if (!entry) return;
     const res = store.lunchGrant(arg);
     if (!res.ok) return UI.toast(res.reason, "warn");
+    let pushed = null;
     if (res.record) {
-      notifyStudentRecord(res.record.studentId, {
+      pushed = await settledPush(notifyStudentRecord(res.record.studentId, {
         title: "벌점 최종 부여",
         body: `급식선도 벌점 ${res.penalty}점이 최종 부여됐어요.`,
         url: recordPushUrl(),
         tag: "sgms-penalty",
-      });
+      }));
     }
     if (res.remain === 0) S.ui.lunchSel = null;
     S.app.refresh();
-    UI.toast(`${res.name} · 벌점 ${res.penalty}점을 부여했어요${res.remain ? ` (남은 ${res.remain}회)` : ""}`);
+    UI.toast(`${res.name} · 벌점 ${res.penalty}점을 부여했어요${res.remain ? ` (남은 ${res.remain}회)` : ""}${pushNote(pushed)}`);
   };
   A["lunch-clear"] = () => {
     UI.modal({
@@ -2334,7 +2360,7 @@
   };
   A["budget-open-report"] = (arg) => {
     S.ui.orderReportId = arg;
-    S.router.go("dept/budget/workspace");
+    S.router.go(`dept/budget/${arg}`);
   };
   A["budget-summary-csv"] = () => {
     if (!S.summaryCsv) return;
@@ -2349,8 +2375,9 @@
 
   /* ── 총무부 · 물품 주문 보고서 ─────────────────────────── */
   A["order-report-select"] = (arg) => {
+    if (!store.orderReport(arg)) return;
     S.ui.orderReportId = arg;
-    S.app.refresh();
+    S.router.go(`dept/budget/${arg}`);
   };
   A["order-add-report"] = () => {
     UI.modal({
@@ -2371,6 +2398,7 @@
     const rep = store.addOrderReport(name);
     S.ui.orderReportId = rep.id;
     UI.closeModal();
+    S.router.go(`dept/budget/${rep.id}`);
     S.app.refresh();
     UI.toast(`「${store.orderTitle(rep)}」를 만들었어요`);
   };
@@ -2405,6 +2433,7 @@
       onConfirm() {
         store.removeOrderReport(arg);
         S.ui.orderReportId = null;
+        S.router.go("dept/budget/workspace");
         S.app.refresh();
         UI.toast("보고서를 삭제했어요");
       },
@@ -2487,7 +2516,7 @@
     if (decision !== "approved" && !text) return UI.toast("수정 요청에는 피드백을 남겨 주세요", "warn");
     store.reviewOrderReport(id, decision, text);
     const reviewedOrder = store.orderReport(id);
-    if (reviewedOrder) pushReviewed("order", reviewedOrder, decision, text, "/dept/budget/workspace");
+    if (reviewedOrder) pushReviewed("order", reviewedOrder, decision, text, `/dept/budget/${reviewedOrder.id}`);
     UI.closeModal();
     S.app.refresh();
     UI.toast(decision === "approved" ? "예산안을 승인했어요" : "수정 요청을 보냈어요");
@@ -2673,7 +2702,7 @@
         store.submitProposal(arg);
         pushSubmitted("proposal", p);
         UI.toast("선생님께 기획서를 제출했어요");
-        S.router.go("dept/planning/review");
+        S.router.go("dept/planning/list");
         S.app.refresh();
       },
     });
@@ -3226,6 +3255,7 @@
     if (!u) return;
     /* 교사 신청은 부서 배정 화면을 쓰지 않는다 — 바로 선생님 승인으로 보낸다. */
     if (u.signupRole === "teacher") return A["verify-approve"](arg);
+    const canTeacher = store.canApproveTeacher();
     UI.closeModal();
     UI.modal({
       title: `${u.name} 승인`,
@@ -3246,9 +3276,14 @@
             <select class="select" id="apPosition"><option>차장</option><option>부장</option></select>
           </div>
           <div class="field"><label class="label" for="apRole">권한</label>
-            <select class="select" id="apRole"><option value="member">구성원</option><option value="vice">관리자 (전체 열람)</option></select>
+            <select class="select" id="apRole">
+              <option value="member">${store.roleLabel("member", { deptId: "x" })} (부서 임원)</option>
+              <option value="vice">${store.roleLabel("vice")} (전체 열람)</option>
+              ${canTeacher ? h`<option value="teacher">${store.roleLabel("teacher")}</option>` : ""}
+            </select>
           </div>
         </div>
+        ${canTeacher ? h`<div class="helper">‘선생님’을 고르면 학생회 부서 없이 전 부서를 열람·결재하는 선생님 계정이 됩니다.</div>` : ""}
         <div class="callout">${icon("info")}<div>승인 후에도 구성원 관리에서 부서·직책을 바꿀 수 있어요.</div></div>`,
       footer: `<button class="btn btn-secondary" data-modal-close="1">취소</button><button class="btn" data-action="approve-confirm" data-arg="${u.id}">승인하고 부서 배정</button>`,
     });
@@ -3267,7 +3302,7 @@
       tag: "sgms-signup-result",
     });
     S.app.refresh();
-    UI.toast(`${u.name}님을 ${u.position}(으)로 승인했어요`);
+    UI.toast(role === "teacher" ? `${u.name}님을 선생님으로 승인했어요` : `${u.name}님을 ${u.position}(으)로 승인했어요`);
   };
   A["reject-open"] = (arg) => {
     const u = store.user(arg);
@@ -3303,6 +3338,7 @@
   A["member-edit"] = (arg) => {
     const u = store.user(arg);
     if (!u) return;
+    const canTeacher = store.canApproveTeacher();
     UI.modal({
       title: `${u.name} 정보`,
       desc: u.email,
@@ -3320,16 +3356,17 @@
         </div>
         <div class="field"><label class="label" for="mePosition">직책</label>
           <input class="input" id="mePosition" list="mePositions" value="${u.position || ""}" placeholder="예: 선도부 차장">
-          <datalist id="mePositions"><option value="부장"></option><option value="차장"></option><option value="전교회장"></option><option value="전교부회장"></option></datalist>
+          <datalist id="mePositions"><option value="부장"></option><option value="차장"></option><option value="전교회장"></option><option value="전교부회장"></option><option value="선생님"></option></datalist>
         </div>
         <div class="field"><label class="label" for="meRole">권한</label>
           <select class="select" id="meRole">
-            <option value="student" ${u.role === "student" || (!u.deptId && u.role === "member") ? "selected" : ""}>일반 학생</option>
-            <option value="member" ${u.deptId && u.role === "member" ? "selected" : ""}>학생회 임원</option>
-            <option value="vice" ${u.role === "vice" ? "selected" : ""}>관리자 (전체 열람)</option>
-            ${u.role === "teacher" ? h`<option value="teacher" selected>선생님</option>` : ""}
+            <option value="student" ${u.role === "student" || (!u.deptId && u.role === "member") ? "selected" : ""}>${store.roleLabel("student")}</option>
+            <option value="member" ${u.deptId && u.role === "member" ? "selected" : ""}>${store.roleLabel("member", { deptId: "x" })} (학생회 부서)</option>
+            <option value="vice" ${u.role === "vice" ? "selected" : ""}>${store.roleLabel("vice")} (전체 열람)</option>
+            ${u.role === "admin" ? h`<option value="admin" selected>${store.roleLabel("admin")}</option>` : ""}
+            ${canTeacher ? h`<option value="teacher" ${u.role === "teacher" ? "selected" : ""}>${store.roleLabel("teacher")}</option>` : ""}
           </select>
-          <div class="helper">‘일반 학생’은 학생 앱만, ‘학생회 임원’은 학생회 워크스페이스까지 씁니다.</div>
+          <div class="helper">‘${store.roleLabel("student")}’은 학생 앱만, ‘부원’은 학생회 워크스페이스까지 씁니다. ‘${store.roleLabel("teacher")}’은 학생회 부서 없이 전 부서를 열람·결재합니다.</div>
         </div>`,
       footer: `<button class="btn btn-secondary" data-modal-close="1">취소</button><button class="btn" data-action="member-save" data-arg="${u.id}">저장</button>`,
     });
@@ -3341,17 +3378,30 @@
     const position = U.byId("mePosition").value.trim();
     const oldId = String(u?.studentId || "").trim();
     const typedId = (U.byId("meStudentId")?.value || "").replace(/\D/g, "").slice(0, 5);
-    /* 소속과 권한을 서로 맞춘다 — 부서가 없으면 일반 학생, 부서가 있으면 학생회 임원. */
+    /* 선생님 권한은 회장단·최고관리자·기존 교사만 줄 수 있다(화면에서 숨기는 것과 별개로 여기서도 막는다). */
+    if (role === "teacher" && !store.canApproveTeacher()) {
+      return UI.toast("선생님 권한은 회장단·선생님만 줄 수 있어요", "warn");
+    }
     let nextRole = role;
-    if (!deptId && ["student", "member"].includes(role)) nextRole = "student";
-    if (deptId && role === "student") nextRole = "member";
+    let nextDept = deptId;
+    let nextPosition = position;
+    if (role === "teacher") {
+      /* 선생님은 학생회 부서(deptId)에 넣지 않는다 — 학교 소속 부서는 schoolDept 로만 남긴다.
+         직책도 학생 직책(부장·차장) 대신 「선생님」으로 둔다. */
+      nextRole = "teacher";
+      nextDept = null;
+      if (!/선생님/.test(nextPosition)) nextPosition = "선생님";
+    } else {
+      /* 소속과 권한을 서로 맞춘다 — 부서가 없으면 일반 학생, 부서가 있으면 학생회 임원. */
+      if (!deptId && ["student", "member"].includes(role)) nextRole = "student";
+      if (deptId && role === "student") nextRole = "member";
+    }
     store.updateUser(arg, {
-      deptId,
-      position: !deptId && nextRole === "student" ? (position || "학생") : position,
+      deptId: nextDept,
+      position: !nextDept && nextRole === "student" ? (nextPosition || "학생") : nextPosition,
       role: nextRole,
       ...(typedId ? { studentId: typedId } : {}),
-    });
-    if (typedId && typedId !== oldId) {
+    });    if (typedId && typedId !== oldId) {
       /* 새 학번으로 로그인해도 같은 계정으로 이어지게 별칭을 남긴다. */
       const link = store.linkAccountToStudentId(arg, typedId, oldId);
       if (link) UI.toast(`${link.to} 학번으로 이어 두었어요. 새 학번 + 기존 비밀번호로 로그인할 수 있어요`);
@@ -3883,14 +3933,14 @@
   function docKindNow() {
     const r = S.router.parse();
     if (r.name === "dept" && r.param === "planning" && /^pl/.test(r.tab || "")) return { kind: "proposal", id: r.tab };
-    if (r.name === "dept" && r.param === "sports" && r.tab === "report") {
+    if (r.name === "dept" && r.param === "sports" && (r.tab === "report" || /^sr/.test(r.tab || ""))) {
       const reps = store.sportsReports ? store.sportsReports() : [];
-      const id = S.ui.sportsReportId || (reps[0] && reps[0].id);
+      const id = /^sr/.test(r.tab || "") ? r.tab : (S.ui.sportsReportId || (reps[0] && reps[0].id));
       return id ? { kind: "sports", id } : null;
     }
-    if (r.name === "dept" && r.param === "budget") {
+    if (r.name === "dept" && r.param === "budget" && (r.tab === "workspace" || /^or/.test(r.tab || ""))) {
       const reps = store.orderReports ? store.orderReports() : [];
-      const id = S.ui.orderReportId || (reps[0] && reps[0].id);
+      const id = /^or/.test(r.tab || "") ? r.tab : (S.ui.orderReportId || (reps[0] && reps[0].id));
       return id ? { kind: "order", id } : null;
     }
     return null;
@@ -4109,7 +4159,7 @@
     if (orKey) {
       const rep = store.orderReport(S.ui.orderReportId);
       if (!rep) return;
-      const [rowId, field] = orKey.split("|");
+      const [rowId, field] = orKey === "event" ? [null, null] : orKey.split("|");
       if (!rowId) {
         store.renameOrderReport(rep.id, el.value, { save: false });
         const evSpan = document.querySelector('[data-orout="event"]');

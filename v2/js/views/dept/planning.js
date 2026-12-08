@@ -147,81 +147,54 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
     S.downloadFile(`${name} 기획안.doc`, "\uFEFF" + docHtml(f), "application/msword;charset=utf-8");
   };
 
-  function proposalCard(p, editable) {
-    const owner = store.user(p.ownerId);
-    const dept = store.dept(p.deptId);
-    const budget = p.linked?.budgetEventId ? store.budgetEvent(p.linked.budgetEventId) : null;
-    const poster = p.linked?.posterId ? store.poster(p.linked.posterId) : null;
-    return h`
-      <article class="proposal-card">
-        <div class="proposal-main">
-          <div class="row gap-8" style="flex-wrap:wrap">
-            <a class="proposal-title" href="#/dept/planning/${p.id}">${p.title}</a>
-            ${statusBadge(p)}
-          </div>
-          <div class="proposal-sub">
-            <span>${dept?.name || "기획부"}</span><span class="dot-sep">·</span>
-            <span>${owner?.name || "—"}</span><span class="dot-sep">·</span>
-            <span>${U.dateLabel(p.eventDate)} ${U.dday(p.eventDate)}</span><span class="dot-sep">·</span>
-            <span>${U.relative(p.updatedAt)} 수정</span>
-          </div>
-          <div class="proposal-links">
-            ${budget ? h`<a class="link-chip" href="#/dept/budget/workspace">${icon("wallet")} ${budget.name} 예산</a>` : ""}
-            ${poster ? h`<a class="link-chip" href="#/dept/arts/posters">${icon("palette")} ${poster.title} 포스터</a>` : ""}
-            ${p.linked?.postId ? h`<a class="link-chip" href="#/dept/promo">${icon("megaphone")} 홍보 연결</a>` : ""}
-          </div>
-        </div>
-        <div class="proposal-end">
-          <span class="badge badge-neutral">${stepIndex(p) + 1}/4 단계</span>
-          <a class="btn btn-secondary btn-sm" href="#/dept/planning/${p.id}">${p.status === "draft" ? "이어 쓰기" : "보기"}</a>
-          ${editable && p.status === "draft" ? h`<button class="btn btn-sm" data-action="proposal-submit" data-arg="${p.id}">제출</button>` : ""}
-        </div>
-      </article>`;
-  }
-
   const STATUS_ORDER = { draft: 0, revision: 1, submitted: 2, approved: 3 };
 
-  function hubRow(p, editable) {
+  /* 기획안 정렬 — 처리할 것이 위로(작성 중 → 보완 → 제출 → 승인), 그 안에서는 최근 수정순. */
+  function sortedProposals() {
+    return store.state.planning.proposals.slice().sort(
+      (a, b) =>
+        (STATUS_ORDER[a.status] ?? 4) - (STATUS_ORDER[b.status] ?? 4) ||
+        String(b.updatedAt || "").localeCompare(String(a.updatedAt || ""))
+    );
+  }
+
+  /* 목록 · 상태 — 기획부 도구 「기획안 목록 · 상태」의 첫 화면.
+     진행 상태 요약과 기획안 목록을 한 화면에 두고, 한 줄을 누르면 작성 화면(좌 편집기 · 우 미리보기)이 열린다.
+     총무부 예산안 · 체육부 진행 보고서도 같은 틀(dept.js 의 deptDocHead · deptDocRow)을 쓴다. */
+  function listView(editable) {
+    const proposals = sortedProposals();
+    const n = (s2) => proposals.filter((p) => p.status === s2).length;
+    /* 배지와 같은 낱말로 센다 — 한 화면에서 상태 이름이 엇갈리지 않게 */
+    const st = (s2) => (U.STATUS[s2 === "approved" ? "approvedDoc" : s2] || [s2])[0];
     return h`
-      <div class="plan-row">
-        <div class="plan-row-main">
-          <a class="plan-row-title" href="#/dept/planning/${p.id}">${p.title}</a>
-          <div class="plan-row-sub">${store.dept(p.deptId)?.name || "기획부"} · ${U.dateLabel(p.eventDate)} ${U.dday(p.eventDate)} · ${U.relative(p.updatedAt)} 수정</div>
-        </div>
-        ${statusBadge(p)}
-        <div class="plan-row-acts">
-          <a class="btn btn-secondary btn-sm" href="#/dept/planning/${p.id}">${p.status === "draft" ? "이어 쓰기" : "보기"}</a>
-          ${editable && p.status === "draft" ? h`<button class="btn btn-sm" data-action="proposal-submit" data-arg="${p.id}">제출</button>` : ""}
-        </div>
+      ${S.deptDocHead({
+        badge: "프로젝트 기획안",
+        title: "행사 기획안 작성 · 결재",
+        meta: `전체 ${proposals.length}건 · ${st("draft")} ${n("draft")} · ${st("submitted")} ${n("submitted")} · ${st("approved")} ${n("approved")}`,
+        action: "proposal-new",
+        actionLabel: "새 기획안 작성",
+        editable,
+      })}
+      <div class="card plan-list">
+        ${proposals.length
+          ? proposals.map((p) => S.deptDocRow({
+              href: `#/dept/planning/${p.id}`,
+              title: p.title,
+              sub: `${store.dept(p.deptId)?.name || "기획부"} · ${U.dateLabel(p.eventDate)} ${U.dday(p.eventDate)} · ${U.relative(p.updatedAt)} 수정`,
+              badge: statusBadge(p),
+              step: stepIndex(p),
+              openLabel: p.status === "draft" ? "이어 쓰기" : "보기",
+              submit: editable && p.status === "draft" ? { action: "proposal-submit", arg: p.id, label: "제출" } : null,
+            }))
+          : UI.empty("doc", "아직 기획안이 없어요", "새 기획안 작성으로 첫 기획서를 써 보세요.")}
+      </div>
+      <div class="plan-quiet">
+        <a href="#/dept/planning/write">새 기획안 작성</a><span class="dot-sep">·</span>
+        <a href="#/teacher">선생님 결재함</a>
       </div>`;
   }
 
   S.deptViews.planning = {
-    /* 기획부 메인 — 기획안이 곧 첫 화면. 설명 카드 없이 목록과 새 작성만. */
-    hub(editable) {
-      const proposals = store.state.planning.proposals.slice().sort(
-        (a, b) =>
-          (STATUS_ORDER[a.status] ?? 4) - (STATUS_ORDER[b.status] ?? 4) ||
-          String(b.updatedAt || "").localeCompare(String(a.updatedAt || ""))
-      );
-      const n = (s2) => proposals.filter((p) => p.status === s2).length;
-      return h`
-        <section class="plan-head">
-          <div>
-            <span class="badge badge-info">프로젝트 기획안</span>
-            <h2 class="plan-head-title">행사 기획안 작성 · 결재</h2>
-            <div class="plan-head-meta">작성 중 ${n("draft")} · 제출 ${n("submitted")} · 승인 ${n("approved")}</div>
-          </div>
-          <button class="btn plan-head-btn" data-action="proposal-new" ${editable ? "" : "disabled"}>${icon("plus")} 새 기획안 작성</button>
-        </section>
-        <div class="card plan-list">
-          ${proposals.length ? proposals.map((p) => hubRow(p, editable)) : UI.empty("doc", "아직 기획안이 없어요", "새 기획안 작성으로 첫 기획서를 써 보세요.")}
-        </div>
-        <div class="plan-quiet">
-          <a href="#/dept/planning/list">기획안 목록</a><span class="dot-sep">·</span>
-          <a href="#/teacher">결재함</a>
-        </div>`;
-    },
 
     render(tab, dept, { editable }) {
       const proposals = store.state.planning.proposals;
@@ -373,7 +346,7 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
                   </button>`)}
               </div>
               <button class="btn btn-block mt-12" data-action="proposal-new" ${editable ? "" : "disabled"}>${icon("plus")} 새 기획서 작성</button>
-              <div class="callout mt-12">${icon("info")}<div>제출하면 선생님 결재함과 기획부 「결재 현황」에 동시에 올라갑니다.</div></div>
+              <div class="callout mt-12">${icon("info")}<div>제출하면 선생님 결재함에 올라가고, 「기획안 목록 · 상태」에서 진행 단계를 함께 볼 수 있어요.</div></div>
             </section>
             <section class="card card-pad">
               <div class="sec-head"><h2>작성 중인 기획안</h2><span class="badge badge-neutral">${drafts.length}건</span></div>
@@ -390,67 +363,14 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
               </div>
             </section>
           </div>
-          <div class="sec-head mt-24"><div><h2>전체 기획안</h2><div class="sec-sub">상태를 한눈에 보고 이어서 씁니다.</div></div>
-            <a class="sec-link" href="#/dept/planning/list">목록 · 상태 ${icon("arrowRight")}</a></div>
-          <div class="card">${proposals.map((p) => proposalCard(p, editable))}</div>`;
+          <div class="plan-quiet">
+            <a href="#/dept/planning/list">기획안 목록 · 상태</a><span class="dot-sep">·</span>
+            <a href="#/dept/planning/write">새 기획안 작성</a>
+          </div>`;
       }
 
-      if (tab === "review") {
-        return h`
-
-          <div class="sec-head mt-24"><div><h2>결재 현황</h2><div class="sec-sub">작성 → 제출 → 검토 → 승인 단계를 추적합니다.</div></div><a class="sec-link" href="#/teacher">선생님 결재함 ${icon("arrowRight")}</a></div>
-          <div class="card">
-            ${proposals.map((p) => {
-              const idx = stepIndex(p);
-              return h`
-                <div class="proposal-card">
-                  <div class="proposal-main">
-                    <div class="row gap-8"><a class="proposal-title" href="#/dept/planning/${p.id}">${p.title}</a>${statusBadge(p)}</div>
-                    <div class="proposal-sub"><span>${U.dateLabel(p.eventDate)}</span><span class="dot-sep">·</span><span>${store.user(p.ownerId)?.name}</span></div>
-                    <div class="steps mt-12" style="max-width:420px">
-                      ${STEPS.map((s, i) => h`
-                        <div class="step ${i < idx ? "done" : i === idx ? "current" : ""}">
-                          <div class="step-dot">${i < idx ? icon("check") : i + 1}</div>
-                          <div class="step-label">${s.label}</div>
-                        </div>`)}
-                    </div>
-                    ${p.feedback.length ? h`<div class="fb-inline mt-12"><b>${store.user(p.feedback[p.feedback.length - 1].byId)?.name || "선생님"}</b><span>${p.feedback[p.feedback.length - 1].text}</span></div>` : ""}
-                  </div>
-                  <div class="proposal-end">
-                    ${p.status === "submitted" && (store.isTeacher() || store.canViewAll()) ? h`<button class="btn btn-secondary btn-sm" data-action="proposal-review" data-arg="${p.id}|approved">검토</button>` : ""}
-                  </div>
-                </div>`;
-            })}
-          </div>
-        `;
-      }
-
-      return h`
-
-        <div class="sec-head mt-24">
-          <div><h2>기획서</h2><div class="sec-sub">행사 기획서를 쓰고 선생님께 결재를 올립니다.</div></div>
-          <button class="btn btn-sm" data-action="proposal-new" ${editable ? "" : "disabled"}>${icon("plus")} 새 기획서</button>
-        </div>
-        <div class="card">
-          ${proposals.map((p) => proposalCard(p, editable))}
-        </div>
-
-        <div class="grid grid-3 mt-16">
-          <div class="card card-pad">
-            <div class="kicker">공식 서식</div>
-            <div class="helper mt-8">행사 이름만 적으면 「프로젝트 기획안」 공식 서식으로 바로 시작합니다. 양식을 고를 필요가 없어요.</div>
-            <button class="btn btn-secondary btn-sm btn-block mt-12" data-action="proposal-new" ${editable ? "" : "disabled"}>${icon("plus")} 새 기획안</button>
-          </div>
-          <div class="card card-pad">
-            <div class="kicker">최근 승인</div>
-            <div class="stack-16 mt-8">
-              ${proposals.filter((p) => p.status === "approved").slice(0, 3).map((p) => h`
-                <div class="row gap-8" style="justify-content:space-between"><span style="font-size:12px">${p.title}</span><span class="badge badge-ok">승인</span></div>`)}
-            </div>
-          </div>
-          <div class="callout">${icon("checkCircle")}<div>승인된 기획서는 <b>총무부 예산</b>·<b>문예부 포스터</b>·<b>홍보부 게시</b>와 자동으로 연결됩니다.</div></div>
-        </div>
-      `;
+      /* 목록 · 상태 — 진행 상태 요약 + 기획안 목록(기획부 도구의 두 번째 버튼) */
+      return listView(editable);
     },
   };
 })();

@@ -60,9 +60,21 @@
     return false;
   }
 
-  function routeTitle(route) {
+  /* 문서 작성 화면 — 왼쪽 편집기 / 오른쪽 미리보기를 쓰는 화면.
+     아이패드·데스크톱에서도 사이드바를 접고 화면 폭을 문서에 다 내준다.
+     (기획안 작성·편집 · 예산안 편집 · 체육대회 보고서 편집) */
+  function isDocFocus(route) {
     const r = route || S.router.parse();
-    if (r.name === "admin") return ADMIN_TITLES[r.param] || "관리자";
+    if (r.name !== "dept") return false;
+    const tab = r.tab || "";
+    if (r.param === "planning") return tab === "write" || /^pl/.test(tab);
+    if (r.param === "budget") return /^or/.test(tab);
+    if (r.param === "sports") return /^sr/.test(tab);
+    return false;
+  }
+
+  function routeTitle(route) {
+    const r = route || S.router.parse();    if (r.name === "admin") return ADMIN_TITLES[r.param] || "관리자";
     if (r.name === "council" && r.param === "schedule") return "학생회 일정";
     if (r.name === "council" && r.param === "lunch") return "급식선도";
     if (r.name === "dept" && r.param) return store.dept(r.param)?.name || "부서";
@@ -78,6 +90,11 @@
     }
     if (r.name === "dept") {
       if (!r.param) return mode() === "council" ? "council" : "home";
+      /* 문서 한 건·작성 화면의 한 단계 위는 그 목록 화면 */
+      if (r.tab && (r.param === "planning" || r.param === "budget" || r.param === "sports")) {
+        const listTab = { planning: "list", budget: "workspace", sports: "report" }[r.param];
+        if (r.tab !== listTab && (/^(pl|or|sr)/.test(r.tab) || r.tab === "write")) return `dept/${r.param}/${listTab}`;
+      }
       return r.tab ? `dept/${r.param}` : (mode() === "council" ? "council" : "home");
     }
     if (r.name === "community" && r.param) return "community";
@@ -498,6 +515,7 @@
     isTabScreen,
     routeTitle,
     parentPath,
+    isDocFocus,
 
     /* 서브 헤더 한 줄 — 본문 첫 머리(제목·액션)를 서브 헤더로 옮기고
        본문에 남는 중복 제목 줄은 지운다. 화면마다 머리 구조가 달라
@@ -556,7 +574,7 @@
     render(content, opts = {}) {
       S.shell.active = opts.active || "home";
       const app = U.byId("app");
-      app.className = "app-shell" + (S.ui.drawerOpen ? " drawer-open" : "");
+      app.className = "app-shell" + (S.ui.drawerOpen ? " drawer-open" : "") + (isDocFocus(S.router.current()) ? " is-doc-focus" : "");
       const tabScreen = opts.tabScreen !== false;
       /* 같은 화면을 데이터 변화로 다시 그릴 때는 입장 애니메이션을 다시 돌리지 않는다
          (매번 화면이 위로 올라오며 깜박이는 원인) */

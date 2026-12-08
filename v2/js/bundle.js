@@ -2799,13 +2799,12 @@
     leaderLabel(user) {
       const u = user || this.me();
       if (!u) return "—";
-      if (u.role === "teacher") return "교사";
-      if (this.roleKind(u) === "student") return "학생";
-      if (u.role === "admin") return "최고 관리자";
-      if (u.role === "president") return "전교회장";
-      if (this.isDeptHead(u)) return "부장단";
-      if (u.role === "vice") return "전교부회장";
-      return "임원";
+      if (u.role === "teacher") return "선생님";
+      if (["admin", "president", "vice"].includes(u.role)) return this.roleLabel(u.role);
+      if (this.roleKind(u) === "student") return "일반 학생";
+      if (this.isDeptHead(u)) return "부장";
+      if (/차장/.test(String(u.position || ""))) return "차장";
+      return "부원";
     },
     isCouncilMember() {
       const me = this.me();
@@ -2843,15 +2842,23 @@
     isReadOnly() {
       return state.meta.viewYear !== state.meta.currentYear;
     },
-    roleLabel(role) {
-      return {
-        president: "전교회장",
-        vice: "전교부회장",
-        admin: "최고 관리자",
-        teacher: "교사",
-        member: "임원",
-        student: "학생",
-      }[role] || "구성원";
+    /* 권한 이름의 단일 기준 — 드롭다운·배지·안내 표가 모두 이 값을 쓴다.
+       president 전교회장 · vice 전교부회장 · admin 최고 관리자 ·
+       head 부장 · deputy 차장 · member 부원(부서가 없으면 일반 학생) ·
+       teacher 선생님 · student 일반 학생 */
+    roleLabel(role, user) {
+      const u = role && typeof role === "object" ? role : user;
+      const key = role && typeof role === "object" ? role.role : role;
+      if (!key) return "구성원";
+      if (key === "teacher") return "선생님";
+      if (key === "admin") return "최고 관리자";
+      if (key === "president") return "전교회장";
+      if (key === "vice") return "전교부회장";
+      if (key === "head") return "부장";
+      if (key === "deputy") return "차장";
+      if (key === "member") return u && u.deptId ? "부원" : "일반 학생";
+      if (key === "student") return "일반 학생";
+      return "구성원";
     },
     canEdit(deptId) {
       if (this.isReadOnly()) return false;
@@ -2873,8 +2880,11 @@
       const d = this.dept(deptId);
       return state.users.find((u) => u.id === d?.leadId) || null;
     },
-    /* 부서 대표의 직함 — 회장단은 부서장이 아니라 전교회장이 맡는다. */
+    /* 부서 대표의 직함 — 맡은 사람의 직책을 먼저 쓰고, 없으면 부서 기준(회장단은 전교회장) */
     leadTitle(deptId) {
+      const lead = this.leadOf(deptId);
+      const pos = String(lead?.position || "").trim();
+      if (pos) return pos.replace(/^\S+부\s+/, "").replace(/^회장단\s+/, "") || pos;
       return deptId === "exec" ? "전교회장" : "부장";
     },
     user(id) {
@@ -3266,17 +3276,17 @@
     approve(id, { deptId, position, role, verifyOnly = false } = {}) {
       const u = this.user(id);
       if (!u) return null;
-      /* 교사 신청은 회장단·최고관리자·기존 교사만 승인한다.
+      /* 교사 신청과 「선생님」 권한 부여는 회장단·최고관리자·기존 교사만 승인한다.
          화면에서 버튼을 숨기는 것과 별개로, 권한이 없으면 여기서 막는다. */
-      if (u.signupRole === "teacher" && !this.canApproveTeacher()) return null;
+      if ((u.signupRole === "teacher" || role === "teacher") && !this.canApproveTeacher()) return null;
       u.status = "approved";
       u.verified = true;
-      if (u.signupRole === "teacher") {
+      if (u.signupRole === "teacher" || role === "teacher") {
         /* 선생님 — 학생회 부서(deptId)에 넣지 않는다. 학교 소속 부서는 schoolDept 로만
            남겨서 학생회 부서 명단·인원 통계에 섞이지 않게 한다.
            role teacher 자체가 전 부서 열람·결재 권한이라 deptId 없이도 권한은 그대로다. */
         u.deptId = null;
-        u.schoolDept = String(u.schoolDept || u.requestedDept || "").trim();
+        u.schoolDept = String(u.schoolDept || (role === "teacher" ? "" : u.requestedDept) || "").trim();
         u.position = u.schoolDept ? `${u.schoolDept} 선생님` : "선생님";
         u.role = "teacher";
       } else if (verifyOnly) {
@@ -4987,7 +4997,7 @@
           at: r.submittedAt || r.updatedAt, submitted: !!r.submittedAt,
           note: r.safety || "",
           meta: [r.place, r.date ? U.dateLabel(r.date) : "", `${(r.order || []).length}단계 · ${(r.events || []).length}종목`],
-          download: "sports", print: true, href: "#/dept/sports/report",
+          download: "sports", print: true, href: `#/dept/sports/${r.id}`,
         });
       });
 
@@ -5016,7 +5026,7 @@
           at: r.submittedAt || r.updatedAt || r.createdAt, submitted: !!r.submittedAt,
           note: pr ? `연결 기획안 · ${pr.title}` : "기획안에 연결되지 않은 예산안",
           meta: [`품목 ${(r.rows || []).length}개`, `${U.won(total)}원`],
-          download: "order", print: true, href: "#/dept/budget/workspace",
+          download: "order", print: true, href: `#/dept/budget/${r.id}`,
         });
       });
 
@@ -7234,9 +7244,21 @@
     return false;
   }
 
-  function routeTitle(route) {
+  /* 문서 작성 화면 — 왼쪽 편집기 / 오른쪽 미리보기를 쓰는 화면.
+     아이패드·데스크톱에서도 사이드바를 접고 화면 폭을 문서에 다 내준다.
+     (기획안 작성·편집 · 예산안 편집 · 체육대회 보고서 편집) */
+  function isDocFocus(route) {
     const r = route || S.router.parse();
-    if (r.name === "admin") return ADMIN_TITLES[r.param] || "관리자";
+    if (r.name !== "dept") return false;
+    const tab = r.tab || "";
+    if (r.param === "planning") return tab === "write" || /^pl/.test(tab);
+    if (r.param === "budget") return /^or/.test(tab);
+    if (r.param === "sports") return /^sr/.test(tab);
+    return false;
+  }
+
+  function routeTitle(route) {
+    const r = route || S.router.parse();    if (r.name === "admin") return ADMIN_TITLES[r.param] || "관리자";
     if (r.name === "council" && r.param === "schedule") return "학생회 일정";
     if (r.name === "council" && r.param === "lunch") return "급식선도";
     if (r.name === "dept" && r.param) return store.dept(r.param)?.name || "부서";
@@ -7252,6 +7274,11 @@
     }
     if (r.name === "dept") {
       if (!r.param) return mode() === "council" ? "council" : "home";
+      /* 문서 한 건·작성 화면의 한 단계 위는 그 목록 화면 */
+      if (r.tab && (r.param === "planning" || r.param === "budget" || r.param === "sports")) {
+        const listTab = { planning: "list", budget: "workspace", sports: "report" }[r.param];
+        if (r.tab !== listTab && (/^(pl|or|sr)/.test(r.tab) || r.tab === "write")) return `dept/${r.param}/${listTab}`;
+      }
       return r.tab ? `dept/${r.param}` : (mode() === "council" ? "council" : "home");
     }
     if (r.name === "community" && r.param) return "community";
@@ -7672,6 +7699,7 @@
     isTabScreen,
     routeTitle,
     parentPath,
+    isDocFocus,
 
     /* 서브 헤더 한 줄 — 본문 첫 머리(제목·액션)를 서브 헤더로 옮기고
        본문에 남는 중복 제목 줄은 지운다. 화면마다 머리 구조가 달라
@@ -7730,7 +7758,7 @@
     render(content, opts = {}) {
       S.shell.active = opts.active || "home";
       const app = U.byId("app");
-      app.className = "app-shell" + (S.ui.drawerOpen ? " drawer-open" : "");
+      app.className = "app-shell" + (S.ui.drawerOpen ? " drawer-open" : "") + (isDocFocus(S.router.current()) ? " is-doc-focus" : "");
       const tabScreen = opts.tabScreen !== false;
       /* 같은 화면을 데이터 변화로 다시 그릴 때는 입장 애니메이션을 다시 돌리지 않는다
          (매번 화면이 위로 올라오며 깜박이는 원인) */
@@ -11645,11 +11673,12 @@
         <select class="select" id="memberRole" style="width:150px" data-filter-select="memberRole">
           <option value="all">전체 권한</option>
           <option value="leader" ${f.role === "leader" ? "selected" : ""}>부장단</option>
-          <option value="council" ${f.role === "council" ? "selected" : ""}>학생회 임원</option>
-          <option value="student" ${f.role === "student" ? "selected" : ""}>일반 학생</option>
-          <option value="teacher" ${f.role === "teacher" ? "selected" : ""}>선생님</option>
-          <option value="president" ${f.role === "president" ? "selected" : ""}>전교회장</option>
-          <option value="vice" ${f.role === "vice" ? "selected" : ""}>전교부회장</option>
+          <option value="council" ${f.role === "council" ? "selected" : ""}>학생회 부원</option>
+          <option value="student" ${f.role === "student" ? "selected" : ""}>${store.roleLabel("student")}</option>
+          <option value="teacher" ${f.role === "teacher" ? "selected" : ""}>${store.roleLabel("teacher")}</option>
+          <option value="president" ${f.role === "president" ? "selected" : ""}>${store.roleLabel("president")}</option>
+          <option value="vice" ${f.role === "vice" ? "selected" : ""}>${store.roleLabel("vice")}</option>
+          <option value="admin" ${f.role === "admin" ? "selected" : ""}>${store.roleLabel("admin")}</option>
         </select>
         <span class="badge badge-neutral">${list.length}명</span>
       </div>
@@ -11686,7 +11715,7 @@
           </tbody>
         </table>
       </div>
-      <div class="callout mt-16">${icon("users")}<div>일반 학생은 학생 앱만 쓰고, 학생회 부서를 배정하면 워크스페이스·선도·승인 기능이 함께 열립니다. 학년도가 바뀌면 새 명렬표를 올리고 부서를 일괄 교체할 수 있어요.</div></div>
+      <div class="callout mt-16">${icon("users")}<div>${store.roleLabel("student")}은 학생 앱만 쓰고, 학생회 부서를 배정하면 워크스페이스·선도·승인 기능이 함께 열립니다. 학년도가 바뀌면 새 명렬표를 올리고 부서를 일괄 교체할 수 있어요.</div></div>
     `;
   }
 
@@ -12129,17 +12158,20 @@
       </section>
 
       <section class="guide-sec">
-        <div class="sec-head"><div><h2>역할과 권한</h2><div class="sec-sub">승인은 부장단(전교회장 · 7개 부서장)과 선생님이 처리합니다.</div></div></div>
+        <div class="sec-head"><div><h2>역할과 권한</h2><div class="sec-sub">승인은 부장단(부장)과 선생님이 처리합니다.</div></div></div>
         <div class="card table-wrap">
           <table class="table">
             <thead><tr><th>역할</th><th>가입 승인</th><th>부서 배정</th><th>전체 열람</th><th>기획서 결재</th></tr></thead>
             <tbody>
               ${[
-                ["부장단 (전교회장 · 부서장)", "가능", "가능", "가능", "가능"],
-                ["전교부회장", "—", "—", "전체 열람", "열람"],
-                ["교사", "가능", "—", "가능", "승인 · 피드백"],
-                ["차장", "—", "—", "내 부서", "—"],
-                ["일반 학생", "—", "—", "학생 화면", "—"],
+                [store.roleLabel("admin"), "가능", "가능", "가능", "가능"],
+                [store.roleLabel("president"), "가능", "가능", "가능", "가능"],
+                [store.roleLabel("vice"), "—", "—", "전체 열람", "열람"],
+                ["부장단 (부서장)", "가능", "가능", "가능", "가능"],
+                [store.roleLabel("teacher"), "가능", "—", "가능", "승인 · 피드백"],
+                [store.roleLabel("deputy"), "—", "—", "내 부서", "—"],
+                [store.roleLabel("member", { deptId: "x" }), "—", "—", "내 부서", "—"],
+                [store.roleLabel("student"), "—", "—", "학생 화면", "—"],
               ].map((row) => h`<tr>${row.map((c, i) => h`<td class="${i === 0 ? "t-strong" : ""}">${c}</td>`)}</tr>`)}
             </tbody>
           </table>
@@ -12387,6 +12419,11 @@
     ],
   };
 
+  /* 문서 한 건의 주소 — 목록 도구의 하위 화면이다.
+     기획부 기획안(pl…) · 총무부 예산안(or…) · 체육부 진행 보고서(sr…). */
+  const DOC_PREFIX = { planning: "pl", budget: "or", sports: "sr" };
+  const DOC_LIST = { planning: "list", budget: "workspace", sports: "report" };
+
   /* 도구 id → 각 부서 화면이 쓰던 탭 이름 */
   const MODULE_TAB = {
     exec: { overview: "overview", submissions: "submissions", schedule: "schedule", review: "review", minutes: "minutes" },
@@ -12476,6 +12513,61 @@
       </div>`;
   }
 
+  /* ── 목록 · 상태 ────────────────────────────────────────
+     기획부 기획안 · 총무부 예산안 · 체육부 진행 보고서가 같은 틀을 쓴다.
+     목록에서 한 줄을 누르면 그 문서의 편집기(왼쪽) · 미리보기(오른쪽)가 열린다. */
+
+  /* 목록 머리 — 무엇을 쓰는 화면인지, 몇 건인지, 새로 만들기 */
+  S.deptDocHead = function ({ badge, title, meta, action, actionLabel, editable }) {
+    return h`
+      <section class="plan-head">
+        <div>
+          <span class="badge badge-info">${badge}</span>
+          <h2 class="plan-head-title">${title}</h2>
+          <div class="plan-head-meta">${meta}</div>
+        </div>
+        <button class="btn plan-head-btn" data-action="${action}" ${editable ? "" : "disabled"}>${icon("plus")} ${actionLabel}</button>
+      </section>`;
+  };
+
+  /* 목록 한 줄 — 제목 · 요약 · 상태 배지 · 진행 단계 · 열기 · (작성 중이면) 제출 */
+  S.deptDocRow = function ({ href, title, sub, badge, step, openLabel, submit }) {
+    return h`
+      <div class="plan-row">
+        <div class="plan-row-main">
+          <a class="plan-row-title" href="${href}">${title}</a>
+          <div class="plan-row-sub">${sub}</div>
+        </div>
+        <div class="plan-row-state">
+          ${badge || ""}
+          ${step != null ? h`<span class="plan-step">${step + 1}/4 단계</span>` : ""}
+        </div>
+        <div class="plan-row-acts">
+          <a class="btn btn-secondary btn-sm" href="${href}">${openLabel || "열기"}</a>
+          ${submit ? h`<button class="btn btn-sm" data-action="${submit.action}" data-arg="${submit.arg}">${submit.label}</button>` : ""}
+        </div>
+      </div>`;
+  };
+
+  /* 문서 한 건의 주소를 부서 도구의 하위 화면으로 읽는다. 도구 id면 null. */
+  function resolveDoc(deptId, tool) {
+    if (!tool) return null;
+    if ((TOOLS[deptId] || []).some((t) => t.id === tool)) return null;
+    const prefix = DOC_PREFIX[deptId];
+    if (!prefix || !new RegExp("^" + prefix, "i").test(tool)) return null;
+    const back = `#/dept/${deptId}/${DOC_LIST[deptId]}`;
+    if (deptId === "planning") {
+      const p = store.proposal(tool);
+      return { title: p?.title || "프로젝트 기획안", desc: "프로젝트 기획안 · 작성과 결재", back };
+    }
+    if (deptId === "budget") {
+      const r = store.orderReport(tool);
+      return { title: r ? store.orderTitle(r) : "물품 주문 보고서", desc: "물품 주문 보고서 · 예산안 결재", back };
+    }
+    const r = store.sportsReport(tool);
+    return { title: r?.title || "체육대회 진행 보고서", desc: "체육대회 진행 보고서 · 결재", back };
+  }
+
   /* 하위 화면 머리 — 「← 부서명」과 도구 이름 */
   function toolHead(dept, tool, backHref) {
     const tools = TOOLS[dept.id] || [];
@@ -12538,21 +12630,20 @@
       `;
     }
 
-    /* 2) 하위 화면 — 기획안 상세(pl… )는 목록 도구의 하위로 본다 */
-    const isProposal = dept.id === "planning" && /^pl/i.test(tool);
-    const proposal = isProposal ? store.proposal(tool) : null;
-    const toolDef = isProposal
-      ? { id: tool, label: proposal?.title || "프로젝트 기획안", desc: "프로젝트 기획안 · 작성과 결재" }
+    /* 2) 하위 화면 — 문서 한 건(pl… · or… · sr… )은 목록 도구의 하위로 본다 */
+    const doc = resolveDoc(dept.id, tool);
+    const toolDef = doc
+      ? { id: tool, label: doc.title, desc: doc.desc }
       : toolOf(dept.id, tool);
     if (!toolDef) {
       return h`${UI.pageHead({ eyebrow: dept.name, title: "없는 도구예요", sub: "부서 홈에서 도구를 다시 골라 주세요." })}
         <div class="card card-pad">${UI.empty("alert", "이 도구는 없어요", "주소를 확인하거나 부서 홈으로 돌아가 주세요.", `<a class="btn btn-secondary" href="#/dept/${dept.id}">${dept.name} 홈으로</a>`)}</div>`;
     }
 
-    const moduleTab = (MODULE_TAB[dept.id] || {})[tool] || tool;
+    const moduleTab = doc ? tool : (MODULE_TAB[dept.id] || {})[tool] || tool;
 
     return h`
-      ${toolHead(dept, toolDef, isProposal ? `#/dept/${dept.id}/list` : "")}
+      ${toolHead(dept, toolDef, doc ? doc.back : "")}
       ${readOnly ? h`<div class="readonly-bar">${icon("lock")}<div>${store.state.meta.viewYear}학년도 기록을 읽기 전용으로 보고 있어요. 새 기록은 지금 학년도에서만 남길 수 있습니다.</div><button class="btn btn-secondary btn-sm" data-action="year-current">2026학년도로</button></div>` : ""}
       <div class="dept-body">
         ${module ? module.render(moduleTab, dept, { editable, tool }) : UI.empty("layers", "준비 중인 화면입니다")}
@@ -14099,6 +14190,55 @@
     )}</div>`;
   }
 
+  /* 결재 단계 — 작성 → 제출 → 검토 → 승인 */
+  const ORDER_STEP = { draft: 0, submitted: 1, revision: 2, approved: 3 };
+  const orderStep = (rep) => ORDER_STEP[store.orderStatus(rep)] ?? 0;
+
+  /* 목록 · 상태 — 총무부 도구 「물품 주문 보고서 · 예산 작성」의 첫 화면.
+     기획부 기획안과 같은 틀(dept.js 의 deptDocHead · deptDocRow)을 쓴다.
+     한 줄을 누르면 그 보고서의 편집기(왼쪽) · 미리보기(오른쪽)가 열린다. */
+  function orderList(editable) {
+    const reps = store.orderReports();
+    const total = reps.reduce((n, r) => n + store.orderReportTotal(r), 0);
+    const n = (st2) => reps.filter((r) => store.orderStatus(r) === st2).length;
+    /* 배지와 같은 낱말로 센다 */
+    const label = (st2) => store.submissionStatus("order", st2)[0];
+    return h`
+      ${S.deptDocHead({
+        badge: "물품 주문 보고서",
+        title: "예산안 작성 · 결재",
+        meta: `전체 ${reps.length}건 · ${label("draft")} ${n("draft")} · ${label("submitted")} ${n("submitted")} · ${label("approved")} ${n("approved")} · 합계 ${U.won(total)}원`,
+        action: "order-add-report",
+        actionLabel: "새 예산안",
+        editable,
+      })}
+      <div class="card plan-list">
+        ${reps.length
+          ? reps.map((r) => {
+              const st = store.orderStatus(r);
+              const items = (r.rows || []).length;
+              return S.deptDocRow({
+                href: `#/dept/budget/${r.id}`,
+                title: store.orderTitle(r),
+                sub: [
+                  items ? `품목 ${items}개` : "품목 없음",
+                  `총액 ${U.won(store.orderReportTotal(r))}원`,
+                  r.updatedAt ? `${U.relative(r.updatedAt)} 수정` : "",
+                ].filter(Boolean).join(" · "),
+                badge: orderBadge(r),
+                step: orderStep(r),
+                openLabel: st === "approved" ? "보기" : items ? "이어 쓰기" : "작성하기",
+                submit: editable && (st === "draft" || st === "revision") ? { action: "order-submit", arg: r.id, label: st === "revision" ? "다시 제출" : "제출" } : null,
+              });
+            })
+          : UI.empty("sheet", "아직 예산안이 없어요", "「새 예산안」으로 첫 물품 주문 보고서를 만들어 보세요.")}
+      </div>
+      <div class="plan-quiet">
+        <a href="#/dept/budget/workspace">예산안 작성</a><span class="dot-sep">·</span>
+        <a href="#/dept/budget/summary">예산 합산 · 집행 현황</a>
+      </div>`;
+  }
+
   S.deptViews.budget = {
     render(tab, dept, { editable }) {
       const b = store.state.budget || (store.state.budget = {});
@@ -14109,19 +14249,17 @@
       const selectedId = S.ui.budgetEventId || (events[0] && events[0].id) || null;
       const selected = (selectedId && store.budgetEvent(selectedId)) || events[0] || null;
 
-      if (tab === "workspace" || tab === "orders") {
-        const reps = store.orderReports();
-        const proposals = store.state.planning.proposals;
-        if (!reps.length) {
-          return h`
-            <div class="sec-head">
-              <div><h2>물품 주문 보고서</h2><div class="sec-sub">행사별 주문 내역을 실제 엑셀 서식 그대로 적습니다.</div></div>
-              <button class="btn btn-sm" data-action="order-add-report">${icon("plus")} 새 보고서</button>
-            </div>
-            <div class="card card-pad">${UI.empty("sheet", "아직 보고서가 없어요", "행사 이름으로 첫 물품 주문 보고서를 만들어 보세요.", `<button class="btn" data-action="order-add-report">새 보고서 만들기</button>`)}</div>`;
+      /* 목록 · 상태 — 예산안 목록(총무부 도구의 첫 번째 버튼) */
+      if (tab === "workspace" || tab === "orders") return orderList(editable);
+
+      /* 예산안 한 건 — 왼쪽 편집기 / 오른쪽 미리보기 */
+      if (/^or/.test(tab)) {
+        const selected = store.orderReport(tab);
+        if (!selected) {
+          return h`<div class="card card-pad">${UI.empty("sheet", "예산안을 찾을 수 없어요", "목록에서 다시 골라 주세요.", `<a class="btn btn-secondary" href="#/dept/budget/workspace">예산안 목록</a>`)}</div>`;
         }
-        const selected = store.orderReport(S.ui.orderReportId) || reps[0];
         S.ui.orderReportId = selected.id;
+        const proposals = store.state.planning.proposals;
         const sum = store.orderReportTotal(selected);
         const linked = selected.proposalId ? store.proposal(selected.proposalId) : null;
         const linkedBudget = linked?.linked?.budgetEventId
@@ -14160,19 +14298,10 @@
               </div>` : h`<p class="bud-link-empty">${icon("info")} 기획안을 연결하면 이 보고서가 그 기획안의 예산과 함께 묶여 보입니다.</p>`}
           </div>
 
-          <div class="orpt-toolbar">
-            <div class="chip-row">
-              ${reps.map((r) => h`
-                <button class="chip ${r.id === selected.id ? "is-active" : ""}" data-action="order-report-select" data-arg="${r.id}">
-                  ${r.eventName || "이름 없는 행사"}<span class="count">${numText(store.orderReportTotal(r))}</span>
-                </button>`)}
-              <button class="chip orpt-chip-add" data-action="order-add-report">${icon("plus")} 새 보고서</button>
-            </div>
-            <div class="orpt-meta">
-              <b>${store.orderTitle(selected)}</b>
-              <span class="dot-sep">·</span><span>항목 ${selected.rows.length}개</span>
-              <span class="dot-sep">·</span><span>총액 <b>${numText(sum)}원</b></span>
-            </div>
+          <div class="row gap-8 mb-12 pform-topbar" style="flex-wrap:wrap">
+            <a class="sec-link" href="#/dept/budget/workspace">${icon("arrowLeft")} 예산안 목록</a>
+            <span class="grow"></span>
+            <span class="faint" style="font-size:11px">항목 ${selected.rows.length}개 · 총액 ${numText(sum)}원</span>
           </div>
 
           ${UI.docBar({
@@ -14213,7 +14342,7 @@
           <section class="card card-pad mt-16 bud-summary">
             <div class="sec-head">
               <div><h2>예산</h2><div class="sec-sub">${linkedBudget ? linkedBudget.name + " 예산에 이 보고서를 묶어 봅니다." : "연결된 행사 예산이 없어 전체 예산 현황을 보여 드려요."}</div></div>
-              <a class="sec-link" href="#/dept/budget/workspace">예산 관리 ${icon("chevronRight")}</a>
+              <a class="sec-link" href="#/dept/budget/summary">예산 합산 보기 ${icon("chevronRight")}</a>
             </div>
             ${linkedBudget ? (() => {
               const t = totals(linkedBudget);
@@ -14876,81 +15005,54 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
     S.downloadFile(`${name} 기획안.doc`, "\uFEFF" + docHtml(f), "application/msword;charset=utf-8");
   };
 
-  function proposalCard(p, editable) {
-    const owner = store.user(p.ownerId);
-    const dept = store.dept(p.deptId);
-    const budget = p.linked?.budgetEventId ? store.budgetEvent(p.linked.budgetEventId) : null;
-    const poster = p.linked?.posterId ? store.poster(p.linked.posterId) : null;
-    return h`
-      <article class="proposal-card">
-        <div class="proposal-main">
-          <div class="row gap-8" style="flex-wrap:wrap">
-            <a class="proposal-title" href="#/dept/planning/${p.id}">${p.title}</a>
-            ${statusBadge(p)}
-          </div>
-          <div class="proposal-sub">
-            <span>${dept?.name || "기획부"}</span><span class="dot-sep">·</span>
-            <span>${owner?.name || "—"}</span><span class="dot-sep">·</span>
-            <span>${U.dateLabel(p.eventDate)} ${U.dday(p.eventDate)}</span><span class="dot-sep">·</span>
-            <span>${U.relative(p.updatedAt)} 수정</span>
-          </div>
-          <div class="proposal-links">
-            ${budget ? h`<a class="link-chip" href="#/dept/budget/workspace">${icon("wallet")} ${budget.name} 예산</a>` : ""}
-            ${poster ? h`<a class="link-chip" href="#/dept/arts/posters">${icon("palette")} ${poster.title} 포스터</a>` : ""}
-            ${p.linked?.postId ? h`<a class="link-chip" href="#/dept/promo">${icon("megaphone")} 홍보 연결</a>` : ""}
-          </div>
-        </div>
-        <div class="proposal-end">
-          <span class="badge badge-neutral">${stepIndex(p) + 1}/4 단계</span>
-          <a class="btn btn-secondary btn-sm" href="#/dept/planning/${p.id}">${p.status === "draft" ? "이어 쓰기" : "보기"}</a>
-          ${editable && p.status === "draft" ? h`<button class="btn btn-sm" data-action="proposal-submit" data-arg="${p.id}">제출</button>` : ""}
-        </div>
-      </article>`;
-  }
-
   const STATUS_ORDER = { draft: 0, revision: 1, submitted: 2, approved: 3 };
 
-  function hubRow(p, editable) {
+  /* 기획안 정렬 — 처리할 것이 위로(작성 중 → 보완 → 제출 → 승인), 그 안에서는 최근 수정순. */
+  function sortedProposals() {
+    return store.state.planning.proposals.slice().sort(
+      (a, b) =>
+        (STATUS_ORDER[a.status] ?? 4) - (STATUS_ORDER[b.status] ?? 4) ||
+        String(b.updatedAt || "").localeCompare(String(a.updatedAt || ""))
+    );
+  }
+
+  /* 목록 · 상태 — 기획부 도구 「기획안 목록 · 상태」의 첫 화면.
+     진행 상태 요약과 기획안 목록을 한 화면에 두고, 한 줄을 누르면 작성 화면(좌 편집기 · 우 미리보기)이 열린다.
+     총무부 예산안 · 체육부 진행 보고서도 같은 틀(dept.js 의 deptDocHead · deptDocRow)을 쓴다. */
+  function listView(editable) {
+    const proposals = sortedProposals();
+    const n = (s2) => proposals.filter((p) => p.status === s2).length;
+    /* 배지와 같은 낱말로 센다 — 한 화면에서 상태 이름이 엇갈리지 않게 */
+    const st = (s2) => (U.STATUS[s2 === "approved" ? "approvedDoc" : s2] || [s2])[0];
     return h`
-      <div class="plan-row">
-        <div class="plan-row-main">
-          <a class="plan-row-title" href="#/dept/planning/${p.id}">${p.title}</a>
-          <div class="plan-row-sub">${store.dept(p.deptId)?.name || "기획부"} · ${U.dateLabel(p.eventDate)} ${U.dday(p.eventDate)} · ${U.relative(p.updatedAt)} 수정</div>
-        </div>
-        ${statusBadge(p)}
-        <div class="plan-row-acts">
-          <a class="btn btn-secondary btn-sm" href="#/dept/planning/${p.id}">${p.status === "draft" ? "이어 쓰기" : "보기"}</a>
-          ${editable && p.status === "draft" ? h`<button class="btn btn-sm" data-action="proposal-submit" data-arg="${p.id}">제출</button>` : ""}
-        </div>
+      ${S.deptDocHead({
+        badge: "프로젝트 기획안",
+        title: "행사 기획안 작성 · 결재",
+        meta: `전체 ${proposals.length}건 · ${st("draft")} ${n("draft")} · ${st("submitted")} ${n("submitted")} · ${st("approved")} ${n("approved")}`,
+        action: "proposal-new",
+        actionLabel: "새 기획안 작성",
+        editable,
+      })}
+      <div class="card plan-list">
+        ${proposals.length
+          ? proposals.map((p) => S.deptDocRow({
+              href: `#/dept/planning/${p.id}`,
+              title: p.title,
+              sub: `${store.dept(p.deptId)?.name || "기획부"} · ${U.dateLabel(p.eventDate)} ${U.dday(p.eventDate)} · ${U.relative(p.updatedAt)} 수정`,
+              badge: statusBadge(p),
+              step: stepIndex(p),
+              openLabel: p.status === "draft" ? "이어 쓰기" : "보기",
+              submit: editable && p.status === "draft" ? { action: "proposal-submit", arg: p.id, label: "제출" } : null,
+            }))
+          : UI.empty("doc", "아직 기획안이 없어요", "새 기획안 작성으로 첫 기획서를 써 보세요.")}
+      </div>
+      <div class="plan-quiet">
+        <a href="#/dept/planning/write">새 기획안 작성</a><span class="dot-sep">·</span>
+        <a href="#/teacher">선생님 결재함</a>
       </div>`;
   }
 
   S.deptViews.planning = {
-    /* 기획부 메인 — 기획안이 곧 첫 화면. 설명 카드 없이 목록과 새 작성만. */
-    hub(editable) {
-      const proposals = store.state.planning.proposals.slice().sort(
-        (a, b) =>
-          (STATUS_ORDER[a.status] ?? 4) - (STATUS_ORDER[b.status] ?? 4) ||
-          String(b.updatedAt || "").localeCompare(String(a.updatedAt || ""))
-      );
-      const n = (s2) => proposals.filter((p) => p.status === s2).length;
-      return h`
-        <section class="plan-head">
-          <div>
-            <span class="badge badge-info">프로젝트 기획안</span>
-            <h2 class="plan-head-title">행사 기획안 작성 · 결재</h2>
-            <div class="plan-head-meta">작성 중 ${n("draft")} · 제출 ${n("submitted")} · 승인 ${n("approved")}</div>
-          </div>
-          <button class="btn plan-head-btn" data-action="proposal-new" ${editable ? "" : "disabled"}>${icon("plus")} 새 기획안 작성</button>
-        </section>
-        <div class="card plan-list">
-          ${proposals.length ? proposals.map((p) => hubRow(p, editable)) : UI.empty("doc", "아직 기획안이 없어요", "새 기획안 작성으로 첫 기획서를 써 보세요.")}
-        </div>
-        <div class="plan-quiet">
-          <a href="#/dept/planning/list">기획안 목록</a><span class="dot-sep">·</span>
-          <a href="#/teacher">결재함</a>
-        </div>`;
-    },
 
     render(tab, dept, { editable }) {
       const proposals = store.state.planning.proposals;
@@ -15102,7 +15204,7 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
                   </button>`)}
               </div>
               <button class="btn btn-block mt-12" data-action="proposal-new" ${editable ? "" : "disabled"}>${icon("plus")} 새 기획서 작성</button>
-              <div class="callout mt-12">${icon("info")}<div>제출하면 선생님 결재함과 기획부 「결재 현황」에 동시에 올라갑니다.</div></div>
+              <div class="callout mt-12">${icon("info")}<div>제출하면 선생님 결재함에 올라가고, 「기획안 목록 · 상태」에서 진행 단계를 함께 볼 수 있어요.</div></div>
             </section>
             <section class="card card-pad">
               <div class="sec-head"><h2>작성 중인 기획안</h2><span class="badge badge-neutral">${drafts.length}건</span></div>
@@ -15119,67 +15221,14 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
               </div>
             </section>
           </div>
-          <div class="sec-head mt-24"><div><h2>전체 기획안</h2><div class="sec-sub">상태를 한눈에 보고 이어서 씁니다.</div></div>
-            <a class="sec-link" href="#/dept/planning/list">목록 · 상태 ${icon("arrowRight")}</a></div>
-          <div class="card">${proposals.map((p) => proposalCard(p, editable))}</div>`;
+          <div class="plan-quiet">
+            <a href="#/dept/planning/list">기획안 목록 · 상태</a><span class="dot-sep">·</span>
+            <a href="#/dept/planning/write">새 기획안 작성</a>
+          </div>`;
       }
 
-      if (tab === "review") {
-        return h`
-
-          <div class="sec-head mt-24"><div><h2>결재 현황</h2><div class="sec-sub">작성 → 제출 → 검토 → 승인 단계를 추적합니다.</div></div><a class="sec-link" href="#/teacher">선생님 결재함 ${icon("arrowRight")}</a></div>
-          <div class="card">
-            ${proposals.map((p) => {
-              const idx = stepIndex(p);
-              return h`
-                <div class="proposal-card">
-                  <div class="proposal-main">
-                    <div class="row gap-8"><a class="proposal-title" href="#/dept/planning/${p.id}">${p.title}</a>${statusBadge(p)}</div>
-                    <div class="proposal-sub"><span>${U.dateLabel(p.eventDate)}</span><span class="dot-sep">·</span><span>${store.user(p.ownerId)?.name}</span></div>
-                    <div class="steps mt-12" style="max-width:420px">
-                      ${STEPS.map((s, i) => h`
-                        <div class="step ${i < idx ? "done" : i === idx ? "current" : ""}">
-                          <div class="step-dot">${i < idx ? icon("check") : i + 1}</div>
-                          <div class="step-label">${s.label}</div>
-                        </div>`)}
-                    </div>
-                    ${p.feedback.length ? h`<div class="fb-inline mt-12"><b>${store.user(p.feedback[p.feedback.length - 1].byId)?.name || "선생님"}</b><span>${p.feedback[p.feedback.length - 1].text}</span></div>` : ""}
-                  </div>
-                  <div class="proposal-end">
-                    ${p.status === "submitted" && (store.isTeacher() || store.canViewAll()) ? h`<button class="btn btn-secondary btn-sm" data-action="proposal-review" data-arg="${p.id}|approved">검토</button>` : ""}
-                  </div>
-                </div>`;
-            })}
-          </div>
-        `;
-      }
-
-      return h`
-
-        <div class="sec-head mt-24">
-          <div><h2>기획서</h2><div class="sec-sub">행사 기획서를 쓰고 선생님께 결재를 올립니다.</div></div>
-          <button class="btn btn-sm" data-action="proposal-new" ${editable ? "" : "disabled"}>${icon("plus")} 새 기획서</button>
-        </div>
-        <div class="card">
-          ${proposals.map((p) => proposalCard(p, editable))}
-        </div>
-
-        <div class="grid grid-3 mt-16">
-          <div class="card card-pad">
-            <div class="kicker">공식 서식</div>
-            <div class="helper mt-8">행사 이름만 적으면 「프로젝트 기획안」 공식 서식으로 바로 시작합니다. 양식을 고를 필요가 없어요.</div>
-            <button class="btn btn-secondary btn-sm btn-block mt-12" data-action="proposal-new" ${editable ? "" : "disabled"}>${icon("plus")} 새 기획안</button>
-          </div>
-          <div class="card card-pad">
-            <div class="kicker">최근 승인</div>
-            <div class="stack-16 mt-8">
-              ${proposals.filter((p) => p.status === "approved").slice(0, 3).map((p) => h`
-                <div class="row gap-8" style="justify-content:space-between"><span style="font-size:12px">${p.title}</span><span class="badge badge-ok">승인</span></div>`)}
-            </div>
-          </div>
-          <div class="callout">${icon("checkCircle")}<div>승인된 기획서는 <b>총무부 예산</b>·<b>문예부 포스터</b>·<b>홍보부 게시</b>와 자동으로 연결됩니다.</div></div>
-        </div>
-      `;
+      /* 목록 · 상태 — 진행 상태 요약 + 기획안 목록(기획부 도구의 두 번째 버튼) */
+      return listView(editable);
     },
   };
 })();
@@ -15432,22 +15481,58 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
   /* 결재함·다른 화면에서도 같은 보고서 한 장을 인쇄할 수 있게 내보낸다. */
   S.sportsDocMarkup = reportDoc;
 
-  function reportView(editable) {
+  /* 결재 단계 — 작성 → 제출 → 검토 → 승인 */
+  const REPORT_STEP = { draft: 0, submitted: 1, revision: 2, approved: 3 };
+
+  /* 목록 · 상태 — 체육부 도구 「진행 보고서」의 첫 화면.
+     기획부 기획안·총무부 예산안과 같은 틀(dept.js 의 deptDocHead · deptDocRow)을 쓴다.
+     한 줄을 누르면 그 보고서의 편집기(왼쪽) · 미리보기(오른쪽)가 열린다. */
+  function reportList(editable) {
     const reports = store.sportsReports();
-    const id = S.ui.sportsReportId || (reports[0] && reports[0].id);
-    const rep = store.sportsReport(id) || reports[0] || null;
+    const n = (st) => reports.filter((r) => r.status === st).length;
+    /* 배지와 같은 낱말로 센다 */
+    const label = (st) => (R_STATUS[st] || R_STATUS.draft)[0];
+    return h`
+      ${S.deptDocHead({
+        badge: "체육대회 진행 보고서",
+        title: "진행 보고서 작성 · 결재",
+        meta: `전체 ${reports.length}건 · ${label("draft")} ${n("draft")} · ${label("submitted")} ${n("submitted")} · ${label("approved")} ${n("approved")}`,
+        action: "sports-report-new",
+        actionLabel: "새 보고서",
+        editable,
+      })}
+      <div class="card plan-list">
+        ${reports.length
+          ? reports.map((r) => S.deptDocRow({
+              href: `#/dept/sports/${r.id}`,
+              title: r.title || "체육대회 운영 보고서",
+              sub: [`${(r.order || []).length}단계 · ${(r.events || []).length}종목`, r.date ? U.dateLabel(r.date) : "", r.updatedAt ? `${U.relative(r.updatedAt)} 수정` : ""].filter(Boolean).join(" · "),
+              badge: rStatus(r),
+              step: REPORT_STEP[r.status] ?? 0,
+              openLabel: r.status === "draft" ? "이어 쓰기" : r.status === "revision" ? "다시 쓰기" : "보기",
+              submit: editable && (r.status === "draft" || r.status === "revision") ? { action: "sports-report-submit", arg: r.id, label: r.status === "revision" ? "다시 제출" : "제출" } : null,
+            }))
+          : UI.empty("doc", "아직 진행 보고서가 없어요", "「새 보고서」를 누르면 진행표·종목·준비물을 불러와 보고서를 채웁니다.")}
+      </div>
+      <div class="plan-quiet">
+        <a href="#/dept/sports/report">진행 보고서</a><span class="dot-sep">·</span>
+        <a href="#/dept/sports/timeline">체육대회 운영 일정</a>
+      </div>`;
+  }
+
+  function reportView(id, editable) {
+    const rep = store.sportsReport(id);
     if (!rep) {
-      return h`<section class="card card-pad">${UI.empty("doc", "진행 보고서가 없어요", "새 보고서를 만들면 진행표·종목·준비물이 자동으로 채워집니다.", editable ? `<button class="btn" data-action="sports-report-new">보고서 만들기</button>` : "")}</section>`;
+      return h`<div class="card card-pad">${UI.empty("doc", "보고서를 찾을 수 없어요", "목록에서 다시 골라 주세요.", `<a class="btn btn-secondary" href="#/dept/sports/report">진행 보고서 목록</a>`)}</div>`;
     }
+    S.ui.sportsReportId = rep.id;
     const locked = !editable || rep.status === "approved";
     const lastFb = (rep.feedback || [])[rep.feedback.length - 1];
     return h`
-      <div class="srep-top">
-        <div class="row gap-6" style="flex-wrap:wrap">
-          ${reports.map((r) => h`<button class="chip ${r.id === rep.id ? "is-active" : ""}" data-action="sports-report-select" data-arg="${r.id}">${r.eventTitle || r.title}</button>`)}
-        </div>
+      <div class="row gap-8 mb-12 pform-topbar" style="flex-wrap:wrap">
+        <a class="sec-link" href="#/dept/sports/report">${icon("arrowLeft")} 진행 보고서 목록</a>
         <span class="grow"></span>
-        <button class="btn btn-secondary btn-sm" data-action="sports-report-new" ${editable ? "" : "disabled"}>${icon("plus")} 새 보고서</button>
+        <span class="faint" style="font-size:11px">진행 ${(rep.order || []).length}단계 · 종목 ${(rep.events || []).length}개</span>
       </div>
 
       ${UI.docBar({
@@ -15523,7 +15608,8 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
   S.deptViews.sports = {
     render(tab, dept, { editable }) {
       const sp = store.sports();
-      if (tab === "report") return reportView(editable);
+      if (tab === "report") return reportList(editable);
+      if (/^sr/.test(tab)) return reportView(tab, editable);
       return tab === "timeline" ? scheduleView(sp, editable) : bracketView(sp, editable);
     },
   };
@@ -16456,18 +16542,20 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
   }
   const reportFile = (rep, ext) => String(rep.title || "체육대회 운영 보고서").replace(/[\\/:*?"<>|]/g, "-") + ext;
   A["sports-report-select"] = (arg) => {
+    if (!store.sportsReport(arg)) return;
     S.ui.sportsReportId = arg;
-    S.app.refresh();
+    S.router.go(`dept/sports/${arg}`);
   };
   /* 결재함에서 그 보고서를 골라 보고서 화면으로 바로 간다. */
   A["sports-report-open"] = (arg) => {
     if (!store.sportsReport(arg)) return UI.toast("보고서를 찾을 수 없어요", "warn");
     S.ui.sportsReportId = arg;
-    S.router.go("dept/sports/report");
+    S.router.go(`dept/sports/${arg}`);
   };
   A["sports-report-new"] = () => {
     const rep = store.addSportsReport();
     S.ui.sportsReportId = rep.id;
+    S.router.go(`dept/sports/${rep.id}`);
     S.app.refresh();
     UI.toast("진행표·종목·준비물을 불러와 보고서를 만들었어요");
   };
@@ -16551,7 +16639,7 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
     if (decision !== "approved" && !text) return UI.toast("수정 요청에는 피드백을 남겨 주세요", "warn");
     store.reviewSportsReport(id, decision, text);
     const reviewedReport = store.sportsReport(id);
-    if (reviewedReport) pushReviewed("sports", reviewedReport, decision, text, "/dept/sports/report");
+    if (reviewedReport) pushReviewed("sports", reviewedReport, decision, text, `/dept/sports/${reviewedReport.id}`);
     UI.closeModal();
     S.app.refresh();
     UI.toast(decision === "approved" ? "보고서를 승인했어요" : "수정 요청을 보냈어요");
@@ -16725,10 +16813,10 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
     if (kind === "proposal") S.router.go(`dept/planning/${id}`);
     else if (kind === "sports") {
       S.ui.sportsReportId = id;
-      S.router.go("dept/sports/report");
+      S.router.go(`dept/sports/${id}`);
     } else if (kind === "order") {
       S.ui.orderReportId = id;
-      S.router.go("dept/budget/workspace");
+      S.router.go(`dept/budget/${id}`);
     }
     UI.toast("인쇄 창에서 'PDF로 저장'을 고를 수 있어요");
     setTimeout(() => window.print(), 700);
@@ -18105,14 +18193,36 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
   /* ── 선도·벌점 당사자 알림 ─────────────────────────────
      기록이 생기면 그 학번 학생의 기기로만 보낸다(다른 학생에게 가지 않는다).
      발송이 늦어도 화면 기록을 막지 않도록 기다리지 않고 보낸다. */
+  /* 학번 한 명(당사자)에게 알림 — 결과(sent·code)를 그대로 돌려준다.
+     같은 tag 를 쓰면 iOS 사파리·홈화면 앱이 앞 알림을 조용히 덮어써서 안 온 것처럼 보인다.
+     그래서 알림마다 tag 뒤에 시각을 붙여 고유하게 만든다. */
   function notifyStudentRecord(studentId, payload) {
-    if (!studentId || !S.push || !S.push.notifyStudentById) return;
-    S.push.notifyStudentById(studentId, payload)
+    if (!studentId || !S.push || !S.push.notifyStudentById) return Promise.resolve({ ok: false, code: "no_push", sent: 0 });
+    const body = Object.assign({ ttl: 43200 }, payload);
+    if (body.tag) body.tag = String(body.tag).slice(0, 40) + "-" + Date.now().toString(36);
+    return S.push.notifyStudentById(studentId, body)
       .then((r) => {
         if (r && r.sent > 0) console.info("[SGMS] 당사자 알림", studentId, r.sent, "대");
         else console.info("[SGMS] 당사자 알림 건너뜀", studentId, (r && r.code) || "");
+        return r || { ok: false, code: "no_result", sent: 0 };
       })
-      .catch((e) => console.info("[SGMS] 당사자 알림 실패", (e && e.message) || e));
+      .catch((e) => {
+        console.info("[SGMS] 당사자 알림 실패", (e && e.message) || e);
+        return { ok: false, code: "error", sent: 0, message: (e && e.message) || String(e) };
+      });
+  }
+  /* 알림이 어디까지 갔는지 한 줄로 — 기록 토스트 뒤에 붙인다 */
+  function pushNote(r) {
+    if (!r) return "";
+    if (r.sent > 0) return ` · 알림 ${r.sent}대 발송`;
+    if (r.code === "no_user") return " · 앱에 가입하지 않은 학번 — 알림 없음";
+    if (r.code === "no_subscribers") return " · 알림을 켜 둔 기기가 없음";
+    if (r.code === "no_push") return " · 알림 기능을 쓸 수 없음";
+    return " · 알림 발송 실패";
+  }
+  /* 알림 결과를 기다리되 너무 오래 걸리면 기다리지 않는다(기록 자체는 이미 저장됨) */
+  function settledPush(p, ms = 3500) {
+    return Promise.race([p || Promise.resolve(null), new Promise((res) => setTimeout(() => res(null), ms))]).catch(() => null);
   }
   function recordPushUrl() {
     return S.push && S.push.appUrl ? S.push.appUrl("/my-record") : null;
@@ -18168,7 +18278,7 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
   }
 
   /* ── 아침선도 기록 (원본 SGMS morning.html 그대로) ────── */
-  A["morning-add"] = () => {
+  A["morning-add"] = async () => {
     const id = (U.byId("mnId")?.value || "").trim();
     const name = (U.byId("mnName")?.value || "").trim();
     const radio = document.querySelector('input[name="mnReason"]:checked');
@@ -18185,15 +18295,15 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
     }
     const res = store.morningAdd({ studentId: id, studentName: name, reason, score });
     if (!res.ok) return UI.toast(res.reason, "warn");
-    notifyStudentRecord(res.record.studentId, {
+    const pushed = await settledPush(notifyStudentRecord(res.record.studentId, {
       title: "아침선도 기록",
       body: `아침선도 기록이 등록됐어요 · ${res.record.reason} (${res.record.score}점)`,
       url: recordPushUrl(),
       tag: "sgms-penalty",
-    });
+    }));
     S.ui.morningReason = "정복미착용";
     S.app.refresh();
-    UI.toast(`${res.record.studentName} · ${res.record.reason} ${res.record.score}점을 기록했어요`);
+    UI.toast(`${res.record.studentName} · ${res.record.reason} ${res.record.score}점을 기록했어요${pushNote(pushed)}`);
   };
   A["morning-del"] = (arg) => {
     const rec = (store.state.seondo.morningRecords || []).find((r) => r.id === arg);
@@ -18229,21 +18339,22 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
     S.ui.morningFilter = arg === "due" ? "due" : "all";
     S.app.refresh();
   };
-  A["morning-give"] = (arg) => {
+  A["morning-give"] = async (arg) => {
     if (!store.isTeacher()) return UI.toast("선생님 계정만 벌점을 부여할 수 있어요", "warn");
     /* 기록 한 건에 바로 부여 — 확인 창·대기 단계 없음 */
     const res = store.morningGrantRecord(arg);
     S.app.refresh();
+    let pushed = null;
     if (res.ok) {
-      notifyStudentRecord(res.record.studentId, {
+      pushed = await settledPush(notifyStudentRecord(res.record.studentId, {
         title: "벌점 최종 부여",
         body: `아침선도 벌점 ${res.points}점이 최종 부여됐어요.`,
         url: recordPushUrl(),
         tag: "sgms-penalty",
-      });
+      }));
     }
     UI.toast(
-      res.ok ? `${res.name} · 벌점 ${res.points}점을 부여했어요` : res.reason,
+      res.ok ? `${res.name} · 벌점 ${res.points}점을 부여했어요${pushNote(pushed)}` : res.reason,
       res.ok ? "ok" : "warn"
     );
   };
@@ -18276,19 +18387,19 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
 
   /* ── 급식선도 기록 (원본 SGMS lunch.html 그대로) ─────── */
   const LUNCH_DELETE_PW = "0531"; /* 원본 lunch.html과 같은 전체 삭제 비밀번호 */
-  A["lunch-register"] = () => {
+  A["lunch-register"] = async () => {
     const id = (U.byId("luId")?.value || "").trim();
     const name = (U.byId("luName")?.value || "").trim();
     const res = store.lunchRegister({ studentId: id, studentName: name });
     if (!res.ok) return UI.toast(res.reason, "warn");
-    notifyStudentRecord(res.entry.studentId, {
+    const pushed = await settledPush(notifyStudentRecord(res.entry.studentId, {
       title: "급식선도 기록",
       body: `급식선도 1회가 기록됐어요 (현재 누적 ${res.entry.count}회)`,
       url: recordPushUrl(),
       tag: "sgms-penalty",
-    });
+    }));
     S.app.refresh();
-    UI.toast(`${res.entry.studentName} · ${res.entry.count}회로 등록했어요`);
+    UI.toast(`${res.entry.studentName} · ${res.entry.count}회로 등록했어요${pushNote(pushed)}`);
   };
   A["lunch-select"] = (arg) => {
     S.ui.lunchSel = S.ui.lunchSel === arg ? null : arg;
@@ -18298,18 +18409,18 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
     S.ui.lunchSel = null;
     S.app.refresh();
   };
-  A["lunch-plus"] = (arg) => {
+  A["lunch-plus"] = async (arg) => {
     const cur = store.lunchAdjust(arg, 1);
     if (!cur) S.ui.lunchSel = null;
     S.app.refresh();
     if (cur) {
-      notifyStudentRecord(arg, {
+      const pushed = await settledPush(notifyStudentRecord(arg, {
         title: "급식선도 기록",
         body: `급식선도 1회가 기록됐어요 (현재 누적 ${cur.count}회)`,
         url: recordPushUrl(),
         tag: "sgms-penalty",
-      });
-      UI.toast(`${cur.studentName} · ${cur.count}회`);
+      }));
+      UI.toast(`${cur.studentName} · ${cur.count}회${pushNote(pushed)}`);
     }
   };
   A["lunch-minus"] = (arg) => {
@@ -18323,23 +18434,24 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
       UI.toast(`${cur.studentName} · ${cur.count}회`);
     }
   };
-  A["lunch-grant"] = (arg) => {
+  A["lunch-grant"] = async (arg) => {
     /* 확인 창 없이 바로 부여 — 학생 「내 벌점」에 즉시 반영된다. */
     const entry = store.lunchEntry(arg);
     if (!entry) return;
     const res = store.lunchGrant(arg);
     if (!res.ok) return UI.toast(res.reason, "warn");
+    let pushed = null;
     if (res.record) {
-      notifyStudentRecord(res.record.studentId, {
+      pushed = await settledPush(notifyStudentRecord(res.record.studentId, {
         title: "벌점 최종 부여",
         body: `급식선도 벌점 ${res.penalty}점이 최종 부여됐어요.`,
         url: recordPushUrl(),
         tag: "sgms-penalty",
-      });
+      }));
     }
     if (res.remain === 0) S.ui.lunchSel = null;
     S.app.refresh();
-    UI.toast(`${res.name} · 벌점 ${res.penalty}점을 부여했어요${res.remain ? ` (남은 ${res.remain}회)` : ""}`);
+    UI.toast(`${res.name} · 벌점 ${res.penalty}점을 부여했어요${res.remain ? ` (남은 ${res.remain}회)` : ""}${pushNote(pushed)}`);
   };
   A["lunch-clear"] = () => {
     UI.modal({
@@ -18445,7 +18557,7 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
   };
   A["budget-open-report"] = (arg) => {
     S.ui.orderReportId = arg;
-    S.router.go("dept/budget/workspace");
+    S.router.go(`dept/budget/${arg}`);
   };
   A["budget-summary-csv"] = () => {
     if (!S.summaryCsv) return;
@@ -18460,8 +18572,9 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
 
   /* ── 총무부 · 물품 주문 보고서 ─────────────────────────── */
   A["order-report-select"] = (arg) => {
+    if (!store.orderReport(arg)) return;
     S.ui.orderReportId = arg;
-    S.app.refresh();
+    S.router.go(`dept/budget/${arg}`);
   };
   A["order-add-report"] = () => {
     UI.modal({
@@ -18482,6 +18595,7 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
     const rep = store.addOrderReport(name);
     S.ui.orderReportId = rep.id;
     UI.closeModal();
+    S.router.go(`dept/budget/${rep.id}`);
     S.app.refresh();
     UI.toast(`「${store.orderTitle(rep)}」를 만들었어요`);
   };
@@ -18516,6 +18630,7 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
       onConfirm() {
         store.removeOrderReport(arg);
         S.ui.orderReportId = null;
+        S.router.go("dept/budget/workspace");
         S.app.refresh();
         UI.toast("보고서를 삭제했어요");
       },
@@ -18598,7 +18713,7 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
     if (decision !== "approved" && !text) return UI.toast("수정 요청에는 피드백을 남겨 주세요", "warn");
     store.reviewOrderReport(id, decision, text);
     const reviewedOrder = store.orderReport(id);
-    if (reviewedOrder) pushReviewed("order", reviewedOrder, decision, text, "/dept/budget/workspace");
+    if (reviewedOrder) pushReviewed("order", reviewedOrder, decision, text, `/dept/budget/${reviewedOrder.id}`);
     UI.closeModal();
     S.app.refresh();
     UI.toast(decision === "approved" ? "예산안을 승인했어요" : "수정 요청을 보냈어요");
@@ -18784,7 +18899,7 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
         store.submitProposal(arg);
         pushSubmitted("proposal", p);
         UI.toast("선생님께 기획서를 제출했어요");
-        S.router.go("dept/planning/review");
+        S.router.go("dept/planning/list");
         S.app.refresh();
       },
     });
@@ -19337,6 +19452,7 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
     if (!u) return;
     /* 교사 신청은 부서 배정 화면을 쓰지 않는다 — 바로 선생님 승인으로 보낸다. */
     if (u.signupRole === "teacher") return A["verify-approve"](arg);
+    const canTeacher = store.canApproveTeacher();
     UI.closeModal();
     UI.modal({
       title: `${u.name} 승인`,
@@ -19357,9 +19473,14 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
             <select class="select" id="apPosition"><option>차장</option><option>부장</option></select>
           </div>
           <div class="field"><label class="label" for="apRole">권한</label>
-            <select class="select" id="apRole"><option value="member">구성원</option><option value="vice">관리자 (전체 열람)</option></select>
+            <select class="select" id="apRole">
+              <option value="member">${store.roleLabel("member", { deptId: "x" })} (부서 임원)</option>
+              <option value="vice">${store.roleLabel("vice")} (전체 열람)</option>
+              ${canTeacher ? h`<option value="teacher">${store.roleLabel("teacher")}</option>` : ""}
+            </select>
           </div>
         </div>
+        ${canTeacher ? h`<div class="helper">‘선생님’을 고르면 학생회 부서 없이 전 부서를 열람·결재하는 선생님 계정이 됩니다.</div>` : ""}
         <div class="callout">${icon("info")}<div>승인 후에도 구성원 관리에서 부서·직책을 바꿀 수 있어요.</div></div>`,
       footer: `<button class="btn btn-secondary" data-modal-close="1">취소</button><button class="btn" data-action="approve-confirm" data-arg="${u.id}">승인하고 부서 배정</button>`,
     });
@@ -19378,7 +19499,7 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
       tag: "sgms-signup-result",
     });
     S.app.refresh();
-    UI.toast(`${u.name}님을 ${u.position}(으)로 승인했어요`);
+    UI.toast(role === "teacher" ? `${u.name}님을 선생님으로 승인했어요` : `${u.name}님을 ${u.position}(으)로 승인했어요`);
   };
   A["reject-open"] = (arg) => {
     const u = store.user(arg);
@@ -19414,6 +19535,7 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
   A["member-edit"] = (arg) => {
     const u = store.user(arg);
     if (!u) return;
+    const canTeacher = store.canApproveTeacher();
     UI.modal({
       title: `${u.name} 정보`,
       desc: u.email,
@@ -19431,16 +19553,17 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
         </div>
         <div class="field"><label class="label" for="mePosition">직책</label>
           <input class="input" id="mePosition" list="mePositions" value="${u.position || ""}" placeholder="예: 선도부 차장">
-          <datalist id="mePositions"><option value="부장"></option><option value="차장"></option><option value="전교회장"></option><option value="전교부회장"></option></datalist>
+          <datalist id="mePositions"><option value="부장"></option><option value="차장"></option><option value="전교회장"></option><option value="전교부회장"></option><option value="선생님"></option></datalist>
         </div>
         <div class="field"><label class="label" for="meRole">권한</label>
           <select class="select" id="meRole">
-            <option value="student" ${u.role === "student" || (!u.deptId && u.role === "member") ? "selected" : ""}>일반 학생</option>
-            <option value="member" ${u.deptId && u.role === "member" ? "selected" : ""}>학생회 임원</option>
-            <option value="vice" ${u.role === "vice" ? "selected" : ""}>관리자 (전체 열람)</option>
-            ${u.role === "teacher" ? h`<option value="teacher" selected>선생님</option>` : ""}
+            <option value="student" ${u.role === "student" || (!u.deptId && u.role === "member") ? "selected" : ""}>${store.roleLabel("student")}</option>
+            <option value="member" ${u.deptId && u.role === "member" ? "selected" : ""}>${store.roleLabel("member", { deptId: "x" })} (학생회 부서)</option>
+            <option value="vice" ${u.role === "vice" ? "selected" : ""}>${store.roleLabel("vice")} (전체 열람)</option>
+            ${u.role === "admin" ? h`<option value="admin" selected>${store.roleLabel("admin")}</option>` : ""}
+            ${canTeacher ? h`<option value="teacher" ${u.role === "teacher" ? "selected" : ""}>${store.roleLabel("teacher")}</option>` : ""}
           </select>
-          <div class="helper">‘일반 학생’은 학생 앱만, ‘학생회 임원’은 학생회 워크스페이스까지 씁니다.</div>
+          <div class="helper">‘${store.roleLabel("student")}’은 학생 앱만, ‘부원’은 학생회 워크스페이스까지 씁니다. ‘${store.roleLabel("teacher")}’은 학생회 부서 없이 전 부서를 열람·결재합니다.</div>
         </div>`,
       footer: `<button class="btn btn-secondary" data-modal-close="1">취소</button><button class="btn" data-action="member-save" data-arg="${u.id}">저장</button>`,
     });
@@ -19452,17 +19575,30 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
     const position = U.byId("mePosition").value.trim();
     const oldId = String(u?.studentId || "").trim();
     const typedId = (U.byId("meStudentId")?.value || "").replace(/\D/g, "").slice(0, 5);
-    /* 소속과 권한을 서로 맞춘다 — 부서가 없으면 일반 학생, 부서가 있으면 학생회 임원. */
+    /* 선생님 권한은 회장단·최고관리자·기존 교사만 줄 수 있다(화면에서 숨기는 것과 별개로 여기서도 막는다). */
+    if (role === "teacher" && !store.canApproveTeacher()) {
+      return UI.toast("선생님 권한은 회장단·선생님만 줄 수 있어요", "warn");
+    }
     let nextRole = role;
-    if (!deptId && ["student", "member"].includes(role)) nextRole = "student";
-    if (deptId && role === "student") nextRole = "member";
+    let nextDept = deptId;
+    let nextPosition = position;
+    if (role === "teacher") {
+      /* 선생님은 학생회 부서(deptId)에 넣지 않는다 — 학교 소속 부서는 schoolDept 로만 남긴다.
+         직책도 학생 직책(부장·차장) 대신 「선생님」으로 둔다. */
+      nextRole = "teacher";
+      nextDept = null;
+      if (!/선생님/.test(nextPosition)) nextPosition = "선생님";
+    } else {
+      /* 소속과 권한을 서로 맞춘다 — 부서가 없으면 일반 학생, 부서가 있으면 학생회 임원. */
+      if (!deptId && ["student", "member"].includes(role)) nextRole = "student";
+      if (deptId && role === "student") nextRole = "member";
+    }
     store.updateUser(arg, {
-      deptId,
-      position: !deptId && nextRole === "student" ? (position || "학생") : position,
+      deptId: nextDept,
+      position: !nextDept && nextRole === "student" ? (nextPosition || "학생") : nextPosition,
       role: nextRole,
       ...(typedId ? { studentId: typedId } : {}),
-    });
-    if (typedId && typedId !== oldId) {
+    });    if (typedId && typedId !== oldId) {
       /* 새 학번으로 로그인해도 같은 계정으로 이어지게 별칭을 남긴다. */
       const link = store.linkAccountToStudentId(arg, typedId, oldId);
       if (link) UI.toast(`${link.to} 학번으로 이어 두었어요. 새 학번 + 기존 비밀번호로 로그인할 수 있어요`);
@@ -19994,14 +20130,14 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
   function docKindNow() {
     const r = S.router.parse();
     if (r.name === "dept" && r.param === "planning" && /^pl/.test(r.tab || "")) return { kind: "proposal", id: r.tab };
-    if (r.name === "dept" && r.param === "sports" && r.tab === "report") {
+    if (r.name === "dept" && r.param === "sports" && (r.tab === "report" || /^sr/.test(r.tab || ""))) {
       const reps = store.sportsReports ? store.sportsReports() : [];
-      const id = S.ui.sportsReportId || (reps[0] && reps[0].id);
+      const id = /^sr/.test(r.tab || "") ? r.tab : (S.ui.sportsReportId || (reps[0] && reps[0].id));
       return id ? { kind: "sports", id } : null;
     }
-    if (r.name === "dept" && r.param === "budget") {
+    if (r.name === "dept" && r.param === "budget" && (r.tab === "workspace" || /^or/.test(r.tab || ""))) {
       const reps = store.orderReports ? store.orderReports() : [];
-      const id = S.ui.orderReportId || (reps[0] && reps[0].id);
+      const id = /^or/.test(r.tab || "") ? r.tab : (S.ui.orderReportId || (reps[0] && reps[0].id));
       return id ? { kind: "order", id } : null;
     }
     return null;
@@ -20220,7 +20356,7 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
     if (orKey) {
       const rep = store.orderReport(S.ui.orderReportId);
       if (!rep) return;
-      const [rowId, field] = orKey.split("|");
+      const [rowId, field] = orKey === "event" ? [null, null] : orKey.split("|");
       if (!rowId) {
         store.renameOrderReport(rep.id, el.value, { save: false });
         const evSpan = document.querySelector('[data-orout="event"]');

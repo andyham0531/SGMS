@@ -3760,7 +3760,7 @@ body.council-mode .ch-chip.is-role { background: #32387a; border-color: #32387a;
   .bud-sum-stat b { font-size: 17px; }
 }
 
-/* 기획부 — 기획안이 첫 화면 */
+/* 부서 문서 목록 — 기획부 기획안 · 총무부 예산안 · 체육부 진행 보고서가 같은 틀 */
 .plan-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin: 2px 0 16px; }
 .plan-head-title { margin-top: 7px; font-size: 20px; font-weight: 800; letter-spacing: -0.03em; color: var(--ink); }
 .plan-head-meta { margin-top: 4px; font-size: 12px; color: var(--gray-40); }
@@ -3773,6 +3773,8 @@ body.council-mode .ch-chip.is-role { background: #32387a; border-color: #32387a;
 .plan-row-title:hover { color: var(--brand-700); }
 .plan-row-sub { margin-top: 3px; font-size: 11.5px; color: var(--gray-40); }
 .plan-row-acts { display: flex; gap: 6px; flex: none; }
+.plan-row-state { display: flex; align-items: center; gap: 8px; flex: none; }
+.plan-row-state .plan-step { font-size: 11px; color: var(--gray-40); white-space: nowrap; }
 .plan-quiet { display: flex; align-items: center; gap: 8px; margin-top: 14px; font-size: 11.5px; color: var(--gray-40); }
 .plan-quiet a { color: var(--gray-40); }
 .plan-quiet a:hover { color: var(--brand-700); text-decoration: underline; }
@@ -3781,7 +3783,8 @@ body.council-mode .ch-chip.is-role { background: #32387a; border-color: #32387a;
 @media (max-width: 640px) {
   .plan-head-btn { width: 100%; justify-content: center; }
   .plan-row { flex-wrap: wrap; }
-  .plan-row-acts { width: 100%; justify-content: flex-end; }
+  .plan-row-state { order: 2; width: 100%; }
+  .plan-row-acts { order: 3; width: 100%; justify-content: flex-end; }
 }
 
 /* 회장단 — 요약 · 일정 · 바로가기 */.ex-stat-sub { display: block; margin-top: 2px; font-size: 10.5px; color: var(--gray-40); }

@@ -76,17 +76,20 @@
       </section>
 
       <section class="guide-sec">
-        <div class="sec-head"><div><h2>역할과 권한</h2><div class="sec-sub">승인은 부장단(전교회장 · 7개 부서장)과 선생님이 처리합니다.</div></div></div>
+        <div class="sec-head"><div><h2>역할과 권한</h2><div class="sec-sub">승인은 부장단(부장)과 선생님이 처리합니다.</div></div></div>
         <div class="card table-wrap">
           <table class="table">
             <thead><tr><th>역할</th><th>가입 승인</th><th>부서 배정</th><th>전체 열람</th><th>기획서 결재</th></tr></thead>
             <tbody>
               ${[
-                ["부장단 (전교회장 · 부서장)", "가능", "가능", "가능", "가능"],
-                ["전교부회장", "—", "—", "전체 열람", "열람"],
-                ["교사", "가능", "—", "가능", "승인 · 피드백"],
-                ["차장", "—", "—", "내 부서", "—"],
-                ["일반 학생", "—", "—", "학생 화면", "—"],
+                [store.roleLabel("admin"), "가능", "가능", "가능", "가능"],
+                [store.roleLabel("president"), "가능", "가능", "가능", "가능"],
+                [store.roleLabel("vice"), "—", "—", "전체 열람", "열람"],
+                ["부장단 (부서장)", "가능", "가능", "가능", "가능"],
+                [store.roleLabel("teacher"), "가능", "—", "가능", "승인 · 피드백"],
+                [store.roleLabel("deputy"), "—", "—", "내 부서", "—"],
+                [store.roleLabel("member", { deptId: "x" }), "—", "—", "내 부서", "—"],
+                [store.roleLabel("student"), "—", "—", "학생 화면", "—"],
               ].map((row) => h`<tr>${row.map((c, i) => h`<td class="${i === 0 ? "t-strong" : ""}">${c}</td>`)}</tr>`)}
             </tbody>
           </table>

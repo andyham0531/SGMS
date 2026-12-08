@@ -605,3 +605,26 @@
   font-size: 11px; font-weight: 600; color: var(--brand-700);
   text-decoration: underline; text-underline-offset: 2px;
 }
+
+/* ── 문서 작성 화면 (아이패드 · 데스크톱) — 사이드바를 접고 폭을 문서에 내준다 ──
+   기획안 · 예산안 · 체육대회 보고서처럼 왼쪽 편집기 / 오른쪽 미리보기를 쓰는 화면은
+   상단 서브 헤더 「← 뒤로가기」로만 나가고, 본문이 화면 폭을 그대로 쓴다. */
+.app-shell.is-doc-focus .sidebar {
+  transform: translateX(-100%);
+  border-right: 0;
+  box-shadow: none;
+  transition: transform .3s cubic-bezier(.32, .72, 0, 1);
+}
+/* 메뉴를 직접 열면(태블릿·좁은 폭) 문서 화면에서도 사이드바가 나온다. */
+.app-shell.is-doc-focus.drawer-open .sidebar {
+  transform: translateX(0);
+  box-shadow: var(--shadow-lg);
+}
+.app-shell.is-doc-focus > .main { margin-left: 0; }
+.app-shell.is-doc-focus .content { max-width: none; padding: 22px 28px 0; }
+@media (max-width: 1024px) {
+  .app-shell.is-doc-focus .content { padding: 20px 20px 0; }
+}
+@media (max-width: 640px) {
+  .app-shell.is-doc-focus .content { padding: 14px 12px 0; }
+}

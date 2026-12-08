@@ -245,22 +245,58 @@
   /* 결재함·다른 화면에서도 같은 보고서 한 장을 인쇄할 수 있게 내보낸다. */
   S.sportsDocMarkup = reportDoc;
 
-  function reportView(editable) {
+  /* 결재 단계 — 작성 → 제출 → 검토 → 승인 */
+  const REPORT_STEP = { draft: 0, submitted: 1, revision: 2, approved: 3 };
+
+  /* 목록 · 상태 — 체육부 도구 「진행 보고서」의 첫 화면.
+     기획부 기획안·총무부 예산안과 같은 틀(dept.js 의 deptDocHead · deptDocRow)을 쓴다.
+     한 줄을 누르면 그 보고서의 편집기(왼쪽) · 미리보기(오른쪽)가 열린다. */
+  function reportList(editable) {
     const reports = store.sportsReports();
-    const id = S.ui.sportsReportId || (reports[0] && reports[0].id);
-    const rep = store.sportsReport(id) || reports[0] || null;
+    const n = (st) => reports.filter((r) => r.status === st).length;
+    /* 배지와 같은 낱말로 센다 */
+    const label = (st) => (R_STATUS[st] || R_STATUS.draft)[0];
+    return h`
+      ${S.deptDocHead({
+        badge: "체육대회 진행 보고서",
+        title: "진행 보고서 작성 · 결재",
+        meta: `전체 ${reports.length}건 · ${label("draft")} ${n("draft")} · ${label("submitted")} ${n("submitted")} · ${label("approved")} ${n("approved")}`,
+        action: "sports-report-new",
+        actionLabel: "새 보고서",
+        editable,
+      })}
+      <div class="card plan-list">
+        ${reports.length
+          ? reports.map((r) => S.deptDocRow({
+              href: `#/dept/sports/${r.id}`,
+              title: r.title || "체육대회 운영 보고서",
+              sub: [`${(r.order || []).length}단계 · ${(r.events || []).length}종목`, r.date ? U.dateLabel(r.date) : "", r.updatedAt ? `${U.relative(r.updatedAt)} 수정` : ""].filter(Boolean).join(" · "),
+              badge: rStatus(r),
+              step: REPORT_STEP[r.status] ?? 0,
+              openLabel: r.status === "draft" ? "이어 쓰기" : r.status === "revision" ? "다시 쓰기" : "보기",
+              submit: editable && (r.status === "draft" || r.status === "revision") ? { action: "sports-report-submit", arg: r.id, label: r.status === "revision" ? "다시 제출" : "제출" } : null,
+            }))
+          : UI.empty("doc", "아직 진행 보고서가 없어요", "「새 보고서」를 누르면 진행표·종목·준비물을 불러와 보고서를 채웁니다.")}
+      </div>
+      <div class="plan-quiet">
+        <a href="#/dept/sports/report">진행 보고서</a><span class="dot-sep">·</span>
+        <a href="#/dept/sports/timeline">체육대회 운영 일정</a>
+      </div>`;
+  }
+
+  function reportView(id, editable) {
+    const rep = store.sportsReport(id);
     if (!rep) {
-      return h`<section class="card card-pad">${UI.empty("doc", "진행 보고서가 없어요", "새 보고서를 만들면 진행표·종목·준비물이 자동으로 채워집니다.", editable ? `<button class="btn" data-action="sports-report-new">보고서 만들기</button>` : "")}</section>`;
+      return h`<div class="card card-pad">${UI.empty("doc", "보고서를 찾을 수 없어요", "목록에서 다시 골라 주세요.", `<a class="btn btn-secondary" href="#/dept/sports/report">진행 보고서 목록</a>`)}</div>`;
     }
+    S.ui.sportsReportId = rep.id;
     const locked = !editable || rep.status === "approved";
     const lastFb = (rep.feedback || [])[rep.feedback.length - 1];
     return h`
-      <div class="srep-top">
-        <div class="row gap-6" style="flex-wrap:wrap">
-          ${reports.map((r) => h`<button class="chip ${r.id === rep.id ? "is-active" : ""}" data-action="sports-report-select" data-arg="${r.id}">${r.eventTitle || r.title}</button>`)}
-        </div>
+      <div class="row gap-8 mb-12 pform-topbar" style="flex-wrap:wrap">
+        <a class="sec-link" href="#/dept/sports/report">${icon("arrowLeft")} 진행 보고서 목록</a>
         <span class="grow"></span>
-        <button class="btn btn-secondary btn-sm" data-action="sports-report-new" ${editable ? "" : "disabled"}>${icon("plus")} 새 보고서</button>
+        <span class="faint" style="font-size:11px">진행 ${(rep.order || []).length}단계 · 종목 ${(rep.events || []).length}개</span>
       </div>
 
       ${UI.docBar({
@@ -336,7 +372,8 @@
   S.deptViews.sports = {
     render(tab, dept, { editable }) {
       const sp = store.sports();
-      if (tab === "report") return reportView(editable);
+      if (tab === "report") return reportList(editable);
+      if (/^sr/.test(tab)) return reportView(tab, editable);
       return tab === "timeline" ? scheduleView(sp, editable) : bracketView(sp, editable);
     },
   };

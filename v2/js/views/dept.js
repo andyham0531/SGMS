@@ -57,6 +57,11 @@
     ],
   };
 
+  /* 문서 한 건의 주소 — 목록 도구의 하위 화면이다.
+     기획부 기획안(pl…) · 총무부 예산안(or…) · 체육부 진행 보고서(sr…). */
+  const DOC_PREFIX = { planning: "pl", budget: "or", sports: "sr" };
+  const DOC_LIST = { planning: "list", budget: "workspace", sports: "report" };
+
   /* 도구 id → 각 부서 화면이 쓰던 탭 이름 */
   const MODULE_TAB = {
     exec: { overview: "overview", submissions: "submissions", schedule: "schedule", review: "review", minutes: "minutes" },
@@ -146,6 +151,61 @@
       </div>`;
   }
 
+  /* ── 목록 · 상태 ────────────────────────────────────────
+     기획부 기획안 · 총무부 예산안 · 체육부 진행 보고서가 같은 틀을 쓴다.
+     목록에서 한 줄을 누르면 그 문서의 편집기(왼쪽) · 미리보기(오른쪽)가 열린다. */
+
+  /* 목록 머리 — 무엇을 쓰는 화면인지, 몇 건인지, 새로 만들기 */
+  S.deptDocHead = function ({ badge, title, meta, action, actionLabel, editable }) {
+    return h`
+      <section class="plan-head">
+        <div>
+          <span class="badge badge-info">${badge}</span>
+          <h2 class="plan-head-title">${title}</h2>
+          <div class="plan-head-meta">${meta}</div>
+        </div>
+        <button class="btn plan-head-btn" data-action="${action}" ${editable ? "" : "disabled"}>${icon("plus")} ${actionLabel}</button>
+      </section>`;
+  };
+
+  /* 목록 한 줄 — 제목 · 요약 · 상태 배지 · 진행 단계 · 열기 · (작성 중이면) 제출 */
+  S.deptDocRow = function ({ href, title, sub, badge, step, openLabel, submit }) {
+    return h`
+      <div class="plan-row">
+        <div class="plan-row-main">
+          <a class="plan-row-title" href="${href}">${title}</a>
+          <div class="plan-row-sub">${sub}</div>
+        </div>
+        <div class="plan-row-state">
+          ${badge || ""}
+          ${step != null ? h`<span class="plan-step">${step + 1}/4 단계</span>` : ""}
+        </div>
+        <div class="plan-row-acts">
+          <a class="btn btn-secondary btn-sm" href="${href}">${openLabel || "열기"}</a>
+          ${submit ? h`<button class="btn btn-sm" data-action="${submit.action}" data-arg="${submit.arg}">${submit.label}</button>` : ""}
+        </div>
+      </div>`;
+  };
+
+  /* 문서 한 건의 주소를 부서 도구의 하위 화면으로 읽는다. 도구 id면 null. */
+  function resolveDoc(deptId, tool) {
+    if (!tool) return null;
+    if ((TOOLS[deptId] || []).some((t) => t.id === tool)) return null;
+    const prefix = DOC_PREFIX[deptId];
+    if (!prefix || !new RegExp("^" + prefix, "i").test(tool)) return null;
+    const back = `#/dept/${deptId}/${DOC_LIST[deptId]}`;
+    if (deptId === "planning") {
+      const p = store.proposal(tool);
+      return { title: p?.title || "프로젝트 기획안", desc: "프로젝트 기획안 · 작성과 결재", back };
+    }
+    if (deptId === "budget") {
+      const r = store.orderReport(tool);
+      return { title: r ? store.orderTitle(r) : "물품 주문 보고서", desc: "물품 주문 보고서 · 예산안 결재", back };
+    }
+    const r = store.sportsReport(tool);
+    return { title: r?.title || "체육대회 진행 보고서", desc: "체육대회 진행 보고서 · 결재", back };
+  }
+
   /* 하위 화면 머리 — 「← 부서명」과 도구 이름 */
   function toolHead(dept, tool, backHref) {
     const tools = TOOLS[dept.id] || [];
@@ -208,21 +268,20 @@
       `;
     }
 
-    /* 2) 하위 화면 — 기획안 상세(pl… )는 목록 도구의 하위로 본다 */
-    const isProposal = dept.id === "planning" && /^pl/i.test(tool);
-    const proposal = isProposal ? store.proposal(tool) : null;
-    const toolDef = isProposal
-      ? { id: tool, label: proposal?.title || "프로젝트 기획안", desc: "프로젝트 기획안 · 작성과 결재" }
+    /* 2) 하위 화면 — 문서 한 건(pl… · or… · sr… )은 목록 도구의 하위로 본다 */
+    const doc = resolveDoc(dept.id, tool);
+    const toolDef = doc
+      ? { id: tool, label: doc.title, desc: doc.desc }
       : toolOf(dept.id, tool);
     if (!toolDef) {
       return h`${UI.pageHead({ eyebrow: dept.name, title: "없는 도구예요", sub: "부서 홈에서 도구를 다시 골라 주세요." })}
         <div class="card card-pad">${UI.empty("alert", "이 도구는 없어요", "주소를 확인하거나 부서 홈으로 돌아가 주세요.", `<a class="btn btn-secondary" href="#/dept/${dept.id}">${dept.name} 홈으로</a>`)}</div>`;
     }
 
-    const moduleTab = (MODULE_TAB[dept.id] || {})[tool] || tool;
+    const moduleTab = doc ? tool : (MODULE_TAB[dept.id] || {})[tool] || tool;
 
     return h`
-      ${toolHead(dept, toolDef, isProposal ? `#/dept/${dept.id}/list` : "")}
+      ${toolHead(dept, toolDef, doc ? doc.back : "")}
       ${readOnly ? h`<div class="readonly-bar">${icon("lock")}<div>${store.state.meta.viewYear}학년도 기록을 읽기 전용으로 보고 있어요. 새 기록은 지금 학년도에서만 남길 수 있습니다.</div><button class="btn btn-secondary btn-sm" data-action="year-current">2026학년도로</button></div>` : ""}
       <div class="dept-body">
         ${module ? module.render(moduleTab, dept, { editable, tool }) : UI.empty("layers", "준비 중인 화면입니다")}
