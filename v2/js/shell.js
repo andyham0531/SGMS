@@ -23,7 +23,7 @@
   ];
 
   const COUNCIL_ROUTES = ["council", "messages", "archive", "dept", "admin", "teacher"];
-  const TEACHER_ROUTES = ["teacher-home", "teacher-morning", "teacher", "admin", "dept", "council"];
+  const TEACHER_ROUTES = ["teacher-home", "teacher-morning", "teacher-lunch", "teacher", "admin", "dept", "council"];
   /* 선생님은 어느 화면을 열어도 선생님 메뉴를 본다(학생·학생회 메뉴와 따로). */
   const mode = () => {
     if (store.isTeacher()) return "teacher";
@@ -35,7 +35,7 @@
     { id: "teacher-home", label: "선생님 홈", icon: "home", href: "#/teacher-home" },
     { id: "teacher", label: "승인 · 결재", icon: "checkCircle", href: "#/teacher" },
     { id: "teacher-morning", label: "아침선도 벌점", icon: "sun", href: "#/teacher-morning" },
-    { id: "teacher-lunch", label: "급식선도", icon: "meal", href: "#/council/lunch" },
+    { id: "teacher-lunch", label: "급식선도", icon: "meal", href: "#/teacher-lunch" },
     { id: "messages", label: "메시지", icon: "chat", href: "#/messages/general" },
   ];
 
@@ -47,7 +47,7 @@
     notices: "공지사항", "school-news": "학교 소식", umbrella: "우산 대여", ask: "인권 Ask",
     community: "커뮤니티", "my-record": "내 벌점", archive: "아카이브", teacher: "결재함",
     guide: "서울미술고등학교+ 안내", dept: "부서", admin: "관리자", council: "학생회", messages: "메시지",
-    meals: "오늘의 급식", "teacher-home": "선생님 홈", "teacher-morning": "아침선도 벌점",
+    meals: "오늘의 급식", "teacher-home": "선생님 홈", "teacher-morning": "아침선도 벌점", "teacher-lunch": "급식선도",
   };
   const ADMIN_TITLES = { approvals: "가입 · 인증 승인", members: "구성원 관리", years: "학년도 · 명렬표", roster: "명렬표" };
 
@@ -237,9 +237,11 @@
     const route = S.router.current();
     const pendingUsers = store.pendingUsers().length;
     const docWait = (S.teacher && S.teacher.docWaitCount ? S.teacher.docWaitCount() : { total: 0 }).total;
-    const dueRows = store.morningTargets().filter((r) => r.penalty > 0).length;
+    const dueRows = store.morningPendingRecords().length;
+    const lunchRows = store.lunchList();
+    const lunchDue = lunchRows.filter((r) => Math.floor((r.count || 0) / 2) > 0).length;
     const unread = store.totalUnread();
-    const isLunch = route.name === "council" && route.param === "lunch";
+    const isLunch = route.name === "teacher-lunch";
     const item = (id, label, ic, href, count, active) => h`
       <a class="nav-item ${active ? "is-active" : ""}" href="${href}" aria-current="${active ? "page" : "false"}">
         ${icon(ic)}<span class="nav-label">${label}</span>
@@ -251,7 +253,7 @@
         ${item("teacher-home", "선생님 홈", "home", "#/teacher-home", 0, route.name === "teacher-home")}
         ${item("teacher", "승인 · 결재", "checkCircle", "#/teacher", pendingUsers + docWait, route.name === "teacher")}
         ${item("teacher-morning", "아침선도 벌점", "sun", "#/teacher-morning", dueRows, route.name === "teacher-morning")}
-        ${item("teacher-lunch", "급식선도", "meal", "#/council/lunch", 0, isLunch)}
+        ${item("teacher-lunch", "급식선도", "meal", "#/teacher-lunch", lunchDue, isLunch)}
         ${item("messages", "메시지", "chat", "#/messages/general", unread, route.name === "messages")}
       </div>
       <div class="nav-section">
@@ -284,7 +286,7 @@
       umbrella: "우산 대여", ask: "인권 Ask", community: "커뮤니티", "my-record": "내 벌점", notices: "공지사항",
       council: "학생회 워크스페이스", messages: "메시지", archive: "아카이브", admin: "관리자 콘솔", dept: "부서",
       teacher: "결재함", guide: "서울미술고등학교+ 안내", login: "로그인 · 회원가입", pending: store.me()?.signupRole === "teacher" ? "선생님 가입 승인" : "재학생 인증", welcome: "로그인 · 회원가입",
-      "teacher-home": "선생님 홈", "teacher-morning": "아침선도 벌점",
+      "teacher-home": "선생님 홈", "teacher-morning": "아침선도 벌점", "teacher-lunch": "급식선도",
     };
     const isCouncil = mode() === "council";
     const m = mode();
@@ -409,18 +411,19 @@
     const myDept = store.dept(store.me()?.deptId);
     /* 선생님 탭: 선생님 홈 · 승인/결재 · 아침 벌점 · 급식선도 (학생 메뉴 없음) */
     if (m === "teacher") {
-      const dueRows = store.morningTargets().filter((r) => r.penalty > 0).length;
+      const dueRows = store.morningPendingRecords().length;
       const pendingUsers = store.pendingUsers().length;
       const docWait = (S.teacher && S.teacher.docWaitCount ? S.teacher.docWaitCount() : { total: 0 }).total;
       const route = S.router.current();
+      const lunchDue = store.lunchList().filter((r) => Math.floor((r.count || 0) / 2) > 0).length;
       const items = [
         { id: "teacher-home", label: "홈", icon: "home", href: "#/teacher-home" },
         { id: "messages", label: "메시지", icon: "chat", href: "#/messages/general", count: store.totalUnread() },
         { id: "teacher", label: "승인·결재", icon: "checkCircle", href: "#/teacher", count: pendingUsers + docWait },
         { id: "teacher-morning", label: "아침 벌점", icon: "sun", href: "#/teacher-morning", count: dueRows },
-        { id: "teacher-lunch", label: "급식선도", icon: "meal", href: "#/council/lunch" },
+        { id: "teacher-lunch", label: "급식선도", icon: "meal", href: "#/teacher-lunch", count: lunchDue },
       ];
-      const activeId = route.name === "council" && route.param === "lunch" ? "teacher-lunch" : route.name;
+      const activeId = route.name;
       return h`
         <nav class="bottom-nav" aria-label="하단 메뉴">
           <div class="bottom-nav-inner">

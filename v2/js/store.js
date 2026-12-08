@@ -738,6 +738,10 @@
         .filter((x) => x && (x.count || 0) > 0)
         .sort((a, b) => (b.count || 0) - (a.count || 0) || String(a.studentId).localeCompare(String(b.studentId)));
     },
+    /* 선생님 급식선도 화면이 쓰는 목록 — lunchBoard와 같은 순서(횟수 많은 순) */
+    lunchList() {
+      return this.lunchBoard();
+    },
     lunchEntry(studentId) {
       const id = String(studentId || "").trim();
       return (state.seondo.lunchCounts || {})[id] || null;
@@ -776,7 +780,8 @@
       this.save();
       return cur;
     },
-    /* 벌점 부여 — 2회당 1점, 남는 횟수는 2로 나눈 나머지 */
+    /* 벌점 부여 — 2회당 1점, 남는 횟수는 2로 나눈 나머지.
+       부여한 벌점은 학생의 「내 벌점」에 보이도록 오늘 날짜의 「급식」 기록으로 남긴다. */
     lunchGrant(studentId) {
       const id = String(studentId || "").trim();
       const cur = (state.seondo.lunchCounts || {})[id];
@@ -786,13 +791,25 @@
       if (penalty === 0) return { ok: false, reason: "벌점이 아직 없어요. 2회 이상이어야 1점입니다." };
       const remain = count % 2;
       const name = cur.studentName;
+      const now = new Date().toISOString();
+      const today = U.ymd(new Date());
+      state.seondo.records = state.seondo.records || [];
+      let rec = state.seondo.records.find(
+        (r) => String(r.studentId || "").trim() === id && r.type === "급식" && r.date === today
+      );
+      if (!rec) {
+        rec = { id: U.uid("r"), studentId: id, name, type: "급식", count: 0, points: 0, date: today, createdAt: now };
+        state.seondo.records.unshift(rec);
+      }
+      rec.count = (Number(rec.count) || 0) + penalty * 2;
+      rec.points = (Number(rec.points) || 0) + penalty;
       if (remain === 0) delete state.seondo.lunchCounts[id];
       else {
         cur.count = remain;
-        cur.lastAt = new Date().toISOString();
+        cur.lastAt = now;
       }
       this.save();
-      return { ok: true, penalty, remain, name };
+      return { ok: true, penalty, remain, name, record: rec };
     },
     lunchClear() {
       state.seondo.lunchCounts = {};
@@ -832,6 +849,44 @@
     morningClear() {
       state.seondo.morningRecords = [];
       this.save();
+    },
+
+    /* ── 기록 한 건에 벌점 바로 부여 (선생님 · 아침선도 기록 목록) ──
+       아침선도 기록의 점수가 곧 벌점이다(정복미착용 1점 · 사복착용 2점).
+       「벌점 부여」를 누르면 확인·대기 없이 그 점수를 seondo.records 에
+       오늘 날짜의 「아침」 벌점으로 더하고, 그 기록에 settledAt 을 찍는다.
+       부여한 기록은 목록에서 「부여됨」으로 남아 다시 부여되지 않는다. */
+    morningGrantRecord(recordId) {
+      const rec = (state.seondo.morningRecords || []).find((r) => r.id === recordId);
+      if (!rec) return { ok: false, reason: "기록을 찾을 수 없어요." };
+      if (rec.settledAt) return { ok: false, reason: "이미 벌점을 부여한 기록이에요." };
+      const pts = Number(rec.score) || 0;
+      const id = String(rec.studentId || "").trim();
+      const name = rec.studentName || this.nameOf(id) || id;
+      if (!(pts > 0)) return { ok: false, reason: "부여할 점수가 없는 기록이에요." };
+      const now = new Date().toISOString();
+      const today = U.ymd(new Date());
+      state.seondo.records = state.seondo.records || [];
+      let p = state.seondo.records.find(
+        (r) => String(r.studentId || "").trim() === id && r.type === "아침" && r.date === today
+      );
+      if (!p) {
+        p = { id: U.uid("r"), studentId: id, name, type: "아침", count: 0, points: 0, date: today, createdAt: now };
+        state.seondo.records.unshift(p);
+      }
+      p.name = p.name || name;
+      p.count = (Number(p.count) || 0) + 1;
+      p.points = (Number(p.points) || 0) + pts;
+      rec.settledAt = now;
+      rec.settledRecordId = p.id;
+      this.save();
+      return { ok: true, name, points: pts, record: p };
+    },
+    /* 아직 벌점을 부여하지 않은 기록 — 선생님 화면·배지용 */
+    morningPendingRecords() {
+      return (state.seondo.morningRecords || []).filter(
+        (r) => !r.settledAt && (Number(r.score) || 0) > 0
+      );
     },
 
     /* ── 아침선도 벌점 (선생님 · 나이스 입력용) ───────────────

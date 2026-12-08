@@ -24,14 +24,14 @@
 
   const COUNCIL_ROUTES = ["council", "messages", "archive", "dept", "admin", "teacher"];
   /* 선생님 전용 화면 — 로그인·승인과 별개로 「선생님 계정」만 열린다. */
-  const TEACHER_ROUTES = ["teacher-home", "teacher-morning"];
+  const TEACHER_ROUTES = ["teacher-home", "teacher-morning", "teacher-lunch"];
   const TITLES = {
     home: "학생 홈", meals: "오늘의 급식", timetable: "시간표", calendar: "학사일정",
     umbrella: "우산 대여", ask: "인권 Ask", community: "커뮤니티", "my-record": "내 벌점", notices: "공지사항",
     "school-news": "학교 소식",
     council: "학생회 워크스페이스", messages: "메시지", archive: "아카이브",
     admin: "관리자 콘솔", teacher: "결재함", guide: "서울미술고등학교+ 안내",
-    "teacher-home": "선생님 홈", "teacher-morning": "아침선도 벌점",
+    "teacher-home": "선생님 홈", "teacher-morning": "아침선도 벌점", "teacher-lunch": "급식선도",
     login: "로그인", welcome: "로그인", pending: "승인 대기",
   };
 
@@ -87,6 +87,7 @@
     if (route.name === "archive") return S.views.archive();
     if (route.name === "teacher-home") return S.views.teacherHome();
     if (route.name === "teacher-morning") return S.views.teacherMorning();
+    if (route.name === "teacher-lunch") return S.views.teacherLunch();
     if (route.name === "teacher") return S.views.teacher();
     if (route.name === "dept") return S.views.dept(route.param, route.tab);
     if (route.name === "admin") return route.param === "roster" ? S.views.adminRoster() : S.views.admin(route.param);
@@ -1979,18 +1980,13 @@
   };
   A["morning-give"] = (arg) => {
     if (!store.isTeacher()) return UI.toast("선생님 계정만 벌점을 부여할 수 있어요", "warn");
-    const row = store.morningRow(arg);
-    if (!row || row.penalty < 1) return UI.toast("부여할 벌점이 없어요", "warn");
-    UI.confirm({
-      title: `${row.name} · 벌점 ${row.penalty}점을 부여할까요?`,
-      desc: `아침선도 ${row.count}회 중 ${row.penalty * 2}회를 정산해 ${row.penalty}점을 부여합니다. 학생의 「내 벌점」에 바로 보입니다.`,
-      confirmLabel: "벌점 부여",
-      onConfirm() {
-        const res = store.giveMorningPenalty(arg);
-        S.app.refresh();
-        UI.toast(res.ok ? `${res.name} · 벌점 ${res.penalty}점을 부여했어요` : res.reason, res.ok ? "ok" : "warn");
-      },
-    });
+    /* 기록 한 건에 바로 부여 — 확인 창·대기 단계 없음 */
+    const res = store.morningGrantRecord(arg);
+    S.app.refresh();
+    UI.toast(
+      res.ok ? `${res.name} · 벌점 ${res.points}점을 부여했어요` : res.reason,
+      res.ok ? "ok" : "warn"
+    );
   };
   A["morning-neis"] = (arg) => {
     if (!store.isTeacher()) return UI.toast("선생님 계정만 체크할 수 있어요", "warn");
@@ -2005,17 +2001,17 @@
     UI.toast(res.ok ? `${res.name} · 나이스 입력을 다시 대기로 돌렸어요` : res.reason, res.ok ? "ok" : "warn");
   };
   A["morning-copy"] = () => {
-    const rows = store.morningTargets();
-    if (!rows.length) return UI.toast("복사할 명단이 없어요", "warn");
+    const rows = store.morningList();
+    if (!rows.length) return UI.toast("복사할 기록이 없어요", "warn");
     const text = S.teacher.copyTextOf(rows);
     copyText(text).then(
-      () => UI.toast(`${rows.length}명 명단을 복사했어요 · 엑셀·메모에 붙여 넣으세요`),
+      () => UI.toast(`${rows.length}건 기록을 복사했어요 · 엑셀·메모에 붙여 넣으세요`),
       () => UI.toast("복사하지 못했어요. 인쇄로 남겨 주세요", "warn")
     );
   };
   A["morning-print"] = () => {
     if (!store.isTeacher()) return UI.toast("선생님 계정만 인쇄할 수 있어요", "warn");
-    S.teacher.printSheet(store.morningTargets());
+    S.teacher.printSheet(store.morningList());
   };
 
   /* ── 급식선도 기록 (원본 SGMS lunch.html 그대로) ─────── */
@@ -2054,23 +2050,14 @@
     }
   };
   A["lunch-grant"] = (arg) => {
+    /* 확인 창 없이 바로 부여 — 학생 「내 벌점」에 즉시 반영된다. */
     const entry = store.lunchEntry(arg);
     if (!entry) return;
-    const penalty = Math.floor((entry.count || 0) / 2);
-    if (penalty === 0) return UI.toast("2회 이상이어야 벌점 1점을 부여할 수 있어요", "warn");
-    const remain = (entry.count || 0) % 2;
-    UI.confirm({
-      title: `${entry.studentName} 학생에게 벌점 ${penalty}점을 부여할까요?`,
-      desc: `처리 후 남는 횟수는 ${remain}회입니다.`,
-      confirmLabel: "부여",
-      onConfirm() {
-        const res = store.lunchGrant(arg);
-        if (!res.ok) return UI.toast(res.reason, "warn");
-        if (res.remain === 0) S.ui.lunchSel = null;
-        S.app.refresh();
-        UI.toast(`${res.name} · 벌점 ${res.penalty}점을 부여했어요 (남은 ${res.remain}회)`);
-      },
-    });
+    const res = store.lunchGrant(arg);
+    if (!res.ok) return UI.toast(res.reason, "warn");
+    if (res.remain === 0) S.ui.lunchSel = null;
+    S.app.refresh();
+    UI.toast(`${res.name} · 벌점 ${res.penalty}점을 부여했어요${res.remain ? ` (남은 ${res.remain}회)` : ""}`);
   };
   A["lunch-clear"] = () => {
     UI.modal({
