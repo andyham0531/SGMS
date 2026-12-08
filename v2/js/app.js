@@ -280,6 +280,12 @@
     S.ui.sportsReportId = arg;
     S.app.refresh();
   };
+  /* 결재함에서 그 보고서를 골라 보고서 화면으로 바로 간다. */
+  A["sports-report-open"] = (arg) => {
+    if (!store.sportsReport(arg)) return UI.toast("보고서를 찾을 수 없어요", "warn");
+    S.ui.sportsReportId = arg;
+    S.router.go("dept/sports/report");
+  };
   A["sports-report-new"] = () => {
     const rep = store.addSportsReport();
     S.ui.sportsReportId = rep.id;
@@ -1848,6 +1854,75 @@
     UI.toast("인쇄 창에서 'PDF로 저장'을 고르면 파일로 받을 수 있어요");
     setTimeout(() => window.print(), 150);
   };
+  /* 예산안을 선생님 결재함으로 — 제출하면 결재함 「검토 대기」에 바로 뜬다. */
+  A["order-submit"] = (arg) => {
+    const rep = store.orderReport(arg);
+    if (!rep) return;
+    if (!(rep.rows || []).length) return UI.toast("주문할 항목을 먼저 적어 주세요", "warn");
+    const total = store.orderReportTotal(rep);
+    UI.confirm({
+      title: "예산안을 선생님께 제출할까요?",
+      desc: `「${store.orderTitle(rep)}」 총액 ${U.won(total)}원이 결재함으로 올라갑니다. 승인 전까지는 다시 고칠 수 있어요.`,
+      confirmLabel: "제출",
+      onConfirm() {
+        store.submitOrderReport(arg);
+        S.app.refresh();
+        UI.toast("선생님께 예산안을 제출했어요");
+      },
+    });
+  };
+  A["order-review"] = (arg) => {
+    const [id, preset] = String(arg).split("|");
+    const rep = store.orderReport(id);
+    if (!rep) return;
+    const rows = rep.rows || [];
+    const pr = rep.proposalId ? store.proposal(rep.proposalId) : null;
+    const last = (rep.feedback || []).filter((f) => f.decision === "revision").slice(-1)[0];
+    UI.modal({
+      title: `${store.orderTitle(rep)} 결재`,
+      desc: preset === "revision"
+        ? "고칠 부분을 적어 수정 요청을 보냅니다. 예산안 내용은 위 표에서 확인하세요."
+        : "예산안 내용을 확인하고 승인하거나 수정을 요청합니다.",
+      size: "modal-lg",
+      body: h`
+        <div class="review-meta">${["총무부", `품목 ${rows.length}개`, `총액 ${U.won(store.orderReportTotal(rep))}원`].join(" · ")}</div>
+        ${pr ? h`<p class="muted" style="font-size:12px;margin-top:6px">연결 기획안 · ${pr.title}</p>` : ""}
+        <div class="table-wrap mt-12">
+          <table class="table">
+            <thead><tr><th>no.</th><th>내용</th><th>옵션</th><th class="num">수량</th><th class="num">단가</th><th class="num">배송비</th><th class="num">합계</th></tr></thead>
+            <tbody>
+              ${rows.length ? rows.map((r, i) => h`
+                <tr>
+                  <td>${i + 1}</td>
+                  <td class="t-strong">${r.name || "—"}</td>
+                  <td>${r.option || ""}</td>
+                  <td class="num">${U.won(r.qty)}</td>
+                  <td class="num">${U.won(r.unit)}</td>
+                  <td class="num">${U.won(r.ship)}</td>
+                  <td class="num">${U.won(store.orderRowTotal(r))}</td>
+                </tr>`) : h`<tr><td colspan="7" class="faint">담긴 항목이 없어요.</td></tr>`}
+            </tbody>
+          </table>
+        </div>
+        <div class="field mt-16">
+          <label class="label" for="orderReviewText">피드백 <span class="faint" style="font-weight:500">(수정 요청 시 필수 · 승인 시 선택)</span></label>
+          <textarea class="textarea" id="orderReviewText" placeholder="예: 배송비를 품목별로 나눠 적어 주세요.">${last ? last.text : ""}</textarea>
+        </div>`,
+      footer: h`
+        <button class="btn btn-secondary" data-modal-close="1">취소</button>
+        <button class="btn btn-secondary" data-action="order-review-save" data-arg="${rep.id}|revision">수정 요청</button>
+        <button class="btn" data-action="order-review-save" data-arg="${rep.id}|approved">승인</button>`,
+    });
+  };
+  A["order-review-save"] = (arg) => {
+    const [id, decision] = String(arg).split("|");
+    const text = (U.byId("orderReviewText")?.value || "").trim();
+    if (decision !== "approved" && !text) return UI.toast("수정 요청에는 피드백을 남겨 주세요", "warn");
+    store.reviewOrderReport(id, decision, text);
+    UI.closeModal();
+    S.app.refresh();
+    UI.toast(decision === "approved" ? "예산안을 승인했어요" : "수정 요청을 보냈어요");
+  };
 
   /* ── 문예부 · 홍보부 포스터 ───────────────────────────── */
   A["poster-open"] = (arg) => S.views.posterModal(arg);
@@ -1942,6 +2017,50 @@
   A["proposal-print"] = () => {
     UI.toast("인쇄 창에서 'PDF로 저장'을 고르면 파일로 받을 수 있어요");
     setTimeout(() => window.print(), 150);
+  };
+  /* 기획안 문서(.doc) 내려받기 — 승인 완료(잠금) 상태에서도 받을 수 있다. */
+  A["proposal-doc"] = (arg) => {
+    const p = store.proposal(arg);
+    if (!p) return UI.toast("기획서를 찾을 수 없어요", "warn");
+    S.exportProposalDoc(p);
+    UI.toast("기획안 문서(.doc)를 내려받았어요");
+  };
+  /* 문서 한 장 인쇄 — 결재함처럼 그 문서 화면이 아닌 곳에서도 같은 서식으로 인쇄한다. */
+  const openDocPrintSheet = (kind, id) => {
+    let title = "";
+    let doc = "";
+    if (kind === "proposal") {
+      const p = store.proposal(id);
+      if (!p) return UI.toast("기획서를 찾을 수 없어요", "warn");
+      title = p.title;
+      doc = S.proposalDocMarkup(S.proposalDocFields(p));
+    } else if (kind === "order") {
+      const rep = store.orderReport(id);
+      if (!rep) return UI.toast("예산안을 찾을 수 없어요", "warn");
+      title = store.orderTitle(rep);
+      doc = S.orderDocMarkup(rep);
+    } else return;
+    UI.modal({
+      title,
+      desc: "인쇄 창에서 'PDF로 저장'을 고르면 파일로 받을 수 있어요.",
+      size: "modal-lg",
+      className: "doc-print-modal",
+      body: h`<div class="doc-print-sheet">${doc}</div>`,
+      footer: h`
+        <button class="btn btn-secondary" data-modal-close="1">닫기</button>
+        <button class="btn" data-action="doc-print-run">${icon("file")} 인쇄 / PDF</button>`,
+    });
+  };
+  A["doc-print-sheet"] = (arg) => {
+    const [kind, id] = String(arg).split("|");
+    openDocPrintSheet(kind, id);
+  };
+  A["doc-print-run"] = () => {
+    document.body.classList.add("is-print-doc");
+    setTimeout(() => {
+      window.print();
+      document.body.classList.remove("is-print-doc");
+    }, 120);
   };
   A["proposal-submit"] = (arg) => {
     const p = store.proposal(arg);

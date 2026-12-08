@@ -325,7 +325,154 @@
 
   /* ============================================================
      선생님 · 관리자 결재함
+     표시 순서는 정해 둔 그대로 고정한다 —
+     ① 기획안 → ② 예산안 → ③ 포스터 → ④ 체육대회 보고서.
+     검토 대기 · 처리 완료 어느 탭에서든 섹션을 이 순서로 놓는다.
      ============================================================ */
+  const REVIEW_ORDER = ["proposal", "order", "poster", "sports"];
+
+  function reviewSectionHead(title, sub, count) {
+    return h`
+      <div class="sec-head mt-20">
+        <div><h2>${title}</h2><div class="sec-sub">${sub}</div></div>
+        <span class="badge badge-neutral">${count}건</span>
+      </div>`;
+  }
+
+  /* ① 기획안 카드 — 보기 · 문서 내려받기(.doc) · 인쇄 · 승인/수정 요청 */
+  function proposalReviewCard(p) {
+    const owner = store.user(p.ownerId);
+    const dept = store.dept(p.deptId);
+    /* 빈 값(장소 미정 등)은 빼고 점(·)으로 잇는다 — 끝에 · 가 남지 않게. */
+    const meta = [
+      dept?.name || "기획부",
+      owner?.name || "—",
+      `${U.dateLabel(p.eventDate)} ${U.dday(p.eventDate)}`.trim(),
+      p.place,
+    ].filter((t) => String(t || "").trim());
+    return h`
+      <article class="review-card">
+        <div class="review-top">
+          <div>
+            <div class="row gap-8" style="flex-wrap:wrap">
+              <h3 class="review-title">${p.title}</h3>
+              ${UI.badge(p.status === "submitted" ? "submitted" : p.status === "approved" ? "approvedDoc" : p.status === "revision" ? "revision" : "draft")}
+            </div>
+            <div class="review-meta">
+              ${meta.map((t, i) => h`${i ? h`<span class="dot-sep">·</span>` : ""}<span>${t}</span>`)}
+            </div>
+          </div>
+          <a class="btn btn-secondary btn-sm" href="#/dept/planning/${p.id}">기획서 보기</a>
+        </div>
+        <p class="review-summary">${p.summary}</p>
+        ${p.feedback.length ? h`
+          <div class="fb-inline">
+            <b>최근 피드백</b>
+            <span>${p.feedback[p.feedback.length - 1].text}</span>
+          </div>` : ""}
+        <div class="review-foot">
+          <span class="faint" style="font-size:11px">${p.submittedAt ? U.relative(p.submittedAt) + " 제출" : "임시 저장"}</span>
+          <span class="grow"></span>
+          <button class="btn btn-secondary btn-sm" data-action="proposal-doc" data-arg="${p.id}">${icon("download")} 내려받기 (.doc)</button>
+          <button class="btn btn-secondary btn-sm" data-action="doc-print-sheet" data-arg="proposal|${p.id}">${icon("file")} 인쇄</button>
+          ${p.status === "submitted" ? h`
+            <button class="btn btn-secondary btn-sm" data-action="proposal-review" data-arg="${p.id}|revision">수정 요청</button>
+            <button class="btn btn-sm" data-action="proposal-review" data-arg="${p.id}|approved">승인</button>` : h`
+            <span class="badge badge-neutral">처리 완료</span>`}
+        </div>
+      </article>`;
+  }
+
+  /* ② 예산안 카드 — 엑셀용 CSV · 인쇄 · 검토(승인 / 수정 요청) */
+  function orderReviewCard(rep) {
+    const pr = rep.proposalId ? store.proposal(rep.proposalId) : null;
+    const st = store.orderStatus(rep);
+    const [label, , tone] = store.submissionStatus("order", st);
+    const rows = rep.rows || [];
+    const last = (rep.feedback || []).filter((f) => String(f.text || "").trim()).slice(-1)[0];
+    const meta = [
+      "총무부",
+      `품목 ${rows.length}개`,
+      `총액 ${U.won(store.orderReportTotal(rep))}원`,
+      pr ? `연결 기획안 ${pr.title}` : "",
+    ].filter(Boolean);
+    return h`
+      <article class="review-card" data-kind="order">
+        <div class="review-top">
+          <div>
+            <div class="row gap-8" style="flex-wrap:wrap">
+              <h3 class="review-title">${store.orderTitle(rep)}</h3>
+              <span class="badge ${tone}">${label}</span>
+            </div>
+            <div class="review-meta">
+              <span>${meta[0]}</span>
+              ${meta.slice(1).map((t) => h`<span class="dot-sep">·</span><span>${t}</span>`)}
+            </div>
+          </div>
+          <button class="btn btn-secondary btn-sm" data-action="budget-open-report" data-arg="${rep.id}">예산안 열기</button>
+        </div>
+        ${rows.length ? h`
+          <div class="orpt-mini mt-8">
+            ${rows.slice(0, 4).map((r, i) => h`
+              <span class="orpt-mini-item">${i + 1}. ${r.name || "이름 없음"}${r.option ? " · " + r.option : ""} × ${U.won(r.qty)} · ${U.won(store.orderRowTotal(r))}원</span>`)}
+            ${rows.length > 4 ? h`<span class="faint" style="font-size:11px">외 ${rows.length - 4}개 항목</span>` : ""}
+          </div>` : h`<p class="faint" style="font-size:11.5px">아직 담긴 항목이 없어요.</p>`}
+        ${last ? h`
+          <div class="fb-inline">
+            <b>최근 피드백</b>
+            <span>${last.text}</span>
+          </div>` : ""}
+        <div class="review-foot">
+          <span class="faint" style="font-size:11px">${rep.submittedAt ? U.relative(rep.submittedAt) + " 제출" : U.relative(rep.updatedAt) + " 수정"}</span>
+          <span class="grow"></span>
+          <button class="btn btn-secondary btn-sm" data-action="order-csv" data-arg="${rep.id}">${icon("download")} 엑셀 CSV</button>
+          <button class="btn btn-secondary btn-sm" data-action="doc-print-sheet" data-arg="order|${rep.id}">${icon("file")} 인쇄</button>
+          ${st === "submitted" ? h`
+            <button class="btn btn-secondary btn-sm" data-action="order-review" data-arg="${rep.id}|revision">수정 요청</button>
+            <button class="btn btn-sm" data-action="order-review" data-arg="${rep.id}|approved">승인</button>` : h`
+            <span class="badge badge-neutral">처리 완료</span>`}
+        </div>
+      </article>`;
+  }
+
+  /* ③ 포스터 — 처리 완료된 포스터 한 줄 */
+  function posterReviewRow(p) {
+    const author = store.user(p.requestedBy || p.designerId);
+    const ok = p.status === "approved" || p.status === "final";
+    return h`
+      <div class="list-row review-row">
+        <span class="mini-dept-ic" style="width:30px;height:30px" data-dept="arts">${icon("palette")}</span>
+        <div class="main">
+          <div class="title">${p.title || "이름 없는 포스터"}</div>
+          <div class="sub">${[p.event || "행사 미지정", author?.name || "—", p.reviewedAt ? U.relative(p.reviewedAt) + " 결재" : ""].filter(Boolean).join(" · ")}</div>
+        </div>
+        <div class="end">
+          <span class="badge ${ok ? "badge-ok" : "badge-danger"}">${ok ? "승인" : "반려"}</span>
+          <button class="btn btn-secondary btn-sm" data-action="poster-download" data-arg="${p.id}">${icon("download")} 내려받기</button>
+          <button class="btn btn-secondary btn-sm" data-action="poster-view" data-arg="${p.id}">보기</button>
+        </div>
+      </div>`;
+  }
+
+  /* ④ 체육대회 보고서 한 줄 */
+  function sportsReviewRow(r, { waiting = false } = {}) {
+    const ok = r.status === "approved";
+    return h`
+      <div class="list-row review-row">
+        <span class="mini-dept-ic" style="width:30px;height:30px" data-dept="sports">${icon("doc")}</span>
+        <div class="main">
+          <div class="title">${r.title}</div>
+          <div class="sub">${[U.dateLabel(r.date), r.place, (r.order || []).length + "단계", (r.events || []).length + "종목"].filter(Boolean).join(" · ")}</div>
+        </div>
+        <div class="end">
+          ${waiting ? "" : h`<span class="badge ${ok ? "badge-ok" : "badge-warn"}">${ok ? "승인" : "수정 요청"}</span>`}
+          <button class="btn btn-secondary btn-sm" data-action="sports-report-html" data-arg="${r.id}">${icon("download")} 파일</button>
+          <button class="btn btn-secondary btn-sm" data-action="sports-report-open" data-arg="${r.id}">보고서 보기</button>
+          ${waiting ? h`<button class="btn btn-sm" data-action="sports-report-review" data-arg="${r.id}">검토</button>` : ""}
+        </div>
+      </div>`;
+  }
+
   S.views.teacher = function () {
     const me = store.me();
     if (!me || me.status !== "approved") return S.views.council();
@@ -337,19 +484,27 @@
     const route = S.router.current();
     const tab = route.tab || route.param || "inbox";
     const isExec = store.isExecOfficer();
+
     const proposals = store.state.planning.proposals;
-    const submitted = proposals.filter((p) => p.status === "submitted");
-    const done = proposals.filter((p) => ["approved", "revision"].includes(p.status));
+    const proposalsWaiting = proposals.filter((p) => p.status === "submitted");
+    const proposalsDone = proposals.filter((p) => ["approved", "revision"].includes(p.status));
     const drafts = proposals.filter((p) => p.status === "draft");
-    const list = tab === "done" ? done : tab === "drafts" ? drafts : submitted;
-    /* 검토 대기 = 기획서 + 문예부 포스터 + 체육부 진행 보고서.
-       (부서 도구에서 올린 것도 같은 결재함에서 보여야 「검토 대기에 없다」는 일이 없다.) */
-    const pendingPosters = store.pendingPosters();
-    const pendingSports = store.pendingSportsReports();
-    const waitCount = submitted.length + pendingPosters.length + pendingSports.length;
+
+    const orders = store.orderReports();
+    const ordersWaiting = orders.filter((r) => store.orderStatus(r) === "submitted");
+    const ordersDone = orders.filter((r) => ["approved", "revision"].includes(store.orderStatus(r)));
+
+    const postersWaiting = store.pendingPosters();
+    const postersDone = store.posters().filter((p) => ["approved", "rejected", "final"].includes(p.status));
+
+    const sportsWaiting = store.pendingSportsReports();
+    const sportsDone = store.sportsReports().filter((r) => ["approved", "revision"].includes(r.status));
+
+    const waitCount = proposalsWaiting.length + ordersWaiting.length + postersWaiting.length + sportsWaiting.length;
+    const doneCount = proposalsDone.length + ordersDone.length + postersDone.length + sportsDone.length;
     const tabDefs = [
       ["inbox", "검토 대기", waitCount],
-      ["done", "처리 완료", done.length],
+      ["done", "처리 완료", doneCount],
       ["drafts", "임시 저장", drafts.length],
     ];
     if (isExec) tabDefs.push(["submissions", "전 부서 제출물", store.submissions().length]);
@@ -359,8 +514,8 @@
         eyebrow: "학생회 워크스페이스",
         title: "결재함",
         sub: isExec
-          ? "모든 부서의 기획안·보고서·포스터·예산안을 확인하고 검토 의견을 남깁니다."
-          : "기획부가 올린 행사 기획서를 확인하고 승인·피드백을 남깁니다.",
+          ? "기획안 · 예산안 · 포스터 · 체육대회 보고서를 이 순서로 확인하고 검토 의견을 남깁니다."
+          : "기획부 기획안과 총무부 예산안을 확인하고 승인·피드백을 남깁니다.",
         actions: h`<span class="badge badge-info">${store.isTeacher() ? "교사 계정" : isExec ? "회장단 · 관리자" : "관리자 미리보기"}</span>`,
       })}
       <div class="tabs mt-20">
@@ -375,95 +530,55 @@
       return h`${head}${S.views.execSubmissionsPanel({ compact: true })}`;
     }
 
+    /* 탭별 목록 — 섹션은 언제나 정해진 순서로만 놓는다. */
+    const lists = tab === "done"
+      ? { proposal: proposalsDone, order: ordersDone, poster: postersDone, sports: sportsDone }
+      : tab === "drafts"
+        ? { proposal: drafts, order: [], poster: [], sports: [] }
+        : { proposal: proposalsWaiting, order: ordersWaiting, poster: postersWaiting, sports: sportsWaiting };
+    const shown = REVIEW_ORDER.reduce((n, k) => n + lists[k].length, 0);
+
+    const emptyCard = h`<div class="card card-pad">${UI.empty(
+      "checkCircle",
+      tab === "done" ? "처리한 결재가 아직 없어요" : tab === "drafts" ? "임시 저장한 기획안이 없어요" : "처리할 결재가 없어요",
+      tab === "done"
+        ? "승인·수정 요청한 기획안과 예산안이 이곳에 순서대로 쌓입니다."
+        : tab === "drafts"
+          ? "기획부에서 작성 중인 기획안이 이곳에 보입니다."
+          : "새 기획안이나 예산안이 제출되면 이곳에 표시됩니다."
+    )}</div>`;
+
+    const sections = [
+      lists.proposal.length ? h`
+        ${reviewSectionHead("기획안", "기획부가 올린 「프로젝트 기획안」입니다. 문서 내려받기(.doc)와 인쇄는 승인 전후 언제든 됩니다.", lists.proposal.length)}
+        <div class="stack-16">${lists.proposal.map(proposalReviewCard)}</div>` : "",
+      lists.order.length ? h`
+        ${reviewSectionHead("예산안", "총무부가 올린 물품 주문 보고서(예산안)입니다. 승인 전후로 CSV·인쇄를 바로 받을 수 있습니다.", lists.order.length)}
+        <div class="stack-16">${lists.order.map(orderReviewCard)}</div>` : "",
+      lists.poster.length ? h`
+        ${reviewSectionHead("포스터", "문예부가 올린 포스터입니다. 승인·반려는 선생님만 할 수 있고, 다른 부서는 확인·내려받기만 합니다.", lists.poster.length)}
+        ${tab === "inbox"
+          ? h`<section class="card teacher-approve"><div class="card-body" style="padding-top:10px"><div class="stack-12">${lists.poster.map(S.posterApprovalCard)}</div></div></section>`
+          : h`<section class="card"><div class="card-body" style="padding-top:6px">${lists.poster.map((p) => posterReviewRow(p))}</div></section>`}` : "",
+      lists.sports.length ? h`
+        ${reviewSectionHead("체육대회 보고서", "체육부가 올린 대회 운영 보고서입니다. 파일로 내려받아 그대로 쓸 수 있습니다.", lists.sports.length)}
+        <section class="card"><div class="card-body" style="padding-top:6px">
+          ${lists.sports.map((r) => sportsReviewRow(r, { waiting: tab !== "done" }))}
+        </div></section>` : "",
+    ].filter(Boolean);
+
     return h`
       ${head}
 
-      ${tab === "inbox" && pendingPosters.length ? h`
-        <div class="sec-head mt-20">
-          <div><h2>포스터 승인 대기</h2><div class="sec-sub">문예부가 올린 포스터입니다. 승인·반려는 선생님만 할 수 있고, 다른 부서는 확인·내려받기만 합니다.</div></div>
-          <span class="badge badge-info">${pendingPosters.length}건</span>
-        </div>
-        <section class="card teacher-approve">
-          <div class="card-body" style="padding-top:10px">
-            <div class="stack-12">${pendingPosters.map(S.posterApprovalCard)}</div>
-          </div>
-        </section>` : ""}
-
-      ${tab === "inbox" && pendingSports.length ? h`
-        <div class="sec-head mt-20">
-          <div><h2>체육부 진행 보고서</h2><div class="sec-sub">체육대회 운영 계획을 확인하고 승인합니다.</div></div>
-          <span class="badge badge-info">${pendingSports.length}건</span>
-        </div>
-        <section class="card">
-          <div class="card-body" style="padding-top:6px">
-            ${pendingSports.map((r) => h`
-              <div class="list-row">
-                <span class="mini-dept-ic" style="width:30px;height:30px" data-dept="sports">${icon("doc")}</span>
-                <div class="main">
-                  <div class="title">${r.title}</div>
-                  <div class="sub">${[U.dateLabel(r.date), r.place, (r.order || []).length + "단계", (r.events || []).length + "종목"].filter(Boolean).join(" · ")}</div>
-                </div>
-                <div class="end">
-                  <a class="btn btn-secondary btn-sm" href="#/dept/sports/report">보고서 보기</a>
-                  <button class="btn btn-sm" data-action="sports-report-review" data-arg="${r.id}">검토</button>
-                </div>
-              </div>`)}
-          </div>
-        </section>` : ""}
       <div class="split-main mt-16">
         <div class="stack-16">
-          ${list.length === 0 ? h`<div class="card card-pad">${UI.empty(
-            "checkCircle",
-            tab === "inbox" && (pendingPosters.length || pendingSports.length) ? "기획서는 대기 중이 없어요" : "처리할 기획서가 없어요",
-            tab === "inbox" && (pendingPosters.length || pendingSports.length)
-              ? "포스터·체육 보고서 결재는 위에서 처리할 수 있어요."
-              : "새 기획서가 제출되면 이곳에 표시됩니다."
-          )}</div>` : list.map((p) => {
-            const owner = store.user(p.ownerId);
-            const dept = store.dept(p.deptId);
-            /* 빈 값(장소 미정 등)은 빼고 점(·)으로 잇는다 — 끝에 · 가 남지 않게. */
-            const meta = [
-              dept?.name || "기획부",
-              owner?.name || "—",
-              `${U.dateLabel(p.eventDate)} ${U.dday(p.eventDate)}`.trim(),
-              p.place,
-            ].filter((t) => String(t || "").trim());
-            return h`
-              <article class="review-card">
-                <div class="review-top">
-                  <div>
-                    <div class="row gap-8" style="flex-wrap:wrap">
-                      <h3 class="review-title">${p.title}</h3>
-                      ${UI.badge(p.status === "submitted" ? "submitted" : p.status === "approved" ? "approvedDoc" : p.status === "revision" ? "revision" : "draft")}
-                    </div>
-                    <div class="review-meta">
-                      ${meta.map((t, i) => h`${i ? h`<span class="dot-sep">·</span>` : ""}<span>${t}</span>`)}
-                    </div>
-                  </div>
-                  <a class="btn btn-secondary btn-sm" href="#/dept/planning/${p.id}">기획서 보기</a>
-                </div>
-                <p class="review-summary">${p.summary}</p>
-                ${p.feedback.length ? h`
-                  <div class="fb-inline">
-                    <b>최근 피드백</b>
-                    <span>${p.feedback[p.feedback.length - 1].text}</span>
-                  </div>` : ""}
-                <div class="review-foot">
-                  <span class="faint" style="font-size:11px">${p.submittedAt ? U.relative(p.submittedAt) + " 제출" : "임시 저장"}</span>
-                  <span class="grow"></span>
-                  ${p.status === "submitted" ? h`
-                    <button class="btn btn-secondary btn-sm" data-action="proposal-review" data-arg="${p.id}|revision">수정 요청</button>
-                    <button class="btn btn-sm" data-action="proposal-review" data-arg="${p.id}|approved">승인</button>` : h`
-                    <span class="badge badge-neutral">처리 완료</span>`}
-                </div>
-              </article>`;
-          })}
+          ${shown ? sections : emptyCard}
 
           <section class="card card-pad">
             <div class="kicker">결재 처리 기준</div>
             <ul class="rule-list mt-8">
               <li>안전 인원과 우천 대비가 적혀 있는지 확인</li>
-              <li>예산이 배정 범위 안에 있는지 확인</li>
+              <li>예산이 배정 범위 안에 있는지, 품목·수량이 맞는지 확인</li>
               <li>수정 요청 시 <b>구체적인 항목</b>을 적어 주세요</li>
               <li>승인 후에는 읽기 전용으로 보관됩니다</li>
             </ul>
@@ -482,7 +597,7 @@
                 </a>`)}
             </div>
           </section>
-          <div class="callout">${icon("lock")}<div>선생님 계정은 기획서 열람·승인과 부서 현황만 볼 수 있고, 학생 개인 기록(벌점·우산 이력)은 열람하지 않습니다.</div></div>
+          <div class="callout">${icon("lock")}<div>선생님 계정은 기획서·예산안 열람·승인과 부서 현황만 볼 수 있고, 학생 개인 기록(벌점·우산 이력)은 열람하지 않습니다.</div></div>
         </div>
       </div>
     `;

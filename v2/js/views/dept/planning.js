@@ -28,6 +28,125 @@
     return 3;
   }
 
+  /* ── 공식 「프로젝트 기획안」 한 장 ─────────────────────
+     화면 미리보기 · 인쇄 / PDF · .doc 내려받기가 모두 이 값 하나를 쓴다. */
+  const kd = (ymd) => {
+    if (!ymd) return "";
+    const [y, m, d] = String(ymd).slice(0, 10).split("-");
+    return `${y}년 ${m}월 ${d}일`;
+  };
+
+  function docFields(p) {
+    const owner = store.user(p.ownerId);
+    const dept = store.dept(p.deptId) || store.dept("planning");
+    const start = p.eventDate;
+    const end = p.endDate || p.eventDate;
+    const content = p.sections.content || [p.sections.overview, p.sections.program].filter(Boolean).join("\n\n");
+    return {
+      deptName: dept?.id === "planning" ? "기획부" : dept?.name || "기획부",
+      writer: owner?.position || "기획부장",
+      teacher: p.teacher || "",
+      title: p.title || "",
+      period: start ? `${kd(start)}부터 ~ ${kd(end)}까지` : "",
+      place: p.place || "",
+      purpose: p.sections.purpose || "",
+      content,
+      effect: p.sections.effect || "",
+      requests: p.sections.requests || "",
+      written: kd(p.writtenAt ? U.ymd(p.writtenAt) : U.ymd(new Date())),
+      foot: "서울미술고등학교 기획부",
+    };
+  }
+  S.proposalDocFields = docFields;
+
+  /* 화면용 문서 — 표 구조·data-pf-out 은 기존 양식 작성 미리보기와 같다. */
+  function docMarkup(f) {
+    return h`
+      <div class="pform" id="proposalDoc">
+        <div class="pform-top">
+          <h1 class="pform-title">프로젝트 기획안</h1>
+          <table class="pform-meta">
+            <tr><th>담당부서</th><td>${f.deptName}</td></tr>
+            <tr><th>작성자</th><td>${f.writer}</td></tr>
+            <tr><th>담당교사</th><td data-pf-out="teacher">${f.teacher}</td></tr>
+          </table>
+        </div>
+        <table class="pform-table">
+          <tbody>
+            <tr><th>행사명</th><td data-pf-out="title">${f.title}</td></tr>
+            <tr><th>일시</th><td data-pf-out="period" class="pform-period">${f.period}</td></tr>
+            <tr><th>장소</th><td data-pf-out="place">${f.place}</td></tr>
+            <tr><th>시행목적</th><td data-pf-out="purpose">${f.purpose}</td></tr>
+            <tr class="pform-big"><th>일정<br>및<br>내용</th><td data-pf-out="content">${f.content}</td></tr>
+            <tr><th>기대효과</th><td data-pf-out="effect">${f.effect}</td></tr>
+            <tr><th>제안 및 요<br>구사항</th><td data-pf-out="requests">${f.requests}</td></tr>
+            <tr><th>작성일자</th><td data-pf-out="written">${f.written}</td></tr>
+          </tbody>
+        </table>
+        <div class="pform-foot">${f.foot}</div>
+      </div>`;
+  }
+  S.proposalDocMarkup = docMarkup;
+
+  /* .doc 내려받기용 HTML — 워드·한글·브라우저에서 바로 열린다(UTF-8, 표 테두리 포함). */
+  function docHtml(f) {
+    const esc = (v) => U.esc(v == null ? "" : String(v));
+    const nl = (v) => esc(v).replace(/\r?\n/g, "<br>");
+    return `<!DOCTYPE html>
+<html lang="ko" xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word" xmlns="http://www.w3.org/TR/REC-html40">
+<head>
+<meta charset="utf-8">
+<title>${esc(f.title)} 프로젝트 기획안</title>
+<meta name="ProgId" content="Word.Document">
+<!--[if gte mso 9]><xml><w:WordDocument><w:View>Print</w:View><w:Zoom>100</w:Zoom><w:DoNotOptimizeForBrowser/></w:WordDocument></xml><![endif]-->
+<style>
+@page WordSection1 { size: 210mm 297mm; margin: 20mm 18mm; }
+div.WordSection1 { page: WordSection1; }
+body { font-family: "맑은 고딕", "Malgun Gothic", "Apple SD Gothic Neo", sans-serif; color: #191c26; font-size: 11pt; line-height: 1.55; }
+h1 { font-size: 20pt; letter-spacing: 4px; text-align: center; margin: 0 0 14pt; font-weight: 700; }
+table { border-collapse: collapse; width: 100%; }
+table.meta { width: 78mm; margin: 0 0 10pt auto; }
+table.meta th, table.meta td { border: 1px solid #000; padding: 3pt 5pt; font-size: 9.5pt; }
+table.meta th { width: 24mm; background: #f1f3f9; text-align: left; font-weight: 700; }
+table.main th, table.main td { border: 1px solid #000; padding: 6pt 7pt; font-size: 10.5pt; vertical-align: top; }
+table.main th { width: 31mm; background: #f1f3f9; text-align: left; font-weight: 700; }
+table.main td.big { height: 140mm; }
+p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing: 1px; }
+</style>
+</head>
+<body>
+<div class="WordSection1">
+  <h1>프로젝트 기획안</h1>
+  <table class="meta">
+    <tr><th>담당부서</th><td>${esc(f.deptName)}</td></tr>
+    <tr><th>작성자</th><td>${esc(f.writer)}</td></tr>
+    <tr><th>담당교사</th><td>${esc(f.teacher)}</td></tr>
+  </table>
+  <table class="main">
+    <tr><th>행사명</th><td>${esc(f.title)}</td></tr>
+    <tr><th>일시</th><td>${esc(f.period)}</td></tr>
+    <tr><th>장소</th><td>${esc(f.place)}</td></tr>
+    <tr><th>시행목적</th><td>${nl(f.purpose)}</td></tr>
+    <tr><th>일정<br>및<br>내용</th><td class="big">${nl(f.content)}</td></tr>
+    <tr><th>기대효과</th><td>${nl(f.effect)}</td></tr>
+    <tr><th>제안 및 요구사항</th><td>${nl(f.requests)}</td></tr>
+    <tr><th>작성일자</th><td>${esc(f.written)}</td></tr>
+  </table>
+  <p class="foot">${esc(f.foot)}</p>
+</div>
+</body>
+</html>`;
+  }
+  S.proposalDocHtml = docHtml;
+
+  /* 문서 내려받기 (.doc) — 파일 이름은 행사명 기준 */
+  S.exportProposalDoc = function (p) {
+    if (!p) return;
+    const f = docFields(p);
+    const name = String(f.title || "프로젝트 기획안").replace(/[\\/:*?"<>|]/g, "-").trim() || "프로젝트 기획안";
+    S.downloadFile(`${name} 기획안.doc`, "\uFEFF" + docHtml(f), "application/msword;charset=utf-8");
+  };
+
   function proposalCard(p, editable) {
     const owner = store.user(p.ownerId);
     const dept = store.dept(p.deptId);
@@ -117,42 +236,10 @@
         const poster = p.linked?.posterId ? store.poster(p.linked.posterId) : null;
         const locked = !editable || p.status === "approved";
         const idx = stepIndex(p);
-        const kd = (ymd) => {
-          if (!ymd) return "";
-          const [y, m, d] = String(ymd).slice(0, 10).split("-");
-          return `${y}년 ${m}월 ${d}일`;
-        };
         const start = p.eventDate;
         const end = p.endDate || p.eventDate;
         const content = p.sections.content || [p.sections.overview, p.sections.program].filter(Boolean).join("\n\n");
-        const period = `${kd(start)}부터 ~ ${kd(end)}까지`;
-        const writer = owner?.position || "기획부장";
-        const pageDept = dept?.id === "planning" ? "기획부" : dept?.name || "기획부";
-
-        const doc = h`
-          <div class="pform" id="proposalDoc">
-            <div class="pform-top">
-              <h1 class="pform-title">프로젝트 기획안</h1>
-              <table class="pform-meta">
-                <tr><th>담당부서</th><td>${pageDept}</td></tr>
-                <tr><th>작성자</th><td>${writer}</td></tr>
-                <tr><th>담당교사</th><td data-pf-out="teacher">${p.teacher || ""}</td></tr>
-              </table>
-            </div>
-            <table class="pform-table">
-              <tbody>
-                <tr><th>행사명</th><td data-pf-out="title">${p.title}</td></tr>
-                <tr><th>일시</th><td data-pf-out="period" class="pform-period">${period}</td></tr>
-                <tr><th>장소</th><td data-pf-out="place">${p.place || ""}</td></tr>
-                <tr><th>시행목적</th><td data-pf-out="purpose">${p.sections.purpose || ""}</td></tr>
-                <tr class="pform-big"><th>일정<br>및<br>내용</th><td data-pf-out="content">${content}</td></tr>
-                <tr><th>기대효과</th><td data-pf-out="effect">${p.sections.effect || ""}</td></tr>
-                <tr><th>제안 및 요<br>구사항</th><td data-pf-out="requests">${p.sections.requests || ""}</td></tr>
-                <tr><th>작성일자</th><td data-pf-out="written">${kd(p.writtenAt ? U.ymd(p.writtenAt) : U.ymd(new Date()))}</td></tr>
-              </tbody>
-            </table>
-            <div class="pform-foot">서울미술고등학교 기획부</div>
-          </div>`;
+        const doc = docMarkup(docFields(p));
 
         const form = locked ? "" : h`
           <section class="card pform-editor">
@@ -202,7 +289,8 @@
               <input class="input" id="pfWritten" type="date" data-pf="written" value="${p.writtenAt ? U.ymd(p.writtenAt) : U.ymd(new Date())}">
             </div>
             <div class="row gap-8 mt-16" style="flex-wrap:wrap">
-              <button class="btn btn-secondary" data-action="proposal-save" data-arg="${p.id}">${icon("download")} 임시 저장</button>
+              <button class="btn btn-secondary" data-action="proposal-save" data-arg="${p.id}">${icon("check")} 임시 저장</button>
+              <button class="btn btn-secondary" data-action="proposal-doc" data-arg="${p.id}">${icon("download")} 문서 내려받기 (.doc)</button>
               <button class="btn btn-secondary" data-action="proposal-print">${icon("file")} 인쇄 / PDF 저장</button>
               <span class="grow"></span>
               <button class="btn" data-action="proposal-submit" data-arg="${p.id}">${icon("send")} 선생님께 제출</button>
@@ -215,7 +303,8 @@
             <span class="grow"></span>
             ${statusBadge(p)}
             <span class="faint" style="font-size:11px">${owner?.name} · ${U.relative(p.updatedAt)} 수정</span>
-            ${locked ? "" : h`<button class="btn btn-secondary btn-sm pform-print-top" data-action="proposal-print">${icon("file")} 인쇄</button>`}
+            <button class="btn btn-secondary btn-sm" data-action="proposal-doc" data-arg="${p.id}">${icon("download")} 문서 내려받기 (.doc)</button>
+            <button class="btn btn-secondary btn-sm" data-action="proposal-print">${icon("file")} 인쇄 / PDF</button>
           </div>
 
           <div class="steps mb-16">

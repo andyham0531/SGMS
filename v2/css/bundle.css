@@ -2888,6 +2888,16 @@ kbd {
 .review-meta { font-size: 11.5px; color: var(--gray-40); margin-top: 3px; display: flex; flex-wrap: wrap; gap: 4px 10px; }
 .review-summary { margin-top: 11px; font-size: 12.5px; color: var(--gray-70); line-height: 1.65; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .review-foot { display: flex; align-items: center; gap: 8px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line-soft); }
+/* 결재함 카드·줄 — 좁은 화면에서는 버튼이 카드 밖으로 나가지 않게 줄바꿈 */
+@media (max-width: 720px) {
+  .review-card { padding: 14px; }
+  .review-top { flex-wrap: wrap; }
+  .review-foot { flex-wrap: wrap; row-gap: 6px; }
+  .review-foot .btn { flex: 1 1 auto; justify-content: center; }
+  .review-foot > .faint:first-child { flex: 1 0 100%; }
+  .list-row.review-row { flex-wrap: wrap; }
+  .list-row.review-row .end { width: 100%; flex-wrap: wrap; justify-content: flex-end; margin-top: 6px; }
+}
 
 /* ============================================================
    스켈레톤
@@ -4515,6 +4525,21 @@ button.dw-day:hover { border-color: var(--brand-300); background: var(--brand-50
   font-size: 11.5px; color: var(--gray-40); padding: 0 2px;
 }
 .orpt-meta b { color: var(--ink-2); font-weight: 600; }
+/* 예산안 결재 줄 — 상태 · 안내 · 선생님께 제출 */
+.orpt-review {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+  margin-top: 8px; padding: 8px 10px;
+  border: 1px solid var(--line); border-radius: var(--r-md);
+  background: var(--surface-2);
+}
+.orpt-review-hint {
+  display: inline-flex; align-items: center; gap: 6px;
+  font-size: 11.5px; color: var(--gray-70);
+}
+.orpt-review-hint svg { width: 13px; height: 13px; flex: none; }
+/* 결재함 예산안 카드 안의 품목 미리보기 */
+.orpt-mini { display: flex; flex-direction: column; gap: 2px; margin-bottom: 8px; }
+.orpt-mini-item { font-size: 11.5px; color: var(--gray-70); }
 
 .orpt-layout {
   display: grid;
@@ -6057,6 +6082,33 @@ body.council-mode .ch-chip.is-role { background: #32387a; border-color: #32387a;
   body.is-print-poster .modal { box-shadow: none !important; border: 0 !important; max-width: 190mm; margin: 0 auto; }
   body.is-print-poster .modal-head, body.is-print-poster .modal-foot { display: none !important; }
   body.is-print-poster .poster-print-sheet svg, body.is-print-poster .poster-print-sheet img { max-width: 100%; }
+}
+
+/* 결재함 등 문서 화면이 아닌 곳에서 — 인쇄용 한 장만 남기고 인쇄한다 */
+@media print {
+  @page { size: A4; margin: 14mm; }
+  html, body { background: #fff !important; }
+  body.is-print-doc #app, body.is-print-doc .site-footer, body.is-print-doc .bottom-nav, body.is-print-doc .toast-root { display: none !important; }
+  body.is-print-doc .modal-scrim { display: none !important; }
+  body.is-print-doc .modal-root { position: static !important; }
+  body.is-print-doc .modal {
+    box-shadow: none !important; border: 0 !important; border-radius: 0 !important;
+    max-width: none !important; width: 100% !important; margin: 0 !important;
+  }
+  body.is-print-doc .modal-head, body.is-print-doc .modal-foot { display: none !important; }
+  body.is-print-doc .modal-body { padding: 0 !important; overflow: visible !important; max-height: none !important; }
+  body.is-print-doc .pform {
+    max-width: none; width: 100%; margin: 0; padding: 0;
+    border: 0; border-radius: 0; box-shadow: none; background: #fff;
+  }
+  body.is-print-doc .pform-meta th, body.is-print-doc .pform-table th { background: #fff !important; }
+  body.is-print-doc .pform-table th, body.is-print-doc .pform-table td,
+  body.is-print-doc .pform-meta th, body.is-print-doc .pform-meta td { border-color: #000 !important; }
+  body.is-print-doc .pform-table tr.pform-big td { height: 430px; }
+  body.is-print-doc .orpt-wrap { overflow: visible !important; }
+  body.is-print-doc .orpt-tablescroll { overflow: visible !important; }
+  body.is-print-doc .orpt { box-shadow: none !important; border: 0 !important; padding: 0 !important; }
+  body.is-print-doc .orpt-table { min-width: 0 !important; }
 }
 
 /* ── 가입 약관 동의 · 부팅 스플래시 (2026-12-07 실서비스) ───────── */

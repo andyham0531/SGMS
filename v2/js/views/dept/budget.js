@@ -133,6 +133,16 @@
       </div>`;
   }
 
+  S.orderDocMarkup = orderDoc;
+
+  /* 예산안 결재 상태 — 제출물 상태 표기(submissionStatus)와 같은 말을 쓴다. */
+  const orderStatusOf = (rep) => store.submissionStatus("order", store.orderStatus(rep));
+  const orderBadge = (rep) => {
+    const [label, , tone] = orderStatusOf(rep);
+    return h`<span class="badge ${tone}">${label}</span>`;
+  };
+  S.orderBadge = orderBadge;
+
   function orderEditor(rep, editable) {
     const rows = rep.rows || [];
     const ro = editable ? "" : " disabled";
@@ -306,14 +316,14 @@
           <thead><tr><th>행사 · 보고서</th><th>연결 기획안</th><th class="num">품목</th><th class="num">총액</th><th>상태</th></tr></thead>
           <tbody>
             ${rows.length ? rows.map((x) => {
-              const [label, cls] = x.proposal ? (P_STATUS[x.proposal.status] || [x.proposal.status, "badge-neutral"]) : ["미연결", "badge-neutral"];
+              const [label, , tone] = orderStatusOf(x.rep);
               return h`
                 <tr data-action="budget-open-report" data-arg="${x.rep.id}" style="cursor:pointer">
                   <td class="t-strong">${store.orderTitle(x.rep)}</td>
-                  <td>${x.proposal ? x.proposal.title : `<span class="faint">미연결</span>`}</td>
+                  <td>${x.proposal ? x.proposal.title : h`<span class="faint">미연결</span>`}</td>
                   <td class="num">${x.items}</td>
                   <td class="num">${U.won(x.sum)}원</td>
-                  <td><span class="badge ${cls}">${label}</span></td>
+                  <td><span class="badge ${tone}">${label}</span></td>
                 </tr>`;
             }) : h`<tr><td colspan="5" style="padding:18px"><span class="faint">아직 작성한 예산안이 없어요.</span></td></tr>`}
           </tbody>
@@ -381,11 +391,19 @@
           approved: ["승인", "badge-ok"],
         };
         const reviewNotes = store.submissionNotes("order", selected.id);
+        const st = store.orderStatus(selected);
+        const canEdit = editable && st !== "approved";
+        const stHint = {
+          draft: "작성한 예산안을 선생님 결재함으로 보낼 수 있어요.",
+          submitted: "선생님 검토를 기다리고 있어요. 승인 전까지는 고칠 수 있습니다.",
+          revision: "수정 요청을 받았어요. 고친 뒤 다시 제출해 주세요.",
+          approved: "승인된 예산안은 읽기 전용으로 보관됩니다.",
+        }[st] || "";
         return h`
           <div class="bud-link">
             <div class="bud-link-main">
               <span class="bud-link-label">${icon("pen")} 연결 기획안</span>
-              <select class="select" id="orProposal" ${editable ? "" : "disabled"} aria-label="이 보고서에 연결할 기획안">
+              <select class="select" id="orProposal" ${canEdit ? "" : "disabled"} aria-label="이 보고서에 연결할 기획안">
                 <option value="">— 연결 안 함 —</option>
                 ${proposals.map((pr) => h`<option value="${pr.id}" ${selected.proposalId === pr.id ? "selected" : ""}>${pr.title} · ${(pStatus[pr.status] || [pr.status])[0]}</option>`)}
               </select>
@@ -412,13 +430,20 @@
               <span class="dot-sep">·</span><span>항목 ${selected.rows.length}개</span>
               <span class="dot-sep">·</span><span>총액 <b>${numText(sum)}원</b></span>
               <span class="dot-sep">·</span><span>${U.relative(selected.updatedAt)} 수정</span>
+              <span class="dot-sep">·</span>${orderBadge(selected)}
+            </div>
+            <div class="orpt-review">
+              <span class="orpt-review-hint">${icon(st === "approved" ? "lock" : "info")}<span>${stHint}</span></span>
+              <span class="grow"></span>
+              ${canEdit && st !== "submitted" ? h`<button class="btn btn-sm" data-action="order-submit" data-arg="${selected.id}">${icon("send")} ${st === "revision" ? "다시 제출" : "선생님께 제출"}</button>` : ""}
+              ${st === "submitted" ? h`<span class="badge badge-info">${icon("clock")} 검토 대기</span>` : ""}
             </div>
           </div>
 
           ${reviewNotes.length ? h`
             <section class="card card-pad mt-16">
               <div class="sec-head">
-                <div><h2 style="font-size:13px">검토 의견</h2><div class="sec-sub">회장단이 이 예산안에 남긴 의견입니다.</div></div>
+                <div><h2 style="font-size:13px">검토 의견</h2><div class="sec-sub">선생님·회장단이 이 예산안에 남긴 의견입니다.</div></div>
                 <span class="badge badge-neutral">${reviewNotes.length}</span>
               </div>
               <div class="stack-12">
@@ -431,7 +456,7 @@
             </section>` : ""}
 
           <div class="orpt-layout">
-            ${orderEditor(selected, editable)}
+            ${orderEditor(selected, canEdit)}
             <div class="orpt-preview">
               ${orderDoc(selected)}
               <p class="orpt-scroll-hint">표는 손가락으로 옆으로 밀어서 볼 수 있어요.</p>

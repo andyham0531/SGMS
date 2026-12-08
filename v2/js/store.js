@@ -1004,6 +1004,7 @@
        실제 엑셀 서식 「{행사명} 물품 주문 보고서」 한 장을 그대로 다룬다.
        행사마다 보고서를 따로 두고, 각 보고서는 9개 열의 항목 목록을 갖는다. */
     orderReports() {
+      state.budget = state.budget && typeof state.budget === "object" ? state.budget : {};
       if (!Array.isArray(state.budget.orderReports)) state.budget.orderReports = [];
       return state.budget.orderReports;
     },
@@ -1036,6 +1037,11 @@
         id: U.uid("or"),
         eventName: String(eventName || "").trim() || "새 행사",
         rows: [],
+        /* 예산안도 기획안과 같은 결재 단계를 갖는다 — 작성(draft) → 제출(submitted)
+           → 승인(approved) / 수정 요청(revision). */
+        status: "draft",
+        submittedAt: null,
+        feedback: [],
         createdAt: stamp,
         updatedAt: stamp,
       };
@@ -1099,6 +1105,41 @@
       rep.rows = rep.rows.filter((r) => r.id !== rowId);
       rep.updatedAt = new Date().toISOString();
       this.save();
+    },
+
+    /* ── 예산안 결재 ────────────────────────────────────
+       예전에 만든 보고서에는 status가 없다. 그때는 연결된 기획안이 승인됐으면
+       승인으로 읽어, 이전 화면(기획안 상태를 그대로 보여 주던 때)과 같게 둔다. */
+    orderStatus(report) {
+      if (!report) return "draft";
+      if (["draft", "submitted", "revision", "approved"].includes(report.status)) return report.status;
+      const pr = report.proposalId ? this.proposal(report.proposalId) : null;
+      return pr && pr.status === "approved" ? "approved" : "draft";
+    },
+    pendingOrderReports() {
+      return this.orderReports().filter((r) => this.orderStatus(r) === "submitted");
+    },
+    submitOrderReport(id) {
+      const rep = this.orderReport(id);
+      if (!rep) return null;
+      rep.status = "submitted";
+      rep.submittedAt = new Date().toISOString();
+      rep.updatedAt = rep.submittedAt;
+      this.save();
+      return rep;
+    },
+    reviewOrderReport(id, decision, text = "") {
+      const rep = this.orderReport(id);
+      if (!rep) return null;
+      rep.status = decision === "approved" ? "approved" : "revision";
+      rep.reviewedAt = new Date().toISOString();
+      rep.reviewedBy = this.me()?.id || null;
+      rep.feedback = Array.isArray(rep.feedback) ? rep.feedback : [];
+      const body = String(text || "").trim();
+      if (body) rep.feedback.push({ byId: this.me()?.id, text: body, at: rep.reviewedAt, decision });
+      rep.updatedAt = rep.reviewedAt;
+      this.save();
+      return rep;
     },
 
     /* 물품 주문 보고서 ↔ 기획안 연결 */
@@ -2121,13 +2162,14 @@
 
       this.orderReports().forEach((r) => {
         const pr = r.proposalId ? this.proposal(r.proposalId) : null;
-        const [label, phase, tone] = this.submissionStatus("order", pr ? pr.status : "draft");
+        const st = this.orderStatus(r);
+        const [label, phase, tone] = this.submissionStatus("order", st);
         const total = this.orderReportTotal(r);
         out.push({
-          key: "order:" + r.id, kind: "order", kindLabel: "예산 보고서", id: r.id,
+          key: "order:" + r.id, kind: "order", kindLabel: "예산안", id: r.id,
           deptId: "budget", title: this.orderTitle(r),
-          ownerId: null, status: pr ? pr.status : "draft", statusLabel: label, phase, tone,
-          at: r.updatedAt || r.createdAt, submitted: !!pr && pr.status !== "draft",
+          ownerId: null, status: st, statusLabel: label, phase, tone,
+          at: r.submittedAt || r.updatedAt || r.createdAt, submitted: !!r.submittedAt,
           note: pr ? `연결 기획안 · ${pr.title}` : "기획안에 연결되지 않은 예산안",
           meta: [`품목 ${(r.rows || []).length}개`, `${U.won(total)}원`],
           download: "order", print: true, href: "#/dept/budget/workspace",
@@ -2147,6 +2189,9 @@
         (p?.feedback || []).forEach((f) => notes.push({ byId: f.byId, text: f.text, at: f.at, decision: f.decision }));
       } else if (kind === "sports") {
         const r = this.sportsReport(id);
+        (r?.feedback || []).forEach((f) => notes.push({ byId: f.byId, text: f.text, at: f.at, decision: f.decision }));
+      } else if (kind === "order") {
+        const r = this.orderReport(id);
         (r?.feedback || []).forEach((f) => notes.push({ byId: f.byId, text: f.text, at: f.at, decision: f.decision }));
       } else if (kind === "poster") {
         const p = this.poster(id);
