@@ -232,12 +232,12 @@
       </section>
 
       <section class="guide-sec">
-        <div class="sec-head"><div><h2>계정과 권한</h2><div class="sec-sub">계정은 학번과 비밀번호로 만들고, 재학생 인증 후 승인됩니다.</div></div></div>
+        <div class="sec-head"><div><h2>계정과 권한</h2><div class="sec-sub">재학생은 학번으로, 선생님은 이메일로 가입 신청하고 승인 후 사용합니다.</div></div></div>
         <div class="grid grid-2">
           <div class="card card-pad">
             <div class="kicker">가입과 승인</div>
             <div class="stack-16 mt-8">
-              ${[["1. 회원가입 신청", "학번·이름·비밀번호 + 학생증(리로스쿨) 사진"], ["2. 재학생 인증", "부장단·선생님이 사진과 학번 확인"], ["3. 승인", "일반 학생은 앱 전체, 학생회는 부서 워크스페이스"], ["4. 최초 관리자", "20328 함석민 · 승인 없이 최고 관리자로 시작"]].map(([t, d]) => h`
+              ${[["1. 회원가입 신청", "재학생 — 학번·이름·비밀번호 + 학생증(리로스쿨) 사진 / 선생님 — 이메일·이름·비밀번호"], ["2. 확인", "재학생은 부장단·선생님이 사진과 학번을, 선생님은 회장단·선생님이 이메일과 이름을 확인"], ["3. 승인", "일반 학생은 앱 전체, 학생회는 부서 워크스페이스, 선생님은 결재함·전 부서 열람"], ["4. 최초 관리자", "20328 함석민 · 승인 없이 최고 관리자로 시작"]].map(([t, d]) => h`
                 <div><div style="font-size:12.5px;font-weight:600">${t}</div><div class="faint" style="font-size:10.5px;line-height:1.5">${d}</div></div>`)}
             </div>
             <a class="btn btn-secondary btn-sm btn-block mt-12" href="#/login">로그인 · 회원가입 화면</a>

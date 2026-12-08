@@ -22,28 +22,41 @@
   function approvalCard(u) {
     const dept = store.dept(u.requestedDept);
     const v = u.verification;
+    /* 교사 가입 신청 — 학생증 사진 대신 이메일로 확인하고, 승인은 회장단·선생님만. */
+    const isTeacher = u.signupRole === "teacher";
+    const canTeacher = store.canApproveTeacher();
     return h`
       <article class="approval-card">
-        ${v?.photo
+        ${(!isTeacher && v?.photo)
           ? h`<button class="verify-thumb" data-action="verify-view" data-arg="${u.id}" aria-label="인증 사진 크게 보기">
               <img src="${v.photo}" alt="${u.name} 재학생 인증 사진">
               <span class="zoom">${icon("search")}</span>
             </button>`
           : UI.avatar(u, "avatar-lg")}
         <div class="approval-main">
-          <div class="approval-name">${u.name}<span class="faint" style="font-weight:400;font-size:11px">${u.studentId}</span>
-            ${v?.type ? h`<span class="badge badge-neutral">${v.type === "idcard" ? "학생증" : "리로스쿨"}</span>` : ""}
+          <div class="approval-name">${u.name}
+            ${isTeacher
+              ? h`<span class="badge badge-info">교사 신청</span>`
+              : h`<span class="faint" style="font-weight:400;font-size:11px">${u.studentId}</span>${v?.type ? h`<span class="badge badge-neutral">${v.type === "idcard" ? "학생증" : "리로스쿨"}</span>` : ""}`}
           </div>
           <div class="approval-meta">
             <span>${u.email}</span><span class="dot-sep">·</span>
-            <span>${u.signupRole === "council" ? h`학생회 <b>${dept?.name || "미지정"}</b>` : "일반 학생"}</span><span class="dot-sep">·</span>
+            <span>${isTeacher
+              ? h`선생님 · ${dept ? dept.name : "학생회 전체 (총괄)"}`
+              : h`${u.signupRole === "council" ? h`학생회 <b>${dept?.name || "미지정"}</b>` : "일반 학생"}`}</span><span class="dot-sep">·</span>
             <span>${U.relative(u.appliedAt)} 신청</span>
           </div>
           ${u.note ? h`<div class="approval-note">“${u.note}”</div>` : ""}
-          <div class="verify-line">${icon("image")} 인증 사진 확인 후 승인하면 <b>즉시 삭제</b>됩니다${v?.size ? " · " + U.bytesLabel(v.size) : ""}</div>
+          <div class="verify-line">${isTeacher
+            ? h`${icon("user")} 이메일·이름을 확인하면 승인됩니다. 담당 부서 — <b>${dept ? dept.name : "학생회 전체 (총괄)"}</b>`
+            : h`${icon("image")} 인증 사진 확인 후 승인하면 <b>즉시 삭제</b>됩니다${v?.size ? " · " + U.bytesLabel(v.size) : ""}`}</div>
         </div>
         <div class="approval-actions">
-          <button class="btn btn-sm" data-action="verify-approve" data-arg="${u.id}">재학생 승인</button>
+          ${isTeacher
+            ? (canTeacher
+              ? h`<button class="btn btn-sm" data-action="verify-approve" data-arg="${u.id}">선생님 승인</button>`
+              : h`<span class="badge badge-warn">회장단 · 선생님 확인 대기</span>`)
+            : h`<button class="btn btn-sm" data-action="verify-approve" data-arg="${u.id}">재학생 승인</button>`}
           ${u.signupRole === "council" ? h`<button class="btn btn-secondary btn-sm" data-action="approve-open" data-arg="${u.id}">부서 임명</button>` : ""}
           <button class="btn btn-ghost btn-sm" data-action="reject-open" data-arg="${u.id}">거부</button>
         </div>
@@ -133,12 +146,12 @@
           <section class="card card-pad">
             <div class="kicker">승인 절차</div>
             <div class="timeline mt-8">
-              <div class="timeline-item"><b style="font-size:12px">1. Google 로그인</b><div class="faint" style="font-size:11.5px">이름·학번·이메일 확인</div></div>
-              <div class="timeline-item"><b style="font-size:12px">2. 부장단 · 선생님 승인</b><div class="faint" style="font-size:11.5px">부서와 직책 배정</div></div>
+              <div class="timeline-item"><b style="font-size:12px">1. 가입 신청</b><div class="faint" style="font-size:11.5px">재학생 학번·학생증 / 교사 이메일</div></div>
+              <div class="timeline-item"><b style="font-size:12px">2. 부장단 · 선생님 승인</b><div class="faint" style="font-size:11.5px">부서와 직책 배정 — 교사는 회장단·선생님만</div></div>
               <div class="timeline-item ok"><b style="font-size:12px">3. 워크스페이스 사용</b><div class="faint" style="font-size:11.5px">부서 화면 자동 오픈</div></div>
             </div>
           </section>
-          <div class="callout">${icon("lock")}<div>승인 권한은 <b>부장단(전교회장 · 7개 부서장)과 선생님</b>에게만 있습니다. 차장은 승인할 수 없어요.</div></div>
+          <div class="callout">${icon("lock")}<div>승인 권한은 <b>부장단(전교회장 · 7개 부서장)과 선생님</b>에게만 있습니다. 차장은 승인할 수 없어요. <b>교사 가입</b>은 회장단·기존 선생님만 승인합니다.</div></div>
           <section class="card card-pad">
             <div class="kicker">이번 주 처리</div>
             <div class="stack-16 mt-8">

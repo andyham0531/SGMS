@@ -11,6 +11,10 @@
 
   S.ui.mealTab = S.ui.mealTab || "lunch";
   S.ui.authMode = S.ui.authMode || "login";
+  /* 가입 종류 — 재학생(학번·학생증) / 선생님(이메일, 관리자 승인) */
+  S.ui.signupType = S.ui.signupType || "student";
+  /* 로그인 종류 — 재학생(학번) / 선생님(이메일) */
+  S.ui.loginType = S.ui.loginType || "student";
   S.ui.ttView = S.ui.ttView || "mine";
   S.ui.communityCat = S.ui.communityCat || "전체";
   S.ui.communityWriteCat = S.ui.communityWriteCat || "자유";
@@ -1021,8 +1025,31 @@
   /* ── 로그인 · 가입 ───────────────────────────────────── */
   A["auth-mode"] = (arg) => {
     S.ui.authMode = arg;
+    /* 선택한 재학생/선생님 구분을 가입·로그인 사이에서 이어 준다. */
+    if (arg === "signup") S.ui.signupType = S.ui.loginType === "teacher" ? "teacher" : "student";
+    else if (arg === "login") S.ui.loginType = S.ui.signupType === "teacher" ? "teacher" : "student";
     S.ui.signupDraft = null;
+    /* 로그인 칸에 적어 둔 선생님 이메일은 가입 신청서로 그대로 넘긴다. */
+    const typed = (S.ui.loginDraft || {})[S.ui.loginType] || "";
+    if (arg === "signup" && S.ui.signupType === "teacher" && typed) S.ui.signupDraft = { email: typed };
     S.router.go("welcome");
+    S.app.refresh();
+  };
+  A["login-type"] = (arg) => {
+    const el = U.byId("loginId");
+    const prev = S.ui.loginType === "teacher" ? "teacher" : "student";
+    S.ui.loginDraft = Object.assign({}, S.ui.loginDraft || {});
+    if (el) S.ui.loginDraft[prev] = el.value;
+    S.ui.loginType = arg === "teacher" ? "teacher" : "student";
+    setFormError("loginError", "");
+    S.app.refresh();
+  };
+  A["signup-type"] = (arg) => {
+    captureSignupDraft();
+    S.ui.signupType = arg === "teacher" ? "teacher" : "student";
+    /* 로그인 화면으로 돌아갈 때도 같은 구분으로 보이게 */
+    S.ui.loginType = S.ui.signupType;
+    setFormError("signupError", "");
     S.app.refresh();
   };
   A["toggle-pw"] = (arg) => {
@@ -1033,11 +1060,44 @@
   A["find-pw"] = () => {
     UI.modal({
       title: "비밀번호를 잊었어요",
-      desc: "계정은 학번으로만 관리되어 이메일 재설정 링크를 보낼 수 없습니다.",
-      body: h`<p style="font-size:13px;line-height:1.7;color:var(--ink-2)">담당 선생님 또는 학생회 부장단에게 <b>학번과 이름</b>을 알려 주세요. 확인 후 계정을 정리해 다시 가입 신청할 수 있도록 도와드립니다.</p>
-        <div class="callout mt-12">${icon("lock")}<div>비밀번호는 Firebase Auth가 암호화해 보관하며, 학생회를 포함해 누구도 열람할 수 없습니다.</div></div>`,
-      footer: `<button class="btn btn-block" data-modal-close="1">확인</button>`,
+      desc: "선생님은 이메일로 재설정 메일을 받을 수 있어요. 학생 계정은 학번으로 관리되어 메일을 보낼 수 없습니다.",
+      body: h`
+        <div class="field">
+          <label class="label" for="fpEmail">교사 이메일</label>
+          <input class="input" id="fpEmail" type="email" inputmode="email" autocomplete="email" autocapitalize="off" spellcheck="false" placeholder="teacher@example.com">
+          <div class="helper">가입할 때 쓴 이메일로 재설정 링크를 보내 드립니다.</div>
+        </div>
+        <div class="login-error" id="fpError" role="alert"></div>
+        <button class="btn btn-secondary btn-block" data-action="find-pw-send">재설정 메일 보내기</button>
+        <div class="callout mt-12">${icon("info")}<div><b>학생(학번) 계정</b>은 담당 선생님 또는 학생회 부장단에게 <b>학번과 이름</b>을 알려 주세요. 확인 후 다시 가입 신청할 수 있도록 도와드립니다.</div></div>
+        <div class="callout mt-8">${icon("lock")}<div>비밀번호는 Firebase Auth가 암호화해 보관하며, 학생회를 포함해 누구도 열람할 수 없습니다.</div></div>`,
+      footer: `<button class="btn" data-modal-close="1">닫기</button>`,
     });
+  };
+  A["find-pw-send"] = async () => {
+    const email = (U.byId("fpEmail")?.value || "").trim();
+    setFormError("fpError", "");
+    if (!isEmailLike(email)) return setFormError("fpError", "이메일 주소를 정확히 입력해 주세요.");
+    if (!S.db || !S.db.sendPasswordReset) return setFormError("fpError", "연결을 준비하고 있어요. 잠시 후 다시 시도해 주세요.");
+    const btn = document.querySelector('[data-action="find-pw-send"]');
+    if (btn) { btn.disabled = true; btn.textContent = "보내는 중…"; }
+    try {
+      await S.db.sendPasswordReset(email);
+      UI.toast(`${email}로 재설정 메일을 보냈어요`);
+      UI.closeAll();
+    } catch (err) {
+      const code = err && err.code;
+      if (code === "auth/user-not-found") {
+        setFormError("fpError", "이 이메일로 가입된 계정이 없어요. 이메일을 확인하거나 회원가입 신청을 해 주세요.");
+      } else if (code === "auth/invalid-email") {
+        setFormError("fpError", "이메일 형식을 확인해 주세요.");
+      } else {
+        setFormError("fpError", S.db.errorMessage(err));
+      }
+    } finally {
+      const b = document.querySelector('[data-action="find-pw-send"]');
+      if (b) { b.disabled = false; b.textContent = "재설정 메일 보내기"; }
+    }
   };
   A["verify-remove"] = () => {
     captureSignupDraft();
@@ -1067,6 +1127,19 @@
   A["verify-approve"] = (arg) => {
     const target = store.user(arg);
     if (!target) return;
+    /* 교사 가입 승인 — 회장단·최고관리자·기존 교사만. 부서장은 교사 권한을 줄 수 없다. */
+    if (target.signupRole === "teacher") {
+      if (!store.canApproveTeacher()) {
+        UI.closeAll();
+        return UI.toast("선생님 가입 승인은 회장단·선생님만 할 수 있어요", "warn");
+      }
+      const t = store.approve(arg, { verifyOnly: true });
+      if (!t) return UI.toast("승인하지 못했어요. 권한을 확인해 주세요.", "warn");
+      UI.closeAll();
+      S.app.refresh();
+      UI.toast(`${t.name} 선생님 가입을 승인했어요`);
+      return;
+    }
     if (target.signupRole === "council") {
       UI.confirm({
         title: "부서 없이 승인할까요?",
@@ -1104,6 +1177,8 @@
     S.ui.signupDraft = {
       name: get("suName") ?? d.name ?? "",
       studentId: get("suId") ?? d.studentId ?? "",
+      email: get("suEmail") ?? d.email ?? "",
+      teacherDept: get("suTeacherDept") ?? d.teacherDept ?? "",
       deptId: get("suDept") ?? d.deptId ?? "",
       pw: get("suPw") ?? d.pw ?? "",
       pw2: get("suPw2") ?? d.pw2 ?? "",
@@ -1115,6 +1190,11 @@
     if (!el) return;
     el.textContent = message || "";
     el.style.display = message ? "flex" : "none";
+  }
+
+  /* 이메일 형식 — 로그인·가입·비밀번호 찾기가 같은 기준을 쓴다. */
+  function isEmailLike(value) {
+    return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(String(value || "").trim());
   }
 
   /* 응답이 끝나지 않아도 화면이 멈추지 않도록 기다림에 상한을 둔다. */
@@ -1140,10 +1220,26 @@
   }
 
   async function doLogin() {
-    const id = (U.byId("loginId")?.value || "").replace(/\D/g, "").slice(0, 5);
+    /* 재학생(학번 5자리) / 선생님(이메일) — 선택한 종류에 맞춰 검사하되,
+       db.signIn은 ‘@’가 있으면 이메일, 숫자 5자리면 학번으로 그대로 받는다. */
+    const loginType = S.ui.loginType === "teacher" ? "teacher" : "student";
+    const raw = (U.byId("loginId")?.value || "").trim();
+    const asEmail = loginType === "teacher" || raw.includes("@");
+    const id = asEmail ? raw.toLowerCase() : raw.replace(/\D/g, "").slice(0, 5);
     const pw = U.byId("loginPw")?.value || "";
     setFormError("loginError", "");
-    if (!/^\d{5}$/.test(id)) return setFormError("loginError", "학번 5자리를 입력해 주세요.");
+    if (!raw) {
+      return setFormError("loginError", loginType === "teacher" ? "선생님 이메일을 입력해 주세요." : "학번 5자리를 입력해 주세요.");
+    }
+    if (asEmail) {
+      if (!isEmailLike(raw)) {
+        return setFormError("loginError", loginType === "teacher" && !raw.includes("@")
+          ? "선생님은 이메일로 로그인해요. 이메일을 입력해 주세요."
+          : "이메일 형식을 확인해 주세요. (예: teacher@example.com)");
+      }
+    } else if (!/^\d{5}$/.test(id)) {
+      return setFormError("loginError", loginType === "teacher" ? "선생님은 이메일로 로그인해요. 이메일을 입력해 주세요." : "학번 5자리를 입력해 주세요.");
+    }
     if (!pw) return setFormError("loginError", "비밀번호를 입력해 주세요.");
     if (!S.db) return setFormError("loginError", "연결을 준비하고 있어요. 잠시 후 다시 시도해 주세요.");
     const btn = document.querySelector('[data-form="login"] button[type="submit"]');
@@ -1191,10 +1287,11 @@
 
   function updateLoginIdHint() {
     const el = U.byId("loginId");
-    if (el) {
-      const digits = el.value.replace(/\D/g, "").slice(0, 5);
-      if (el.value !== digits) el.value = digits;
-    }
+    if (!el) return;
+    /* 이메일을 칠 때는 건드리지 않는다(예전에는 숫자만 남겨 이메일이 지워졌다). */
+    if (el.value.includes("@")) return;
+    const digits = el.value.replace(/\D/g, "").slice(0, 5);
+    if (el.value !== digits) el.value = digits;
   }
 
   async function doSignup() {
@@ -1202,43 +1299,55 @@
     const d = S.ui.signupDraft || {};
     const agree = S.ui.signupAgree || {};
     const v = S.ui.signupVerification;
-    const council = !!S.ui.signupCouncil;
+    const isTeacher = S.ui.signupType === "teacher";
+    const council = !isTeacher && !!S.ui.signupCouncil;
+    const email = String(d.email || "").trim().toLowerCase();
+    const teacherDept = String(d.teacherDept || "").trim();
     setFormError("signupError", "");
 
-    if (!/^\d{5}$/.test(d.studentId || "")) return setFormError("signupError", "학번 5자리를 입력해 주세요.");
+    if (isTeacher) {
+      if (!isEmailLike(email)) return setFormError("signupError", "이메일 주소를 정확히 입력해 주세요. (예: teacher@example.com)");
+    } else if (!/^\d{5}$/.test(d.studentId || "")) {
+      return setFormError("signupError", "학번 5자리를 입력해 주세요.");
+    }
     if (!d.name.trim()) return setFormError("signupError", "이름을 입력해 주세요.");
     if (!/^(?=.*[A-Za-z])(?=.*\d).{6,}$/.test(d.pw || "")) {
       return setFormError("signupError", "비밀번호는 영문+숫자를 섞어 6자 이상으로 만들어 주세요.");
     }
     if (d.pw !== d.pw2) return setFormError("signupError", "비밀번호가 서로 일치하지 않아요.");
-    if (!v) return setFormError("signupError", "학생증(리로스쿨) 사진을 촬영하거나 첨부해 주세요.");
     if (!(agree.service && agree.privacy && agree.eula)) {
       return setFormError("signupError", "필수 약관 3가지에 모두 동의해 주세요.");
     }
+    /* 학생증 사진·부서는 재학생만 확인한다(선생님은 이메일·이름으로 승인). */
+    if (!isTeacher && !v) return setFormError("signupError", "학생증(리로스쿨) 사진을 촬영하거나 첨부해 주세요.");
     if (council && !d.deptId) return setFormError("signupError", "소속 부서를 선택해 주세요.");
     if (!S.db) return setFormError("signupError", "연결을 준비하고 있어요. 잠시 후 다시 시도해 주세요.");
 
     const btn = document.querySelector('[data-form="signup"] button[type="submit"]');
     if (btn) { btn.disabled = true; btn.textContent = "신청 중…"; }
     try {
-      /* 1) Firebase Auth 계정 생성 (학번 → 내부 이메일)
+      /* 1) Firebase Auth 계정 생성 (재학생: 학번 → 내부 이메일 / 선생님: 실제 이메일)
             이전에 계정만 만들고 신청서를 못 남긴 경우에는 같은 비밀번호로 로그인해 이어서 진행한다. */
+      const loginKey = isTeacher ? email : d.studentId;
       try {
-        await withTimeout(S.db.signUp(d.studentId, d.pw), 20000, "auth/timeout");
+        await withTimeout(S.db.signUp(loginKey, d.pw), 20000, "auth/timeout");
       } catch (e) {
         if (e && e.code === "auth/email-already-in-use") {
-          await withTimeout(S.db.signIn(d.studentId, d.pw), 20000, "auth/timeout");
+          await withTimeout(S.db.signIn(loginKey, d.pw), 20000, "auth/timeout");
           await withTimeout(S.db.afterAuth ? S.db.afterAuth() : Promise.resolve(), 8000, "auth/data-timeout").catch(() => {});
         } else {
           throw e;
         }
       }
-      /* 2) 가입 신청서(v2_users) 저장 — 학생회면 승인 대기 큐로 */
+      /* 2) 가입 신청서(v2_users) 저장 — 학생회면 승인 대기 큐로, 선생님도 승인 대기로 */
       await withTimeout(store.apply({
         name: d.name,
-        studentId: d.studentId,
-        deptId: council ? d.deptId : null,
-        verification: {
+        studentId: isTeacher ? "" : d.studentId,
+        email: isTeacher ? email : "",
+        signupRole: isTeacher ? "teacher" : "student",
+        /* 재학생은 학생회일 때만, 선생님은 담당 부서(학생회 전체면 비움)를 신청서에 남긴다. */
+        deptId: isTeacher ? (teacherDept || null) : (council ? d.deptId : null),
+        verification: isTeacher ? null : {
           type: "idcard",
           photo: v.dataUrl,
           uploadedAt: new Date().toISOString(),
@@ -1253,12 +1362,15 @@
       S.ui.signupVerification = null;
       S.ui.signupAgree = {};
       S.ui.signupCouncil = false;
+      S.ui.signupType = "student";
       if (applied && applied.status === "approved") {
         S.router.go("council");
         UI.toast("최고 관리자 계정으로 시작합니다");
       } else {
         S.router.go("pending");
-        UI.toast(`${applied ? applied.name : d.name}님, 가입 신청을 접수했어요`);
+        UI.toast(isTeacher
+          ? `${applied ? applied.name : d.name} 선생님, 가입 신청을 접수했어요`
+          : `${applied ? applied.name : d.name}님, 가입 신청을 접수했어요`);
       }
       S.app.refresh();
     } catch (err) {
@@ -1266,7 +1378,7 @@
       setFormError("signupError", msg);
       /* 이미 Auth 계정만 남은 경우 안내 */
       if (err && err.code === "auth/email-already-in-use") {
-        setFormError("signupError", msg + " 비밀번호를 잊었다면 담당 선생님께 알려 주세요.");
+        setFormError("signupError", msg + (isTeacher ? " 비밀번호를 잊었다면 로그인 화면의 ‘비밀번호를 잊었어요’에서 재설정할 수 있어요." : " 비밀번호를 잊었다면 담당 선생님께 알려 주세요."));
       }
     } finally {
       const b = document.querySelector('[data-form="signup"] button[type="submit"]');
@@ -2620,6 +2732,8 @@
   A["approve-open"] = (arg) => {
     const u = store.user(arg);
     if (!u) return;
+    /* 교사 신청은 부서 배정 화면을 쓰지 않는다 — 바로 선생님 승인으로 보낸다. */
+    if (u.signupRole === "teacher") return A["verify-approve"](arg);
     UI.closeModal();
     UI.modal({
       title: `${u.name} 승인`,
@@ -2653,6 +2767,7 @@
     const role = U.byId("apRole").value;
     const u = store.approve(arg, { deptId, position, role });
     UI.closeModal();
+    if (!u) return UI.toast("승인하지 못했어요. 권한을 확인해 주세요.", "warn");
     S.app.refresh();
     UI.toast(`${u.name}님을 ${u.position}(으)로 승인했어요`);
   };
@@ -3350,7 +3465,7 @@
       if (counter) counter.textContent = el.value.length;
     }
 
-    if (["suName", "suId", "suEmail", "suDept"].includes(el.id)) {
+    if (["suName", "suId", "suEmail", "suTeacherDept", "suDept"].includes(el.id)) {
       captureSignupDraft();
     }
     if (el.id === "cmBody") {

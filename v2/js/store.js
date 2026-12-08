@@ -197,6 +197,17 @@
       if (!me || me.status !== "approved" || me.transferred) return false;
       return ["president", "admin"].includes(me.role) || me.role === "teacher" || this.isDeptHead(me);
     },
+    /* 선생님 가입 승인 권한 — 회장단(전교회장·전교부회장) · 최고관리자 · 기존 교사만.
+       부서장(부장단)은 학생 가입만 승인하고, 교사 권한은 줄 수 없다. */
+    canApproveTeacher() {
+      const me = this.me();
+      if (!me || me.status !== "approved" || me.transferred) return false;
+      return ["president", "vice", "admin", "teacher"].includes(me.role);
+    },
+    /* 교사 가입 신청인지 — 화면 분기용 */
+    isTeacherApplicant(user) {
+      return user?.signupRole === "teacher";
+    },
     /* 부서장(부장)인지 — 부서의 leadId와 내 id가 같은지로 판단한다. */
     isDeptHead(user) {
       const u = user || this.me();
@@ -624,9 +635,20 @@
     approve(id, { deptId, position, role, verifyOnly = false }) {
       const u = this.user(id);
       if (!u) return null;
+      /* 교사 신청은 회장단·최고관리자·기존 교사만 승인한다.
+         화면에서 버튼을 숨기는 것과 별개로, 권한이 없으면 여기서 막는다. */
+      if (u.signupRole === "teacher" && !this.canApproveTeacher()) return null;
       u.status = "approved";
       u.verified = true;
-      if (verifyOnly) {
+      if (u.signupRole === "teacher") {
+        /* 선생님 — 담당 부서가 있으면 그 부서 소속 담당교사로, 없으면 학생회 전체(총괄).
+           role teacher 자체가 전 부서 열람·결재 권한이라 deptId 유무로 권한이 깨지지 않는다. */
+        const wanted = u.requestedDept || null;
+        const dept = wanted ? this.dept(wanted) : null;
+        u.deptId = dept ? dept.id : null;
+        u.position = dept ? `${dept.name} 담당교사` : "선생님";
+        u.role = "teacher";
+      } else if (verifyOnly) {
         /* 재학생 인증만 승인 — 부서 없는 일반 학생 권한을 준다. */
         u.deptId = null;
         u.position = "학생";

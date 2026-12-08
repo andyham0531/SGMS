@@ -51,8 +51,10 @@
       </div>`;
   }
 
-  function steps(active) {
-    const items = ["가입 신청", "재학생 인증", "승인 완료"];
+  function steps(active, kind) {
+    const items = kind === "teacher"
+      ? ["가입 신청", "선생님 확인", "승인 완료"]
+      : ["가입 신청", "재학생 인증", "승인 완료"];
     return h`
       <div class="auth-steps">
         ${items.map((label, i) => h`
@@ -108,17 +110,28 @@
 
   /* ── 로그인 ───────────────────────────────────────────── */
   function loginBody() {
+    const isTeacher = S.ui.loginType === "teacher";
+    const draft = (S.ui.loginDraft || {})[isTeacher ? "teacher" : "student"] || "";
     return h`
       ${tabs("login")}
       <h2 class="auth-box-title">다시 만나서 반가워요</h2>
-      <p class="auth-box-sub">학번과 비밀번호로 로그인하세요. 일반 학생도 급식·시간표는 로그인 없이 볼 수 있어요.</p>
+      <p class="auth-box-sub">${isTeacher
+        ? "선생님 이메일과 비밀번호로 로그인하세요. 결재함·전 부서 열람은 승인 후 바로 열립니다."
+        : "학번 5자리와 비밀번호로 로그인하세요. 일반 학생도 급식·시간표는 로그인 없이 볼 수 있어요."}</p>
 
-      <form data-form="login" class="mt-20" novalidate autocomplete="on">
+      <div class="auth-tabs auth-role mt-16" role="tablist" aria-label="로그인 종류">
+        <button type="button" class="${isTeacher ? "" : "is-active"}" data-action="login-type" data-arg="student" role="tab" aria-selected="${isTeacher ? "false" : "true"}">재학생</button>
+        <button type="button" class="${isTeacher ? "is-active" : ""}" data-action="login-type" data-arg="teacher" role="tab" aria-selected="${isTeacher ? "true" : "false"}">선생님</button>
+      </div>
+
+      <form data-form="login" class="mt-4" novalidate autocomplete="on">
         <div class="field">
-          <label class="label" for="loginId">학번</label>
+          <label class="label" for="loginId">${isTeacher ? "이메일" : "학번"}</label>
           <div class="input-wrap">
             <span class="input-icon">${icon("user")}</span>
-            <input class="input" id="loginId" inputmode="numeric" maxlength="5" autocomplete="username" placeholder="학번 5자리 (예: 20328)">
+            ${isTeacher
+              ? h`<input class="input" id="loginId" type="email" inputmode="email" autocomplete="username" autocapitalize="off" spellcheck="false" placeholder="선생님 이메일 (예: teacher@example.com)" value="${draft}">`
+              : h`<input class="input" id="loginId" inputmode="numeric" maxlength="5" autocomplete="username" placeholder="학번 5자리 (예: 20328)" value="${draft}">`}
           </div>
         </div>
         <div class="field">
@@ -138,10 +151,12 @@
       </div>
 
       <div class="auth-divider">또는</div>
-      <button class="btn btn-secondary btn-block btn-lg" data-action="auth-mode" data-arg="signup">계정이 없으신가요? 회원가입 신청</button>
+      <button class="btn btn-secondary btn-block btn-lg" data-action="auth-mode" data-arg="signup">계정이 없으신가요? ${isTeacher ? "선생님" : "재학생"} 회원가입 신청</button>
 
       <a class="auth-foot-link" href="#/home">로그인 없이 학생 홈 둘러보기 →</a>
-      <p class="auth-legal">계정은 서울미술고등학교 재학생 인증을 거쳐 승인됩니다. 비밀번호는 Firebase Auth가 암호화해 보관하며 앱은 열람할 수 없습니다.</p>
+      <p class="auth-legal">${isTeacher
+        ? "선생님 계정은 이메일로 가입 신청한 뒤 회장단·기존 선생님 승인으로 사용할 수 있습니다. 비밀번호는 Firebase Auth가 암호화해 보관하며 앱은 열람할 수 없습니다."
+        : "계정은 서울미술고등학교 재학생 인증을 거쳐 승인됩니다. 비밀번호는 Firebase Auth가 암호화해 보관하며 앱은 열람할 수 없습니다."}</p>
     `;
   }
 
@@ -191,30 +206,25 @@
     });
   };
 
-  /* ── 회원가입 신청 ──────────────────────────────────────── */
+  /* ── 회원가입 신청 ────────────────────────────────────────
+     재학생(학번·학생증 사진) / 선생님(이메일·이름, 인증코드 없이 관리자 승인) 두 가지.
+     재학생 폼은 예전과 같은 순서·같은 항목을 그대로 쓴다. */
   function signupBody() {
     const d = S.ui.signupDraft || {};
     const v = S.ui.signupVerification;
     const depts = (store.state.departments || []).slice();
     const isCouncil = !!S.ui.signupCouncil;
+    const isTeacher = S.ui.signupType === "teacher";
     const val = (key, fallback = "") => (d[key] != null ? d[key] : fallback);
     const agreed = S.ui.signupAgree || {};
-    const code = S.ui.authCode || "";
 
-    return h`
-      ${tabs("signup")}
-      <h2 class="auth-box-title">회원가입 신청</h2>
-      <p class="auth-box-sub">학생 인증을 위해 학생증(리로스쿨) 사진 촬영이 필요합니다.</p>
-
-      <form data-form="signup" class="mt-16" novalidate autocomplete="off">
-        <div class="field">
-          <label class="label" for="suId">학번</label>
-          <input class="input" id="suId" inputmode="numeric" maxlength="5" autocomplete="off" placeholder="학번 5자리" value="${val("studentId")}">
-        </div>
+    const nameField = h`
         <div class="field">
           <label class="label" for="suName">이름</label>
           <input class="input" id="suName" autocomplete="name" placeholder="이름" value="${val("name")}">
-        </div>
+        </div>`;
+
+    const pwFields = h`
         <div class="field">
           <label class="label" for="suPw">비밀번호</label>
           <input class="input" id="suPw" type="password" autocomplete="new-password" placeholder="비밀번호" value="${val("pw")}">
@@ -225,7 +235,15 @@
           <label class="label" for="suPw2">비밀번호 확인</label>
           <input class="input" id="suPw2" type="password" autocomplete="new-password" placeholder="비밀번호 다시 입력" value="${val("pw2")}">
           <div class="helper" id="suPwMatch" data-pw-match="${d.pw && d.pw2 ? (d.pw === d.pw2 ? "ok" : "diff") : ""}"></div>
+        </div>`;
+
+    const studentFields = h`
+        <div class="field">
+          <label class="label" for="suId">학번</label>
+          <input class="input" id="suId" inputmode="numeric" maxlength="5" autocomplete="off" placeholder="학번 5자리" value="${val("studentId")}">
         </div>
+        ${nameField}
+        ${pwFields}
 
         <div class="verify-box mt-16">
           ${v ? h`
@@ -249,7 +267,39 @@
               <input type="file" id="signupPhotoFile" accept="image/*" hidden data-action="verify-photo">
             </div>`}
           <div class="helper mt-8">${icon("lock")} 등록한 사진은 승인 즉시 삭제되며, 승인 전에도 승인 권한이 있는 부장단·선생님만 확인합니다.</div>
+        </div>`;
+
+    const teacherFields = h`
+        <div class="field">
+          <label class="label" for="suEmail">이메일</label>
+          <input class="input" id="suEmail" type="email" inputmode="email" autocomplete="email" autocapitalize="off" spellcheck="false" placeholder="teacher@example.com" value="${val("email")}">
+          <div class="helper">가입·승인 확인에 쓰는 이메일이에요. 비밀번호를 잊으면 이 주소로 재설정 메일을 받을 수 있어요.</div>
         </div>
+        ${nameField}
+        <div class="field">
+          <label class="label" for="suTeacherDept">담당 부서</label>
+          <select class="select" id="suTeacherDept">
+            <option value="" ${val("teacherDept") ? "" : "selected"}>학생회 전체 (총괄)</option>
+            ${depts.map((dept) => h`<option value="${dept.id}" ${val("teacherDept") === dept.id ? "selected" : ""}>${dept.name}</option>`)}
+          </select>
+          <div class="helper">담당 부서를 고르면 그 부서의 제출물을 결재함에서 주로 보게 됩니다. 학생회 전체(총괄)는 모든 부서를 봅니다.</div>
+        </div>
+        ${pwFields}`;
+
+    return h`
+      ${tabs("signup")}
+      <h2 class="auth-box-title">회원가입 신청</h2>
+      <p class="auth-box-sub">${isTeacher
+        ? "이메일과 이름으로 신청하면 회장단 또는 선생님이 확인해 승인합니다. 인증코드는 필요 없어요."
+        : "학생 인증을 위해 학생증(리로스쿨) 사진 촬영이 필요합니다."}</p>
+
+      <div class="auth-tabs auth-role" role="tablist" aria-label="가입 종류">
+        <button type="button" class="${isTeacher ? "" : "is-active"}" data-action="signup-type" data-arg="student" role="tab" aria-selected="${isTeacher ? "false" : "true"}">재학생</button>
+        <button type="button" class="${isTeacher ? "is-active" : ""}" data-action="signup-type" data-arg="teacher" role="tab" aria-selected="${isTeacher ? "true" : "false"}">선생님</button>
+      </div>
+
+      <form data-form="signup" class="mt-8" novalidate autocomplete="off">
+        ${isTeacher ? teacherFields : studentFields}
 
         <div class="agree-box mt-16">
           ${[
@@ -264,6 +314,7 @@
             </div>`)}
         </div>
 
+        ${isTeacher ? "" : h`
         <div class="switch-row mt-16">
           <span class="switch-copy"><b>학생회이신가요?</b><span>켜면 소속 부서를 고르고, 부장단·선생님 승인을 거쳐 활동을 시작합니다.</span></span>
           <button type="button" class="switch ${isCouncil ? "is-on" : ""}" role="switch" aria-checked="${isCouncil ? "true" : "false"}" data-action="signup-council" aria-label="학생회 여부"></button>
@@ -277,7 +328,7 @@
               ${depts.map((dept) => h`<option value="${dept.id}" ${val("deptId") === dept.id ? "selected" : ""}>${dept.name} — ${dept.desc}</option>`)}
             </select>
             <div class="helper">회장단은 전교회장·전교부회장이 소속된 부서입니다. 승인 시 직책을 확인해 배정합니다.</div>
-          </div>` : ""}
+          </div>` : ""}`}
 
         <div class="login-error" id="signupError" role="alert"></div>
         <button class="btn btn-block btn-lg mt-8" type="submit">가입 신청하기</button>
@@ -285,7 +336,9 @@
 
       <div class="auth-divider">또는</div>
       <button class="btn btn-secondary btn-block btn-lg" data-action="auth-mode" data-arg="login">이미 계정이 있으신가요? 로그인하기</button>
-      <p class="auth-legal">제출 후 부장단 또는 선생님이 촬영한 학생증 사진과 학번을 확인합니다. 보통 하루 안에 승인됩니다.</p>
+      <p class="auth-legal">${isTeacher
+        ? "제출 후 회장단 또는 기존 선생님이 이메일과 이름을 확인해 승인합니다. 보통 하루 안에 처리됩니다."
+        : "제출 후 부장단 또는 선생님이 촬영한 학생증 사진과 학번을 확인합니다. 보통 하루 안에 승인됩니다."}</p>
     `;
   }
 
@@ -296,35 +349,43 @@
     const me = store.me();
     if (!me) return "";
     if (me.status === "approved") return "";
+    const isTeacher = me.signupRole === "teacher";
     const dept = store.dept(me.requestedDept || me.deptId);
     const v = me.verification;
     return authShell(h`
-      ${steps(1)}
+      ${steps(1, isTeacher ? "teacher" : "student")}
       <div class="pending-card">
         <div class="pending-icon">${icon("clock")}</div>
-        <div class="pending-title">재학생 인증 심사 중이에요</div>
-        <p class="pending-desc">부장단(전교회장 · 부서장) 또는 선생님이 촬영한 학생증 사진과 학번을 확인한 뒤 승인합니다. 보통 하루 안에 처리돼요.</p>
+        <div class="pending-title">${isTeacher ? "선생님 가입 승인 대기 중이에요" : "재학생 인증 심사 중이에요"}</div>
+        <p class="pending-desc">${isTeacher
+          ? "회장단 또는 기존 선생님이 이메일과 이름을 확인하면 바로 승인됩니다. 보통 하루 안에 처리돼요."
+          : "부장단(전교회장 · 부서장) 또는 선생님이 촬영한 학생증 사진과 학번을 확인한 뒤 승인합니다. 보통 하루 안에 처리돼요."}</p>
 
         ${S.push && S.push.pendingCardHtml ? U.raw(S.push.pendingCardHtml()) : ""}
 
         <div class="pending-info">
           <dl>
             <dt>이름</dt><dd>${me.name}</dd>
-            <dt>학번</dt><dd>${me.studentId || "—"}</dd>
-            <dt>학생회</dt><dd>${me.signupRole === "council" && dept ? dept.name + " · 승인 대기" : "해당 없음 (일반 학생)"}</dd>
+            ${isTeacher
+              ? h`<dt>이메일</dt><dd>${me.email || me.authEmail || "—"}</dd>
+                <dt>담당 부서</dt><dd>${dept ? dept.name : "학생회 전체 (총괄)"}</dd>`
+              : h`<dt>학번</dt><dd>${me.studentId || "—"}</dd>`}
+            ${isTeacher ? "" : h`<dt>학생회</dt><dd>${me.signupRole === "council" && dept ? dept.name + " · 승인 대기" : "해당 없음 (일반 학생)"}</dd>`}
             <dt>신청 시각</dt><dd>${me.appliedAt ? U.dateLabel(me.appliedAt) + " " + U.timeLabel(me.appliedAt) : "—"}</dd>
-            <dt>인증 사진</dt><dd>${v?.photo ? "제출 완료 (심사 중)" : "확인 후 삭제됨"}</dd>
+            ${isTeacher ? "" : h`<dt>인증 사진</dt><dd>${v?.photo ? "제출 완료 (심사 중)" : "확인 후 삭제됨"}</dd>`}
           </dl>
         </div>
 
-        ${v?.photo ? h`
+        ${isTeacher ? "" : (v?.photo ? h`
           <div class="pending-photo">
             <img src="${v.photo}" alt="제출한 학생증 사진">
             <span class="badge badge-warn">심사 중</span>
           </div>` : h`
-          <div class="pending-note" style="display:flex;gap:6px;justify-content:center;align-items:center">${icon("checkCircle")} 인증 사진은 승인과 동시에 삭제됩니다.</div>`}
+          <div class="pending-note" style="display:flex;gap:6px;justify-content:center;align-items:center">${icon("checkCircle")} 인증 사진은 승인과 동시에 삭제됩니다.</div>`)}
 
-        <div class="pending-note">승인 전에도 급식·시간표·우산 대여는 그대로 사용할 수 있어요.</div>
+        <div class="pending-note">${isTeacher
+          ? "승인되면 결재함과 부서 열람을 바로 쓸 수 있어요."
+          : "승인 전에도 급식·시간표·우산 대여는 그대로 사용할 수 있어요."}</div>
         <div class="auth-form-actions">
           <a class="btn btn-secondary" href="#/home">학생 홈</a>
           <button class="btn" data-action="logout">로그아웃</button>
@@ -335,12 +396,15 @@
 
   S.views.rejectedScreen = function () {
     const me = store.me();
+    const isTeacher = me?.signupRole === "teacher";
     return authShell(h`
-      ${steps(1)}
+      ${steps(1, isTeacher ? "teacher" : "student")}
       <div class="pending-card">
         <div class="pending-icon" style="background:var(--danger-soft);color:var(--danger)">${icon("alert")}</div>
-        <div class="pending-title">재학생 인증이 승인되지 않았어요</div>
-        <p class="pending-desc">${me?.rejectReason || "촬영한 학생증 사진과 학번을 다시 확인해 주세요."}</p>
+        <div class="pending-title">${isTeacher ? "선생님 가입이 승인되지 않았어요" : "재학생 인증이 승인되지 않았어요"}</div>
+        <p class="pending-desc">${me?.rejectReason || (isTeacher
+          ? "이메일과 이름을 다시 확인해 주세요. 학교 이메일로 다시 신청하거나 학생회에 문의해 주세요."
+          : "촬영한 학생증 사진과 학번을 다시 확인해 주세요.")}</p>
         <div class="auth-form-actions">
           <a class="btn btn-secondary" href="#/home">학생 홈</a>
           <button class="btn" data-action="logout">다른 계정으로 로그인</button>
@@ -381,9 +445,12 @@
         : h`<div class="empty">${icon("checkCircle")}<p>이미 승인되어 인증 사진이 삭제되었습니다.</p></div>`,
       footer: h`
         <button class="btn btn-secondary" data-modal-close="1">닫기</button>
-        ${u.status === "pending" ? h`
+        ${u.status === "pending" ? (u.signupRole === "teacher" ? h`
+          ${store.canApproveTeacher()
+            ? h`<button class="btn" data-action="verify-approve" data-arg="${u.id}">선생님 승인</button>`
+            : h`<span class="badge badge-warn">회장단 · 선생님 확인 대기</span>`}` : h`
           <button class="btn btn-secondary" data-action="approve-open" data-arg="${u.id}">부서 임명</button>
-          <button class="btn" data-action="verify-approve" data-arg="${u.id}">재학생 승인</button>` : ""}`,
+          <button class="btn" data-action="verify-approve" data-arg="${u.id}">재학생 승인</button>`) : ""}`,
     });
   };
 })();

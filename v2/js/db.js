@@ -30,9 +30,13 @@
     appId: "1:414165913171:web:d8f5e87538f6ab6b49c0a6",
   };
 
-  /* 계정은 학번 + 비밀번호. Firebase Auth에는 학번을 내부 이메일로 매핑해 넣는다. */
+  /* 계정은 학번 + 비밀번호. Firebase Auth에는 학번을 내부 이메일로 매핑해 넣는다.
+     선생님은 실제 이메일을 그대로 Auth 계정 이메일로 쓴다(인증코드 없이 관리자 승인). */
   const AUTH_DOMAIN = "seoulart.local";
   const emailForStudentId = (studentId) => String(studentId || "").replace(/\D/g, "").slice(0, 5) + "@" + AUTH_DOMAIN;
+  /* 입력값이 이메일인지 — 로그인·가입의 학번/이메일 분기 기준(‘@’ 포함 여부). */
+  const looksLikeEmail = (v) => String(v || "").includes("@");
+  const normalizeEmail = (v) => String(v || "").trim().toLowerCase();
 
   /* 최초 관리자 — 이 학번으로 처음 가입하면 자동으로 최고 관리자로 시작한다. */
   const FOUNDER_STUDENT_ID = "20328";
@@ -762,21 +766,35 @@
     throw lastErr || new Error("로그인에 실패했어요.");
   }
 
-  async function signIn(studentId, password) {
+  /* 로그인 — 학번 5자리 또는 교사 이메일.
+     ‘@’가 있으면 그 이메일 그대로(소문자) 로그인하고,
+     없으면 기존 학번 흐름({학번}@seoulart.local → 진급 별칭)을 그대로 쓴다. */
+  async function signIn(idOrEmail, password) {
     if (!FB.auth) throw new Error("Firebase 연결을 기다려 주세요.");
+    if (looksLikeEmail(idOrEmail)) {
+      return FB.api.signInWithEmailAndPassword(FB.auth, normalizeEmail(idOrEmail), password);
+    }
     return signInWithFallback(
-      studentId,
+      idOrEmail,
       password,
       (email, pw) => FB.api.signInWithEmailAndPassword(FB.auth, email, pw),
       resolveAuthEmail
     );
   }
 
-  /* 학번 + 비밀번호 회원가입 신청 (Auth 계정 생성) */
-  async function signUp(studentId, password) {
+  /* 회원가입 신청 (Auth 계정 생성)
+     · 재학생 — 학번을 내부 이메일로 매핑
+     · 선생님 — 실제 이메일 그대로(인증코드 없음, 승인은 관리자) */
+  async function signUp(idOrEmail, password) {
     if (!FB.auth) throw new Error("Firebase 연결을 기다려 주세요.");
-    const email = emailForStudentId(studentId);
+    const email = looksLikeEmail(idOrEmail) ? normalizeEmail(idOrEmail) : emailForStudentId(idOrEmail);
     return FB.api.createUserWithEmailAndPassword(FB.auth, email, password);
+  }
+
+  /* 비밀번호 재설정 메일 — 교사 이메일 계정용(학번 계정은 내부 이메일이라 메일을 받을 수 없다). */
+  async function sendPasswordReset(email) {
+    if (!FB.auth) throw new Error("Firebase 연결을 기다려 주세요.");
+    return FB.api.sendPasswordResetEmail(FB.auth, normalizeEmail(email));
   }
 
   async function signOutNow() {
@@ -786,17 +804,18 @@
   function authErrorMessage(err) {
     const code = err && err.code;
     return {
-      "auth/invalid-credential": "학번 또는 비밀번호가 맞지 않아요.",
+      "auth/invalid-credential": "학번(또는 이메일)이나 비밀번호가 맞지 않아요.",
       "auth/wrong-password": "비밀번호가 맞지 않아요.",
-      "auth/user-not-found": "이 학번으로 가입된 계정이 없어요. 회원가입 신청을 먼저 해 주세요.",
-      "auth/invalid-login-credentials": "학번 또는 비밀번호가 맞지 않아요.",
-      "auth/email-already-in-use": "이미 가입 신청된 학번이에요. 로그인해 주세요.",
+      "auth/user-not-found": "이 학번·이메일로 가입된 계정이 없어요. 회원가입 신청을 먼저 해 주세요.",
+      "auth/invalid-login-credentials": "학번(또는 이메일)이나 비밀번호가 맞지 않아요.",
+      "auth/email-already-in-use": "이미 가입 신청된 학번·이메일이에요. 로그인해 주세요.",
       "auth/weak-password": "비밀번호는 6자 이상이어야 해요.",
       "auth/operation-not-allowed": "이메일/비밀번호 로그인이 아직 사용 설정되지 않았습니다. 관리자에게 알려 주세요.",
       "auth/network-request-failed": "네트워크 연결을 확인해 주세요.",
       "auth/too-many-requests": "시도가 너무 많아요. 잠시 후 다시 시도해 주세요.",
       "auth/missing-password": "비밀번호를 입력해 주세요.",
-      "auth/invalid-email": "학번을 다시 확인해 주세요.",
+      "auth/missing-email": "이메일을 입력해 주세요.",
+      "auth/invalid-email": "학번 5자리 또는 이메일 형식을 확인해 주세요.",
     }[code] || (err && err.message) || "로그인에 실패했어요.";
   }
 
@@ -806,21 +825,26 @@
     const ref = FB.api.doc(FB.fs, "v2_users", user.uid);
     const requested = payload.deptId || null;
     const founder = isFounderAuth();
+    const isTeacher = payload.signupRole === "teacher";
+    const signupRole = isTeacher ? "teacher" : (requested || founder ? "council" : "student");
     const rec = {
       id: user.uid,
       name: String(payload.name || "").trim(),
-      studentId: String(payload.studentId || "").trim(),
+      /* 선생님은 학번이 없다 — 학번 칸을 비워 두고 이메일로 식별한다. */
+      studentId: isTeacher ? "" : String(payload.studentId || "").trim(),
       email: user.email || String(payload.email || "").trim(),
       authEmail: user.email || String(payload.email || "").trim(),
       role: founder ? "admin" : "member",
       position: founder ? "선도부장" : "",
       deptId: founder ? "seondo" : null,
+      /* 선생님도 담당 부서를 신청서에 남긴다 — 승인할 때 그대로 deptId가 된다. */
       requestedDept: requested,
-      signupRole: requested || founder ? "council" : "student",
+      signupRole,
       status: founder ? "approved" : "pending",
       verified: founder,
       founder: founder || undefined,
-      verification: payload.verification || null,
+      /* 선생님은 학생증 사진을 받지 않는다 — 승인은 이메일·이름 확인으로 끝난다. */
+      verification: isTeacher ? null : payload.verification || null,
       appliedAt: nowIso(),
       joinedAt: founder ? todayYmd() : undefined,
       lastActive: nowIso(),
@@ -927,7 +951,7 @@
     save() { enqueueSave(); },
     flushNow() { return flush(); },
 
-    signIn, signUp,
+    signIn, signUp, sendPasswordReset,
     savePushSub, removePushSub,
     signInWithFallback,
     resolveAuthEmail,

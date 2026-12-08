@@ -59,3 +59,18 @@ python3 build.py --check   # 번들만 만들고 지문은 그대로
 - 학생회 활동 목록(급식선도 조원·메시지 상대·구성원 관리)은 `roleKind === "council"`만 씁니다.
 - **학번이 바뀌는 진급**: 명렬표를 저장하면 `store.rosterLinkPlan()`이 지금 학번이 새 명렬표에 없는 계정을 이름으로 찾아 `studentId`를 새 학번으로 바꾸고 `authEmail`·`prevStudentIds`를 남깁니다(동명이인은 자동 연결 안 함). 로그인 별칭은 `v2_meta/loginAliases` 문서 `{ map: { "새학번": "옛 이메일" } }`에 저장하며, `v2_meta`의 기존 규칙(읽기 공개·쓰기 학생회)을 그대로 씁니다 — **콘솔 규칙 변경 없음**.
 - `db.signIn()`은 새 학번 이메일로 먼저 시도하고, 자격 오류일 때 별칭 이메일로 한 번 더 시도합니다(`signInWithFallback`, 비밀번호는 그대로).
+
+## 선생님 계정 (2026-12-08)
+
+- **로그인 화면**은 「재학생 / 선생님」 두 탭이다(`S.ui.loginType`). 재학생은 학번 5자리(`inputmode=numeric` · `maxlength=5`),
+  선생님은 이메일(`type=email`)을 받는다. `db.signIn(idOrEmail, password)`는 **`@`가 있으면 그 이메일 그대로(소문자)**, 없으면 기존 학번 흐름을 쓴다.
+- **선생님 가입**은 인증코드 없이 **이메일 · 이름 · 담당 부서 · 비밀번호 · 약관 3종**으로 신청하고(`S.ui.signupType`),
+  학생증 사진·학번·학생회 토글은 받지 않는다. 담당 부서는 `v2_users.requestedDept`에 저장된다(‘학생회 전체(총괄)’는 비움).
+- **승인**은 `role: "teacher"` · `status: "approved"` · `verified: true` · `deptId: requestedDept` ·
+  `position: "{부서} 담당교사"`(부서 없으면 `"선생님"`)로 처리된다. 교사 신청은 **회장단 · 최고관리자 · 기존 교사**만 승인할 수 있고
+  (`store.canApproveTeacher()`), 부서장(부장단)은 학생 가입만 승인한다.
+- `role === "teacher"` 권한은 `deptId` 유무와 무관하게 그대로다 — `roleKind` · `isCouncilMember` · `canViewAll` · 결재함 · 채널 열람 모두 역할 기준이고,
+  `councilMembers()`에는 교사가 들어가지 않는다. 담당 부서를 가진 교사는 그 부서 명단(`usersInDept`)에 담당교사로 보인다.
+- **비밀번호 재설정**은 교사 이메일에만 `sendPasswordResetEmail`로 보낸다. 학번 계정은 내부 이메일이라 기존처럼 담당 선생님·부장단 안내.
+- Firestore `v2_users` 규칙은 교사 신청 생성(pending·member·이메일 일치)과 승인(회장단·교사) 모두 통과한다.
+  부서장이 교사 권한을 주지 못하게 막는 조건(`isTeacherApprover()`)은 `firestore.rules`에만 넣어 두었고, **콘솔 게시는 별도**다.

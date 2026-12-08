@@ -1935,6 +1935,10 @@ details.faq p { padding: 8px 0 4px 24px; font-size: 11.5px; color: var(--gray-70
   transition: background .15s, color .15s, box-shadow .15s;
 }
 .auth-tabs button.is-active { background: var(--surface); color: var(--ink); box-shadow: var(--shadow-xs); }
+/* 회원가입 종류(재학생 / 선생님) — 가입 탭 아래에 한 번 더 두는 작은 세그먼트 */
+.auth-tabs.auth-role { margin-bottom: 14px; }
+.auth-tabs.auth-role button { height: 32px; font-size: 12.5px; }
+.auth-tabs.auth-role + form { margin-top: 0; }
 
 .login-error {
   display: none;
