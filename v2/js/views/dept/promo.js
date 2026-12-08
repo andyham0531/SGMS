@@ -132,6 +132,8 @@
         const recent = (store.state.studentNotices || [])
           .filter((n) => !n.deptId || n.deptId === "promo")
           .slice(0, 5);
+        /* 작성 화면을 그릴 때 첨부 초안을 새로 시작한다(다른 화면에서 붙인 사진이 남지 않게). */
+        if (S.notice) S.notice.reset("pc", []);
         return h`
           <div class="split-even">
             <section class="card card-pad">
@@ -146,6 +148,7 @@
                 <label class="label" for="pcBody">본문</label>
                 <textarea class="textarea" id="pcBody" style="min-height:120px" placeholder="일시 · 장소 · 준비물을 학생이 읽기 쉽게 적어 주세요." ${editable ? "" : "disabled"}></textarea>
               </div>
+              ${S.notice ? S.notice.field("pc") : ""}
               <div class="field-row">
                 <div class="field">
                   <label class="label" for="pcType">종류</label>
@@ -165,13 +168,17 @@
               <div class="sec-head"><h2>최근 게시</h2><a class="sec-link" href="#/notices">공지사항 ${icon("chevronRight")}</a></div>
               <div class="stack-12 mt-8">
                 ${recent.length ? recent.map((n) => h`
-                  <button class="pn-row" data-action="notice-view" data-arg="${n.id}">
-                    <span class="pn-main">
-                      <span class="pn-title">${n.pinned ? icon("pin") : ""} ${n.title}</span>
-                      <span class="pn-sub">${n.type || "공지"} · ${U.relative(n.date)}</span>
-                    </span>
-                    ${n.pinned ? h`<span class="badge badge-info">중요</span>` : ""}
-                  </button>`) : h`<p class="faint" style="font-size:12px">아직 게시한 공지가 없어요.</p>`}
+                  <div class="pn-item">
+                    <button class="pn-row" data-action="notice-view" data-arg="${n.id}">
+                      <span class="pn-main">
+                        <span class="pn-title">${n.pinned ? icon("pin") : ""} ${n.title}</span>
+                        <span class="pn-sub">${n.type || "공지"} · ${U.relative(n.date)}${n.updatedAt ? " · 수정됨" : ""}</span>
+                      </span>
+                      ${n.pinned ? h`<span class="badge badge-info">중요</span>` : ""}
+                    </button>
+                    ${store.canEditNotice(n) ? h`
+                      <button class="btn-icon pn-edit" data-action="notice-edit" data-arg="${n.id}" aria-label="공지 수정" title="수정">${icon("edit")}</button>` : ""}
+                  </div>`) : h`<p class="faint" style="font-size:12px">아직 게시한 공지가 없어요.</p>`}
               </div>
               <div class="callout mt-16">${icon("info")}<div>인스타그램·유튜브 게시는 <b>공식 채널 · 링크</b>에서 게시 요청과 함께 관리합니다.</div></div>
             </section>

@@ -81,25 +81,89 @@
      ============================================================ */
   S.views = S.views || {};
 
-  /* ── 홈 배너: 중요 공지(고정) 를 보여 주고, 여럿이면 자동으로 넘긴다 ── */
+  /* ── 홈 배너 ───────────────────────────────────────────
+     1번은 늘 인사 + 가장 가까운 시험(없으면 학사일정) D-Day,
+     2번부터는 중요 공지(없으면 최신 공지)를 돌아가며 보여 준다. */
+  function nearestSchoolEvent() {
+    const today = U.ymd(new Date());
+    const list = [...(store.schoolSchedule() || [])]
+      .filter((e) => String(e.end || e.start || "").slice(0, 10) >= today)
+      .sort((a, b) => String(a.start).localeCompare(String(b.start)));
+    return list.find((e) => e.category === "시험") || list[0] || null;
+  }
+
+  function ddayBadge(ev) {
+    if (!ev) return null;
+    const start = U.startOfDay(new Date(ev.start)).getTime();
+    const end = U.startOfDay(new Date(ev.end || ev.start)).getTime();
+    const now = U.startOfDay(new Date()).getTime();
+    if (now < start) return { text: U.dday(ev.start), tone: "soon" };
+    if (now > end) return null;
+    return { text: now === start ? "오늘" : "진행 중", tone: "now" };
+  }
+
+  function greetSlide() {
+    const me = store.me();
+    return {
+      id: "__greet__",
+      kind: "greet",
+      greetName: me && me.name ? `${me.name}님, 안녕하세요` : "안녕하세요",
+      ev: nearestSchoolEvent(),
+    };
+  }
+
   S.views.heroList = function () {
     const notices = store.sortedNotices();
     const pinned = notices.filter((n) => n.pinned);
-    return { items: (pinned.length ? pinned : notices).slice(0, 5), pinned: pinned.length > 0 };
+    const list = (pinned.length ? pinned : notices).slice(0, 5);
+    return { items: [greetSlide(), ...list], pinned: pinned.length > 0 };
   };
+
   S.views.heroCard = function (items, index, isPinned) {
     if (!items.length) return "";
     const i = ((index || 0) % items.length + items.length) % items.length;
     const hero = items[i];
+    if (!hero) return "";
+
+    /* 1번 — 인사 + 시험 D-Day */
+    if (hero.kind === "greet") {
+      const ev = hero.ev;
+      const badge = ddayBadge(ev);
+      const range = ev
+        ? U.dateLabel(ev.start) + (ev.end && String(ev.end).slice(0, 10) !== String(ev.start).slice(0, 10) ? " – " + U.dateLabel(ev.end) : "")
+        : "";
+      return h`
+        <div class="hero-news hero-greet" data-action="hero-next" role="button" tabindex="0" aria-label="인사와 다가오는 시험">
+          <div class="hg-main">
+            <span class="hn-label">${icon("sparkle")} 서울미술고등학교+</span>
+            <span class="hn-title">${hero.greetName}</span>
+            <span class="hn-preview">${ev ? "가장 가까운 시험·일정을 확인해 두세요." : "오늘의 급식과 시간표, 공지까지 한 곳에서."}</span>
+          </div>
+          ${ev && badge ? h`
+            <div class="hg-dday">
+              <span class="hg-dday-text">${ev.title}</span>
+              <span class="hg-dday-badge ${badge.tone}">${badge.text}</span>
+              <span class="hg-dday-date">${range}</span>
+            </div>` : ""}
+          <span class="hn-foot">
+            <span class="hn-count">${i + 1} / ${items.length}</span>
+            <span class="hn-more">다음 소식 ${icon("chevronRight")}</span>
+          </span>
+        </div>`;
+    }
+
     const dept = store.dept(hero.deptId);
-    const preview = String(hero.body).replace(/\s+/g, " ");
+    const preview = String(hero.body || "").replace(/\s+/g, " ");
+    const hasPhoto = !!(hero.images && hero.images.length);
+    const pinnedNow = !!hero.pinned;
     return h`
-      <div class="hero-news" data-action="hero-open" role="button" tabindex="0" aria-label="${isPinned ? "중요 공지" : "새 소식"}: ${hero.title}">
-        <span class="hn-label">${icon("pin")} ${isPinned ? "중요 공지" : "새 소식"}${dept ? h`<span class="hn-dept">${dept.name}</span>` : ""}</span>
+      <div class="hero-news ${hasPhoto ? "has-photo" : ""}" data-action="hero-open" role="button" tabindex="0" aria-label="${pinnedNow ? "중요 공지" : "새 소식"}: ${hero.title}">
+        <span class="hn-label">${icon("pin")} ${pinnedNow ? "중요 공지" : "새 소식"}${dept ? h`<span class="hn-dept">${dept.name}</span>` : ""}</span>
         <span class="hn-title">${hero.title}</span>
         <span class="hn-preview">${preview}</span>
+        ${hasPhoto ? h`<span class="hn-thumb"><img src="${hero.images[0]}" alt="" aria-hidden="true"></span>` : ""}
         <span class="hn-foot">
-          <span class="hn-count" role="button" tabindex="0" data-action="hero-next" aria-label="다음 중요 공지">${i + 1} / ${items.length}</span>
+          <span class="hn-count" role="button" tabindex="0" data-action="hero-next" aria-label="다음 소식">${i + 1} / ${items.length}</span>
           <span class="hn-more">자세히 보기 ${icon("chevronRight")}</span>
         </span>
       </div>`;
@@ -191,67 +255,136 @@
   /* ============================================================
      급식
      ============================================================ */
-  S.views.meals = function () {
-    const meals = store.state.meals;
-    const today = store.mealToday(0) || meals[0];
+  /* ── 급식 — 월~금 주간 스트립 ────────────────────────────────
+     서울미술고는 조식·석식이 없으므로 점심(중식) 카드 하나만 보여 준다.
+     이번 주는 이미 받아 둔 state.meals, 다른 주는 나이스에서 주 단위로 받아 온다. */
+  const MEAL_WEEKS = {};     /* 'YYYY-MM-DD'(월요일) → [meal, …] */
+  const MEAL_LOADING = {};   /* 같은 주를 두 번 요청하지 않는다 */
+  const WEEK_DOW = ["월", "화", "수", "목", "금"];
+
+  function weekMonday(offset = 0) {
     const now = new Date();
+    const base = U.addDays(U.startOfDay(now), -((now.getDay() + 6) % 7));
+    return U.addDays(base, 7 * offset);
+  }
+  /* 그 주에서 처음 보여 줄 날 — 오늘이 있으면 오늘, 지난 주면 금요일, 다음 주면 월요일 */
+  function defaultDayOf(monday) {
+    const today = U.startOfDay(new Date());
+    const mon = U.startOfDay(monday);
+    const days = Array.from({ length: 5 }, (_, i) => U.addDays(mon, i));
+    const hit = days.find((d) => U.ymd(d) === U.ymd(today));
+    if (hit) return U.ymd(hit);
+    if (mon.getTime() > today.getTime()) return U.ymd(mon);
+    return U.ymd(days[4]);
+  }
+  function mealsOfWeek(monday) {
+    const key = U.ymd(monday);
+    if (MEAL_WEEKS[key]) return MEAL_WEEKS[key];
+    if (key === U.ymd(weekMonday(0)) && Array.isArray(store.state.meals) && store.state.meals.length) {
+      MEAL_WEEKS[key] = store.state.meals;
+      return MEAL_WEEKS[key];
+    }
+    if (!MEAL_LOADING[key] && S.neis && S.neis.meals) {
+      MEAL_LOADING[key] = true;
+      Promise.resolve(S.neis.meals(key, U.ymd(U.addDays(monday, 4))))
+        .then((list) => { MEAL_WEEKS[key] = Array.isArray(list) ? list : []; })
+        .catch(() => { MEAL_WEEKS[key] = []; })
+        .then(() => {
+          delete MEAL_LOADING[key];
+          if (S.app && S.app.refresh) S.app.refresh();
+        });
+    }
+    return MEAL_WEEKS[key] || null;
+  }
+  /* 급식이 없는 날의 이유 — 학사일정(시험·휴업·방학)이 있으면 함께 알려 준다 */
+  function dayNote(ymd) {
+    const ev = (store.state.schoolSchedule || []).find((e) => {
+      const a = String(e.start || e.end || "").slice(0, 10);
+      const b = String(e.end || e.start || "").slice(0, 10);
+      return ymd >= a && ymd <= b;
+    });
+    return ev ? ev.title : "";
+  }
+
+  S.views.meals = function () {
+    const offset = Number(S.ui.mealWeek) || 0;
+    const monday = weekMonday(offset);
+    const days = Array.from({ length: 5 }, (_, i) => U.addDays(monday, i));
+    const ymdList = days.map((d) => U.ymd(d));
+    let picked = String(S.ui.mealSel || "");
+    if (!ymdList.includes(picked)) picked = defaultDayOf(monday);
+    S.ui.mealSel = picked;
+
+    const list = mealsOfWeek(monday);
+    const todayYmd = U.ymd(new Date());
+    const selected = new Date(picked + "T00:00:00");
+    const meal = (list || []).find((m) => String(m.date).slice(0, 10) === picked) || null;
+    const menu = (meal?.lunch || []).filter(Boolean);
+    const loading = !list && !!MEAL_LOADING[U.ymd(monday)];
+    const monthLabel = U.addDays(monday, 3).getMonth() + 1 + "월";
+    const range = `${monday.getMonth() + 1}.${monday.getDate()} – ${days[4].getMonth() + 1}.${days[4].getDate()}`;
+    const note = dayNote(picked);
+
     return h`
       ${UI.pageHead({
         eyebrow: "학생 서비스",
         title: "오늘의 급식",
-        sub: "나이스 교육정보 개방 포털에서 오늘의 급식을 실시간으로 가져옵니다.",
-        actions: h`<button class="btn btn-secondary btn-sm" data-action="meals-sync">${icon("refresh")} 나이스 동기화</button><a class="btn btn-secondary btn-sm" href="#/calendar">${icon("calendar")} 학사일정</a>`,
+        sub: "월요일부터 금요일까지, 점심(중식) 메뉴를 봅니다.",
+        actions: h`<button class="btn btn-secondary btn-sm" data-action="meals-sync">${icon("refresh")} 나이스 동기화</button>`,
       })}
-      <div class="meal-hero card">
-        <div class="meal-hero-head">
-          <div>
-            <div class="kicker">TODAY · ${U.dateFull(now)}</div>
-            <h2 class="meal-hero-title">${today ? (today.lunch[2] ? "오늘의 중식은 " + today.lunch[2] : "오늘의 중식") : "급식 정보가 없습니다"}</h2>
+
+      <section class="meal-week" aria-label="주간 급식">
+        <div class="mw-top">
+          <span class="mw-month">${monthLabel}</span>
+          <span class="mw-range">${range}</span>
+        </div>
+        <div class="mw-strip">
+          <button class="mw-nav" data-action="meal-week" data-arg="-1" aria-label="지난 주">${icon("chevronLeft")}</button>
+          <div class="mw-days" role="tablist" aria-label="요일 선택">
+            ${days.map((d, i) => {
+              const y = ymdList[i];
+              const isSel = y === picked;
+              const isToday = y === todayYmd;
+              const hasLunch = !!list && list.some((m) => String(m.date).slice(0, 10) === y && (m.lunch || []).length);
+              return h`
+                <button class="mw-day ${isSel ? "is-sel" : ""} ${isToday ? "is-today" : ""}"
+                  data-action="meal-day" data-arg="${y}" role="tab"
+                  aria-selected="${isSel ? "true" : "false"}"
+                  aria-label="${d.getMonth() + 1}월 ${d.getDate()}일 ${WEEK_DOW[i]}요일${isToday ? " · 오늘" : ""}">
+                  <span class="mwd-dow">${WEEK_DOW[i]}</span>
+                  <span class="mwd-date">${d.getDate()}</span>
+                  <span class="mwd-dot ${hasLunch ? "is-on" : ""}" aria-hidden="true"></span>
+                </button>`;
+            })}
           </div>
-          <span class="badge badge-ok"><span class="dot"></span>NEIS 실시간 연동</span>
+          <button class="mw-nav" data-action="meal-week" data-arg="1" aria-label="다음 주">${icon("chevronRight")}</button>
         </div>
-        <div class="meal-three">
-          ${[
-            ["조식", today?.breakfast, today?.kcal, "08:00"],
-            ["중식", today?.lunch, today?.lunchKcal, "12:40"],
-            ["석식", today?.dinner, today?.dinnerKcal, "17:30"],
-          ].map(([label, list, kcal, time]) => h`
-            <div class="meal-block ${label === "중식" ? "main" : ""}">
-              <div class="meal-block-head"><span>${label}</span><span class="faint">${time}</span></div>
-              ${mealMenu(list || [])}
-              <div class="meal-block-foot">${kcal || "—"} kcal</div>
-            </div>`)}
-        </div>
+      </section>
+
+      <div class="meal-dayhead">
+        <h2 class="mdh-date">${picked.replace(/-/g, ".")} ${WEEK_DOW[(selected.getDay() + 6) % 7]}요일</h2>
+        ${picked === todayYmd ? h`<span class="badge badge-info">오늘</span>` : ""}
       </div>
 
-      <div class="sec-head mt-24">
-        <div><h2>이번 주 급식</h2><div class="sec-sub">월요일부터 금요일까지</div></div>
-        <span class="badge badge-neutral">알레르기 번호는 하단 안내 참고</span>
-      </div>
-      <div class="card table-wrap">
-        <table class="table meal-week">
-          <thead>
-            <tr><th>요일</th><th>조식</th><th>중식</th><th>석식</th><th class="num">열량</th></tr>
-          </thead>
-          <tbody>
-            ${meals.map((m) => {
-              const d = new Date(m.date);
-              const isToday = m.date === U.ymd(now);
-              return h`
-                <tr class="${isToday ? "is-today" : ""}">
-                  <td class="t-strong">${DOW[d.getDay()]}<span class="faint" style="font-size:11px"> ${d.getMonth() + 1}/${d.getDate()}</span></td>
-                  <td>${m.breakfast.join(", ")}</td>
-                  <td class="t-strong">${m.lunch.join(", ")}</td>
-                  <td>${m.dinner.join(", ")}</td>
-                  <td class="num">${m.lunchKcal}</td>
-                </tr>`;
-            })}
-          </tbody>
-        </table>
-      </div>
+      <article class="lunch-card ${menu.length ? "" : "is-empty"}">
+        <div class="lc-head">
+          <span class="lc-chip">점심</span>
+          ${menu.length && meal.lunchKcal ? h`<span class="lc-kcal">${meal.lunchKcal} kcal</span>` : ""}
+        </div>
+        ${menu.length
+          ? h`<p class="lc-menu">${menu.join(", ")}</p>
+             <div class="lc-foot">${icon("school")}서울미술고등학교 · 나이스 급식</div>`
+          : h`<p class="lc-empty">${loading
+              ? "나이스에서 급식을 불러오는 중이에요…"
+              : note
+                ? `${note} 기간이라 급식이 없어요.`
+                : "이 날은 급식이 없어요. 시험·휴업·방학일 수 있어요."}</p>`}
+      </article>
+
       <div class="callout callout-muted mt-16">
         ${icon("info")}
-        <div>알레르기 유발 식품 번호 — 1 난류 · 2 우유 · 5 대두 · 6 밀 · 9 새우 · 10 돼지고기 · 13 아황산류. 급식 정보는 NEIS 오픈 API(무료)에서 가져오며, 실제 메뉴는 학교 사정에 따라 달라질 수 있습니다.</div>
+        <div>우리 학교는 <b>점심만</b> 운영해서 이 화면에는 점심 메뉴만 넣었어요. 메뉴는 나이스 교육정보 개방 포털에서 받고, 알레르기 번호는
+        1 난류 · 2 우유 · 5 대두 · 6 밀 · 9 새우 · 10 돼지고기 · 13 아황산류입니다.</div>
       </div>
     `;
   };
@@ -765,16 +898,22 @@
     /* 공지 작성은 학생회 임원과 선생님만 — 게스트·일반 학생은 읽기만 한다. */
     const canWrite = store.isCouncilMember() || store.isTeacher();
 
-    const row = ({ id, action, badge, label, title, meta, bookmarked }) => h`
+    const row = ({ id, action, badge, label, title, meta, bookmarked, notice }) => h`
       <article class="ni">
         <button class="ni-main" data-action="${action}" data-arg="${id}">
           <span class="ni-badge ${badge.cls || ""}">${badge.text}</span>
           <span class="ni-body">
-            <span class="ni-title">${label ? h`<span class="ni-dept">${label}</span>` : ""}${title}</span>
-            <span class="ni-meta">${meta}</span>
+            <span class="ni-title">${label ? h`<span class="ni-dept">${label}</span>` : ""}${title}${notice && notice.updatedAt ? h`<span class="ni-edited">수정됨</span>` : ""}</span>
+            <span class="ni-meta">${meta}${notice && notice.images && notice.images.length ? h` · 사진 ${notice.images.length}장` : ""}</span>
           </span>
         </button>
+        ${notice && notice.images && notice.images.length ? h`
+          <button type="button" class="ni-photo" data-action="notice-image-open" data-arg="${id}|0" aria-label="첨부 사진 크게 보기">
+            <img src="${notice.images[0]}" alt="${notice.title} 사진">
+            ${notice.images.length > 1 ? h`<span class="ni-photo-n">+${notice.images.length - 1}</span>` : ""}
+          </button>` : ""}
         <span class="ni-side">
+          ${notice && store.canEditNotice(notice) ? h`<button class="ni-edit" data-action="notice-edit" data-arg="${id}" aria-label="공지 수정" title="수정">${icon("edit")}</button>` : ""}
           <button class="ni-book ${bookmarked ? "is-on" : ""}" data-action="notice-bookmark" data-arg="${id}" aria-label="북마크" aria-pressed="${bookmarked ? "true" : "false"}">${icon("bookmark")}</button>
           <button class="ni-go" data-action="${action}" data-arg="${id}" aria-label="열기">${icon("chevronRight")}</button>
         </span>
@@ -803,8 +942,9 @@
               badge: n.pinned ? { text: "중요", cls: "important" } : { text: n.type },
               label: dept ? dept.name : "",
               title: n.title,
-              meta: `${store.user(n.authorId)?.name || "학생회"} · ${U.dateLabel(n.date, true)}`,
+              meta: `${store.user(n.authorId)?.name || "학생회"} · ${U.dateLabel(n.date, true)}${n.updatedAt ? " · " + U.dateLabel(n.updatedAt, true) + " 수정" : ""}`,
               bookmarked: store.noticeBookmarked(n.id),
+              notice: n,
             });
           })}
           ${!council.length && filter === "학생회" ? h`<div class="card card-pad">${UI.empty("megaphone", "학생회 공지가 없어요")}</div>` : ""}
@@ -846,16 +986,26 @@
     const n = store.state.studentNotices.find((x) => x.id === id);
     if (!n) return;
     const dept = store.dept(n.deptId);
+    const canEdit = store.canEditNotice(n);
     UI.modal({
       title: n.title,
-      desc: `${n.type} · ${U.dateLabel(n.date)}${dept ? " · " + dept.name : ""}`,
+      desc: `${n.type} · ${U.dateLabel(n.date)}${dept ? " · " + dept.name : ""}${n.updatedAt ? " · " + U.dateLabel(n.updatedAt) + " 수정" : ""}`,
       body: h`
+        ${n.images && n.images.length ? h`
+          <div class="nm-imgs ${n.images.length === 1 ? "is-single" : ""}">
+            ${n.images.map((src, i) => h`
+              <button type="button" class="nm-img" data-action="notice-image-open" data-arg="${n.id}|${i}" aria-label="사진 ${i + 1} 크게 보기">
+                <img src="${src}" alt="${n.title} 사진 ${i + 1}">
+              </button>`)}
+          </div>` : ""}
         <p style="font-size:13.5px;line-height:1.75;color:var(--ink-2);white-space:pre-line">${n.body}</p>
         <div class="notice-card-foot mt-16">
           ${UI.avatar(store.user(n.authorId), "avatar-xs")}
           <span>${store.user(n.authorId)?.name || "학생회"}</span>
         </div>`,
-      footer: `<button class="btn btn-secondary" data-modal-close="1">닫기</button>`,
+      footer: h`
+        <button class="btn btn-secondary" data-modal-close="1">닫기</button>
+        ${canEdit ? h`<button class="btn" data-action="notice-edit" data-arg="${n.id}">${icon("edit")} 수정</button>` : ""}`,
     });
   };
 

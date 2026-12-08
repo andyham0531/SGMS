@@ -23,12 +23,15 @@
   S.ui.drawerOpen = false;
 
   const COUNCIL_ROUTES = ["council", "messages", "archive", "dept", "admin", "teacher"];
+  /* 선생님 전용 화면 — 로그인·승인과 별개로 「선생님 계정」만 열린다. */
+  const TEACHER_ROUTES = ["teacher-home", "teacher-morning"];
   const TITLES = {
     home: "학생 홈", meals: "오늘의 급식", timetable: "시간표", calendar: "학사일정",
     umbrella: "우산 대여", ask: "인권 Ask", community: "커뮤니티", "my-record": "내 벌점", notices: "공지사항",
     "school-news": "학교 소식",
     council: "학생회 워크스페이스", messages: "메시지", archive: "아카이브",
     admin: "관리자 콘솔", teacher: "결재함", guide: "서울미술고등학교+ 안내",
+    "teacher-home": "선생님 홈", "teacher-morning": "아침선도 벌점",
     login: "로그인", welcome: "로그인", pending: "승인 대기",
   };
 
@@ -82,6 +85,8 @@
     }
     if (route.name === "messages") return S.views.messages(route.param);
     if (route.name === "archive") return S.views.archive();
+    if (route.name === "teacher-home") return S.views.teacherHome();
+    if (route.name === "teacher-morning") return S.views.teacherMorning();
     if (route.name === "teacher") return S.views.teacher();
     if (route.name === "dept") return S.views.dept(route.param, route.tab);
     if (route.name === "admin") return route.param === "roster" ? S.views.adminRoster() : S.views.admin(route.param);
@@ -102,6 +107,32 @@
        열어 둔 채로 다음 화면을 그리면 어두운 스크림이 화면을 덮고 메뉴가 그대로 보여
        “눌러도 안 들어가진다”고 느낀다(새로고침해야 들어가던 원인). */
     if (S.ui.drawerOpen && !sameRoute) S.ui.drawerOpen = false;
+
+    /* 선생님은 앱을 열자마자 학생 홈이 아니라 선생님 홈에서 시작한다. */
+    if (route.name === "home" && store.isTeacher() && me && me.status === "approved") {
+      S.router.go("teacher-home", { replace: true });
+      return;
+    }
+
+    /* 선생님 전용 화면 — 선생님 계정만 */
+    if (TEACHER_ROUTES.includes(route.name) && !store.isTeacher()) {
+      if ((!me || me.status !== "approved") && S.db && S.db.settled === false) {
+        S.shell.render(h`<div class="card card-pad">${UI.empty("lock", "확인 중이에요", "로그인 상태를 확인하고 있어요. 잠시만 기다려 주세요.")}</div>`,
+          { active: route.name, tabScreen: false });
+        return;
+      }
+      if (!me || me.status !== "approved") {
+        S.ui.nextRoute = route.raw;
+        S.router.go("login", { replace: true });
+      } else {
+        UI.toast("선생님 계정만 열 수 있어요", "warn");
+        S.router.go(store.isCouncilMember() ? "council" : "home", { replace: true });
+      }
+      return;
+    }
+
+    /* 학생 홈에 새로 들어오면 배너는 늘 1번(인사 · 시험 D-Day)부터 시작한다. */
+    if (!sameRoute && route.name === "home") S.ui.heroIndex = 0;
 
     /* 학생회 전용 화면 진입: 로그인 + 승인 + 학생회 소속 필요 */
     if (COUNCIL_ROUTES.includes(route.name) && (!me || me.status !== "approved" || !store.isCouncilMember())) {
@@ -162,7 +193,7 @@
     }
 
     document.title = `${TITLES[route.name] || "서울미술고등학교+"} · 서울미술고등학교 학생회`;
-    document.body.dataset.appscreen = ["home", "community", "notices", "timetable"].includes(route.name) ? route.name : "";
+    document.body.dataset.appscreen = ["home", "community", "notices", "timetable", "teacher-home"].includes(route.name) ? route.name : "";
     /* 학생회 공간에서는 워크스페이스 테마(소프트 딥 인디고) */
     document.body.classList.toggle("council-mode", COUNCIL_ROUTES.includes(route.name));
 
@@ -561,6 +592,18 @@
   };
 
   A["meal-tab"] = (arg) => { S.ui.mealTab = arg; S.app.refresh(); };
+  /* 오늘의 급식 — 월~금 주간 스트립. 「<」 「>」는 주 단위로 옮기고,
+     날짜를 누르면 그 날의 점심 카드가 바뀐다. */
+  A["meal-week"] = (arg) => {
+    const step = Number(arg) || 0;
+    S.ui.mealWeek = (Number(S.ui.mealWeek) || 0) + step;
+    S.ui.mealSel = null;   /* 주가 바뀌면 그 주의 기본 날짜(오늘·월·금)로 맞춘다 */
+    S.app.refresh();
+  };
+  A["meal-day"] = (arg) => {
+    S.ui.mealSel = String(arg || "");
+    S.app.refresh();
+  };
   A["cal-view"] = (arg) => { S.ui.calView = arg; S.app.refresh(); };
   A["cal-day"] = (arg) => {
     S.ui.schedEdit = null;
@@ -1016,7 +1059,10 @@
       deptId: "promo",
       type: U.byId("pcType")?.value || "공지",
       pinned: !!U.byId("pcPin")?.checked,
+      images: S.notice.images("pc"),
     });
+    S.notice.reset("pc", []);
+    S.notice.paint("pc");
     /* 일반 공지도 알림을 보낸다 — 올리면 잠금화면에 바로 울린다. */
     announceNotice(notice, "공지를 게시했어요");
     S.app.refresh();
@@ -1215,6 +1261,8 @@
   function goAfterLogin() {
     const me = store.me();
     if (me && me.status === "pending") S.router.go("pending");
+    /* 선생님은 학생 홈·학생회 홈 대신 선생님 전용 홈으로 바로 들어간다. */
+    else if (me && store.isTeacher()) S.router.go(S.ui.nextRoute || "teacher-home");
     else if (me && store.isCouncilMember()) S.router.go(S.ui.nextRoute || "council");
     else S.router.go("home");
   }
@@ -1345,8 +1393,10 @@
         studentId: isTeacher ? "" : d.studentId,
         email: isTeacher ? email : "",
         signupRole: isTeacher ? "teacher" : "student",
-        /* 재학생은 학생회일 때만, 선생님은 담당 부서(학생회 전체면 비움)를 신청서에 남긴다. */
-        deptId: isTeacher ? (teacherDept || null) : (council ? d.deptId : null),
+        /* 재학생은 학생회일 때만 부서를 남긴다. 선생님은 학생회 부서가 아니라
+           학교 소속 부서(학생부·교무부 등)를 글자 그대로 남겨 승인 때 확인한다. */
+        deptId: isTeacher ? null : (council ? d.deptId : null),
+        schoolDept: isTeacher ? teacherDept : "",
         verification: isTeacher ? null : {
           type: "idcard",
           photo: v.dataUrl,
@@ -1396,6 +1446,7 @@
       return UI.toast("공지 작성은 학생회 임원과 선생님만 할 수 있어요", "warn");
     }
     const depts = store.state.departments;
+    S.notice.reset("nc", []);
     UI.modal({
       title: "공지 작성",
       desc: "올리면 공지사항 맨 위에 나타나고, 중요로 표시하면 학생 홈 배너에도 먼저 보입니다.",
@@ -1424,7 +1475,8 @@
         <div class="field">
           <label class="label" for="ncBody">내용</label>
           <textarea class="textarea" id="ncBody" style="min-height:150px" placeholder="날짜 · 장소 · 준비할 것을 한 줄씩 적어 주세요."></textarea>
-        </div>`,
+        </div>
+        ${S.notice.field("nc")}`,
       footer: `<button class="btn btn-secondary" data-modal-close="1">취소</button><button class="btn" data-action="notice-create">올리기</button>`,
     });
   };
@@ -1442,7 +1494,8 @@
     const pinned = U.byId("ncPin")?.getAttribute("aria-checked") === "true";
     if (!title) return UI.toast("제목을 입력해 주세요", "warn");
     if (!body) return UI.toast("내용을 입력해 주세요", "warn");
-    const notice = store.addNotice({ title, body, deptId, type, pinned });
+    const notice = store.addNotice({ title, body, deptId, type, pinned, images: S.notice.images("nc") });
+    S.notice.reset("nc", []);
     UI.closeModal();
     S.ui.noticeFilter = "전체";
     if (pinned) S.ui.heroIndex = 0;
@@ -1451,6 +1504,203 @@
        발송 결과(알림 N대)를 토스트로 바로 보여 준다. */
     announceNotice(notice, pinned ? "중요 공지를 올렸어요 · 홈 배너에 먼저 보여요" : "공지를 올렸어요");
   };
+  /* ── 공지 사진(포스터) 첨부 — 작성·수정·홍보부 작성이 함께 쓴다 ────
+     이미지는 이 기기에서 먼저 줄인다(긴 변 1200px · 장당 260KB 이하) —
+     Firestore 문서 1MB 한도 안에 3장까지 들어간다.
+     초안은 S.ui.noticeImages[prefix] 에 모아 두고, 저장할 때 images 로 넘긴다. */
+  const NOTICE_IMG_MAX = 3;
+
+  function imgList(prefix) {
+    S.ui.noticeImages = S.ui.noticeImages || {};
+    if (!Array.isArray(S.ui.noticeImages[prefix])) S.ui.noticeImages[prefix] = [];
+    return S.ui.noticeImages[prefix];
+  }
+
+  function imgThumbs(prefix) {
+    const list = imgList(prefix);
+    if (!list.length) return h`<p class="nt-empty">아직 붙인 사진이 없어요.</p>`;
+    return list.map((src, i) => h`
+      <div class="nt-thumb">
+        <img src="${src}" alt="첨부 사진 ${i + 1}">
+        <button type="button" class="nt-del" data-action="notice-image-del" data-arg="${prefix}|${i}" aria-label="사진 빼기">${icon("x")}</button>
+      </div>`);
+  }
+
+  function paintImgs(prefix) {
+    const box = U.byId(prefix + "Imgs");
+    if (box) box.innerHTML = String(imgThumbs(prefix));
+  }
+
+  function imgField(prefix) {
+    return h`
+      <div class="field">
+        <span class="label">포스터 · 사진 <em class="nt-hint">최대 ${NOTICE_IMG_MAX}장 · 올리면 자동으로 줄여 저장해요</em></span>
+        <div class="nt-imgs" id="${prefix}Imgs">${imgThumbs(prefix)}</div>
+        <div class="nt-pick">
+          <input type="file" id="${prefix}Files" accept="image/*" multiple data-img-prefix="${prefix}" hidden>
+          <button type="button" class="btn btn-secondary btn-sm" data-action="notice-image-pick" data-arg="${prefix}">${icon("image")} 사진 첨부</button>
+          <span class="nt-help">공지 카드·상세에 그대로 보이고, 누르면 크게 볼 수 있어요.</span>
+        </div>
+      </div>`;
+  }
+
+  /* 사진을 크게 보는 화면 — 모달 위에 따로 띄운다(닫으면 보던 공지로 돌아온다). */
+  function closeLightbox() {
+    const el = U.byId("lightbox");
+    if (el) el.remove();
+  }
+
+  function openLightbox(notice, idx) {
+    const imgs = (notice && notice.images) || [];
+    if (!imgs.length) return;
+    const i = Math.max(0, Math.min(imgs.length - 1, Number(idx) || 0));
+    closeLightbox();
+    const el = document.createElement("div");
+    el.className = "lb";
+    el.id = "lightbox";
+    el.setAttribute("role", "dialog");
+    el.setAttribute("aria-label", notice.title + " 사진");
+    el.innerHTML = `
+      <div class="lb-bar">
+        <span class="lb-count">${imgs.length > 1 ? `${i + 1} / ${imgs.length}` : "사진"}</span>
+        <button type="button" class="lb-close" aria-label="닫기">${icon("x")}</button>
+      </div>
+      <div class="lb-stage"><img src="${U.esc(imgs[i])}" alt="${U.esc(notice.title)} 사진 ${i + 1}"></div>
+      ${imgs.length > 1 ? `<div class="lb-dots">${imgs.map((_, n) => `<button type="button" class="lb-dot ${n === i ? "is-on" : ""}" data-lb="${n}" aria-label="${n + 1}번째 사진"></button>`).join("")}</div>` : ""}`;
+    document.body.appendChild(el);
+    el.addEventListener("click", (e) => {
+      const dot = e.target.closest("[data-lb]");
+      if (dot) {
+        openLightbox(notice, Number(dot.getAttribute("data-lb")));
+        return;
+      }
+      closeLightbox();
+    });
+  }
+
+  /* 홍보부 화면 등 다른 파일에서도 같은 첨부 UI를 쓰도록 내보낸다. */
+  S.notice = {
+    field: imgField,
+    paint: paintImgs,
+    reset(prefix, images) {
+      S.ui.noticeImages = S.ui.noticeImages || {};
+      S.ui.noticeImages[prefix] = Array.isArray(images) ? images.filter(Boolean).slice(0, NOTICE_IMG_MAX) : [];
+      return S.ui.noticeImages[prefix];
+    },
+    images(prefix) { return imgList(prefix).slice(0, NOTICE_IMG_MAX); },
+    openLightbox,
+  };
+
+  A["notice-image-pick"] = (arg) => {
+    const el = U.byId(String(arg || "") + "Files");
+    if (el) el.click();
+  };
+  A["notice-image-del"] = (arg) => {
+    const [prefix, idx] = String(arg).split("|");
+    imgList(prefix).splice(Number(idx), 1);
+    paintImgs(prefix);
+  };
+  A["notice-image-open"] = (arg) => {
+    const [id, idx] = String(arg).split("|");
+    const notice = store.state.studentNotices.find((n) => n.id === id);
+    if (notice) openLightbox(notice, Number(idx) || 0);
+  };
+  A["notice-image-close"] = () => closeLightbox();
+
+  /* 사진 고르기 — 고른 파일을 줄여서 미리보기에 담는다. */
+  document.addEventListener("change", async (e) => {
+    const el = e.target;
+    const prefix = el && el.getAttribute && el.getAttribute("data-img-prefix");
+    if (!prefix) return;
+    const files = Array.from(el.files || []);
+    if (!files.length) return;
+    const list = imgList(prefix);
+    for (const f of files) {
+      if (list.length >= NOTICE_IMG_MAX) {
+        UI.toast(`사진은 ${NOTICE_IMG_MAX}장까지 붙일 수 있어요`, "warn");
+        break;
+      }
+      try {
+        const shot = await U.compressImage(f, { max: 1200, quality: 0.72 });
+        const small = await U.shrinkDataUrl(shot.dataUrl, { max: 1200, targetBytes: 260 * 1024 });
+        list.push(small.dataUrl);
+      } catch (err) {
+        UI.toast(err.message || "사진을 붙이지 못했어요", "warn");
+      }
+    }
+    el.value = "";
+    paintImgs(prefix);
+  });
+
+  /* ── 공지 수정 (적은 사람 · 회장단 · 홍보부 · 선생님) ──────
+     올린 공지를 같은 폼에 채워 열고, 저장하면 제목·본문·중요·부서가 그대로 바뀐다. */
+  A["notice-edit"] = (arg) => {
+    const notice = store.state.studentNotices.find((n) => n.id === arg);
+    if (!notice) return UI.toast("공지를 찾을 수 없어요", "warn");
+    if (!store.canEditNotice(notice)) return UI.toast("이 공지는 적은 사람·홍보부·회장단·선생님만 고칠 수 있어요", "warn");
+    UI.closeModal();
+    const depts = store.state.departments;
+    const types = ["공지", "행사", "안내", "홍보"];
+    if (!types.includes(notice.type)) types.unshift(notice.type);
+    S.notice.reset("ne", notice.images || []);
+    UI.modal({
+      title: "공지 수정",
+      desc: "제목 · 본문 · 중요 고정 · 카테고리를 고칩니다. 저장하면 목록에 바로 반영돼요.",
+      body: h`
+        <div class="field">
+          <label class="label" for="neTitle">제목</label>
+          <input class="input" id="neTitle" maxlength="60" autocomplete="off" value="${notice.title}">
+        </div>
+        <div class="field-row">
+          <div class="field">
+            <label class="label" for="neDept">카테고리 · 부서</label>
+            <select class="select" id="neDept">
+              <option value="" ${notice.deptId ? "" : "selected"}>학생회 공통</option>
+              ${depts.map((d) => h`<option value="${d.id}" ${notice.deptId === d.id ? "selected" : ""}>${d.name}</option>`)}
+            </select>
+          </div>
+          <div class="field">
+            <label class="label" for="neType">유형</label>
+            <select class="select" id="neType">
+              ${types.map((t) => h`<option ${notice.type === t ? "selected" : ""}>${t}</option>`)}
+            </select>
+          </div>
+        </div>
+        <div class="switch-row">
+          <span class="switch-copy"><b>중요 공지</b><span>목록 맨 위에 고정되고 학생 홈 배너에 먼저 보입니다.</span></span>
+          <button type="button" class="switch" id="nePin" role="switch" aria-checked="${notice.pinned ? "true" : "false"}" data-action="notice-pin-toggle" aria-label="중요 공지"></button>
+        </div>
+        <div class="field">
+          <label class="label" for="neBody">내용</label>
+          <textarea class="textarea" id="neBody" style="min-height:150px">${notice.body}</textarea>
+        </div>
+        ${S.notice.field("ne")}`,
+      footer: h`<button class="btn btn-secondary" data-modal-close="1">취소</button><button class="btn" data-action="notice-update" data-arg="${notice.id}">수정 저장</button>`,
+    });
+  };
+  A["notice-update"] = (arg) => {
+    const notice = store.state.studentNotices.find((n) => n.id === arg);
+    if (!notice) return UI.toast("공지를 찾을 수 없어요", "warn");
+    if (!store.canEditNotice(notice)) return UI.toast("이 공지를 고칠 권한이 없어요", "warn");
+    const title = (U.byId("neTitle")?.value || "").trim();
+    const body = (U.byId("neBody")?.value || "").trim();
+    if (!title) return UI.toast("제목을 입력해 주세요", "warn");
+    if (!body) return UI.toast("내용을 입력해 주세요", "warn");
+    const updated = store.updateNotice(notice.id, {
+      title,
+      body,
+      deptId: U.byId("neDept")?.value || null,
+      type: U.byId("neType")?.value || "공지",
+      pinned: U.byId("nePin")?.getAttribute("aria-checked") === "true",
+      images: S.notice.images("ne"),
+    });
+    if (!updated) return UI.toast("공지를 고치지 못했어요", "warn");
+    S.notice.reset("ne", []);
+    UI.closeModal();
+    S.app.refresh();
+    UI.toast("공지를 수정했어요");
+  };
+
   A["event-view"] = (arg) => {
     const e = store.state.schoolSchedule.find((x) => x.id === arg);
     if (!e) return;
@@ -1720,6 +1970,52 @@
         UI.toast("아침선도 기록을 모두 지웠어요");
       },
     });
+  };
+
+  /* ── 선생님 · 아침선도 벌점 (나이스 입력용) ───────────── */
+  A["morning-filter"] = (arg) => {
+    S.ui.morningFilter = arg === "due" ? "due" : "all";
+    S.app.refresh();
+  };
+  A["morning-give"] = (arg) => {
+    if (!store.isTeacher()) return UI.toast("선생님 계정만 벌점을 부여할 수 있어요", "warn");
+    const row = store.morningRow(arg);
+    if (!row || row.penalty < 1) return UI.toast("부여할 벌점이 없어요", "warn");
+    UI.confirm({
+      title: `${row.name} · 벌점 ${row.penalty}점을 부여할까요?`,
+      desc: `아침선도 ${row.count}회 중 ${row.penalty * 2}회를 정산해 ${row.penalty}점을 부여합니다. 학생의 「내 벌점」에 바로 보입니다.`,
+      confirmLabel: "벌점 부여",
+      onConfirm() {
+        const res = store.giveMorningPenalty(arg);
+        S.app.refresh();
+        UI.toast(res.ok ? `${res.name} · 벌점 ${res.penalty}점을 부여했어요` : res.reason, res.ok ? "ok" : "warn");
+      },
+    });
+  };
+  A["morning-neis"] = (arg) => {
+    if (!store.isTeacher()) return UI.toast("선생님 계정만 체크할 수 있어요", "warn");
+    const res = store.markMorningNeis(arg, true);
+    S.app.refresh();
+    UI.toast(res.ok ? `${res.name} · 나이스 입력 완료로 표시했어요` : res.reason, res.ok ? "ok" : "warn");
+  };
+  A["morning-neis-undo"] = (arg) => {
+    if (!store.isTeacher()) return;
+    const res = store.markMorningNeis(arg, false);
+    S.app.refresh();
+    UI.toast(res.ok ? `${res.name} · 나이스 입력을 다시 대기로 돌렸어요` : res.reason, res.ok ? "ok" : "warn");
+  };
+  A["morning-copy"] = () => {
+    const rows = store.morningTargets();
+    if (!rows.length) return UI.toast("복사할 명단이 없어요", "warn");
+    const text = S.teacher.copyTextOf(rows);
+    copyText(text).then(
+      () => UI.toast(`${rows.length}명 명단을 복사했어요 · 엑셀·메모에 붙여 넣으세요`),
+      () => UI.toast("복사하지 못했어요. 인쇄로 남겨 주세요", "warn")
+    );
+  };
+  A["morning-print"] = () => {
+    if (!store.isTeacher()) return UI.toast("선생님 계정만 인쇄할 수 있어요", "warn");
+    S.teacher.printSheet(store.morningTargets());
   };
 
   /* ── 급식선도 기록 (원본 SGMS lunch.html 그대로) ─────── */
@@ -2522,6 +2818,14 @@
     const idx = ((S.ui.heroIndex || 0) % items.length + items.length) % items.length;
     const notice = items[idx];
     if (!notice) return;
+    /* 1번 인사 슬라이드는 공지가 아니므로 누르면 다음 소식으로 넘긴다. */
+    if (notice.kind === "greet") {
+      if (items.length > 1) {
+        S.ui.heroIndex = (idx + 1) % items.length;
+        S.views.heroRefresh();
+      }
+      return;
+    }
     S.ui.pendingNotice = notice.id;
     if (S.router.current().name === "notices") {
       S.ui.pendingNotice = null;

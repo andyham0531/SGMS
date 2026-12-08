@@ -828,6 +828,7 @@
     const requested = payload.deptId || null;
     const founder = isFounderAuth();
     const isTeacher = payload.signupRole === "teacher";
+    const schoolDept = isTeacher ? String(payload.schoolDept || "").trim() : "";
     const signupRole = isTeacher ? "teacher" : (requested || founder ? "council" : "student");
     const rec = {
       id: user.uid,
@@ -839,8 +840,10 @@
       role: founder ? "admin" : "member",
       position: founder ? "선도부장" : "",
       deptId: founder ? "seondo" : null,
-      /* 선생님도 담당 부서를 신청서에 남긴다 — 승인할 때 그대로 deptId가 된다. */
-      requestedDept: requested,
+      /* 선생님은 학생회 부서(deptId)가 아니라 학교 소속 부서 이름만 남긴다 —
+         승인해도 학생회 부서 명단에 섞이지 않게 deptId 는 비워 둔다. */
+      requestedDept: isTeacher ? null : requested,
+      schoolDept: isTeacher ? schoolDept : undefined,
       signupRole,
       status: founder ? "approved" : "pending",
       verified: founder,
@@ -3176,7 +3179,7 @@
     },
 
     /* ── 가입 승인 ────────────────────────────────────── */
-    approve(id, { deptId, position, role, verifyOnly = false }) {
+    approve(id, { deptId, position, role, verifyOnly = false } = {}) {
       const u = this.user(id);
       if (!u) return null;
       /* 교사 신청은 회장단·최고관리자·기존 교사만 승인한다.
@@ -3185,12 +3188,12 @@
       u.status = "approved";
       u.verified = true;
       if (u.signupRole === "teacher") {
-        /* 선생님 — 담당 부서가 있으면 그 부서 소속 담당교사로, 없으면 학생회 전체(총괄).
-           role teacher 자체가 전 부서 열람·결재 권한이라 deptId 유무로 권한이 깨지지 않는다. */
-        const wanted = u.requestedDept || null;
-        const dept = wanted ? this.dept(wanted) : null;
-        u.deptId = dept ? dept.id : null;
-        u.position = dept ? `${dept.name} 담당교사` : "선생님";
+        /* 선생님 — 학생회 부서(deptId)에 넣지 않는다. 학교 소속 부서는 schoolDept 로만
+           남겨서 학생회 부서 명단·인원 통계에 섞이지 않게 한다.
+           role teacher 자체가 전 부서 열람·결재 권한이라 deptId 없이도 권한은 그대로다. */
+        u.deptId = null;
+        u.schoolDept = String(u.schoolDept || u.requestedDept || "").trim();
+        u.position = u.schoolDept ? `${u.schoolDept} 선생님` : "선생님";
         u.role = "teacher";
       } else if (verifyOnly) {
         /* 재학생 인증만 승인 — 부서 없는 일반 학생 권한을 준다. */
@@ -3378,6 +3381,108 @@
       this.save();
     },
 
+    /* ── 아침선도 벌점 (선생님 · 나이스 입력용) ───────────────
+       아침선도 기록은 학생별로 쌓이고, 2회당 벌점 1점이다.
+       · 아직 정산하지 않은 기록 = settledAt 이 없는 기록
+       · 「벌점 부여」를 누르면 그중 2회씩을 묶어 seondo.records 에 아침 벌점으로 남긴다
+         (학생 화면 「내 벌점」에 그대로 보인다). 정산한 기록에는 settledAt 을 찍는다.
+       · 나이스 입력 완료는 그 벌점 기록의 neisAt 으로 표시한다(자료 구조를 새로 만들지 않는다). */
+    morningPending(studentId) {
+      const id = String(studentId || "").trim();
+      return (state.seondo.morningRecords || [])
+        .filter((r) => String(r.studentId || "").trim() === id && !r.settledAt)
+        .sort((a, b) => String(a.createdAt || "").localeCompare(String(b.createdAt || "")));
+    },
+    /* 학생 한 명의 아침선도 요약 — 누적 횟수 · 미정산 횟수 · 부여할 벌점 · 최근 기록 */
+    morningRow(studentId) {
+      const id = String(studentId || "").trim();
+      const recs = (state.seondo.morningRecords || []).filter(
+        (r) => String(r.studentId || "").trim() === id
+      );
+      if (!recs.length) return null;
+      const sorted = [...recs].sort((a, b) => String(b.createdAt || "").localeCompare(String(a.createdAt || "")));
+      const last = sorted[0];
+      const pending = recs.filter((r) => !r.settledAt);
+      const penalties = (state.seondo.records || []).filter(
+        (r) => String(r.studentId || "").trim() === id && r.type === "아침"
+      );
+      const neisPending = penalties.some((r) => r.neisPending);
+      const neisAt = penalties.map((r) => r.neisAt).filter(Boolean).sort().slice(-1)[0] || null;
+      return {
+        studentId: id,
+        name: last.studentName || this.nameOf(id) || id,
+        count: recs.length,
+        pending: pending.length,
+        penalty: Math.floor(pending.length / 2),
+        spare: pending.length % 2,
+        score: U.sum(recs, (r) => r.score),
+        lastAt: last.createdAt || "",
+        lastReason: last.reason || "",
+        points: U.sum(penalties, (r) => r.points),
+        grantedAt: penalties.map((r) => r.createdAt).filter(Boolean).sort().slice(-1)[0] || null,
+        neisPending,
+        neisAt,
+      };
+    },
+    /* 선생님 화면 목록 — 부여할 벌점이 많은 학생부터, 그다음 누적 횟수·최근 날짜 순.
+       “벌점 대상”은 미정산 기록이 2회 이상인 학생이다. */
+    morningTargets() {
+      const ids = Array.from(
+        new Set((state.seondo.morningRecords || []).map((r) => String(r.studentId || "").trim()))
+      ).filter(Boolean);
+      return ids
+        .map((id) => this.morningRow(id))
+        .filter(Boolean)
+        .sort(
+          (a, b) =>
+            b.penalty - a.penalty || b.count - a.count || String(b.lastAt).localeCompare(String(a.lastAt))
+        );
+    },
+    /* 벌점 부여 — 2회당 1점. 남는 1회는 다음 기록과 함께 다시 계산된다. */
+    giveMorningPenalty(studentId) {
+      const id = String(studentId || "").trim();
+      const row = this.morningRow(id);
+      if (!row) return { ok: false, reason: "아침선도 기록이 없는 학생이에요." };
+      if (row.penalty < 1) return { ok: false, reason: "벌점이 아직 없어요. 2회 이상이어야 1점입니다." };
+      const used = this.morningPending(id).slice(0, row.penalty * 2);
+      const now = new Date().toISOString();
+      const today = U.ymd(new Date());
+      state.seondo.records = state.seondo.records || [];
+      let rec = state.seondo.records.find(
+        (r) => String(r.studentId || "").trim() === id && r.type === "아침" && r.date === today
+      );
+      if (!rec) {
+        rec = { id: U.uid("r"), studentId: id, name: row.name, type: "아침", count: 0, points: 0, date: today, createdAt: now };
+        state.seondo.records.unshift(rec);
+      }
+      rec.count = (Number(rec.count) || 0) + used.length;
+      rec.points = (Number(rec.points) || 0) + row.penalty;
+      /* 새로 부여했으니 나이스에는 아직 입력하지 않은 상태가 된다. */
+      rec.neisAt = null;
+      rec.neisPending = true;
+      used.forEach((r) => {
+        r.settledAt = now;
+        r.settledRecordId = rec.id;
+      });
+      this.save();
+      return { ok: true, penalty: row.penalty, used: used.length, name: row.name, record: rec };
+    },
+    /* 나이스 입력 완료 체크 — 부여한 아침 벌점 전체에 입력 시각을 남긴다. */
+    markMorningNeis(studentId, done = true) {
+      const id = String(studentId || "").trim();
+      const list = (state.seondo.records || []).filter(
+        (r) => String(r.studentId || "").trim() === id && r.type === "아침"
+      );
+      if (!list.length) return { ok: false, reason: "부여한 벌점이 없어요." };
+      const now = new Date().toISOString();
+      list.forEach((r) => {
+        r.neisAt = done ? now : null;
+        r.neisPending = !done;
+      });
+      this.save();
+      return { ok: true, count: list.length, name: this.nameOf(id) || id };
+    },
+
     returnUmbrella(number) {
       const u = state.seondo.umbrellas.find((x) => x.number === number);
       if (!u) return;
@@ -3547,8 +3652,9 @@
           new Date(b.date) - new Date(a.date)
       );
     },
-    /* ── 공지 작성 (학생회·선생님) ───────────────────────── */
-    addNotice({ title, body, deptId = null, type = "공지", pinned = false }) {
+    /* ── 공지 작성 (학생회·선생님) ─────────────────────────
+       images — 포스터·사진(dataURL) 최대 3장. 올릴 때 화면에서 먼저 줄여 둔다. */
+    addNotice({ title, body, deptId = null, type = "공지", pinned = false, images = [] }) {
       const me = this.me();
       const notice = {
         id: U.uid("sn"),
@@ -3560,8 +3666,38 @@
         seq: Date.now(),
         pinned: !!pinned,
         type: type || "공지",
+        images: Array.isArray(images) ? images.filter(Boolean).slice(0, 3) : [],
       };
       state.studentNotices.unshift(notice);
+      this.save();
+      return notice;
+    },
+    /* ── 공지 수정 권한 ─────────────────────────────────────
+       적은 사람, 회장단·관리자·선생님, 홍보부(공지 담당). */
+    canEditNotice(notice) {
+      const me = this.me();
+      if (!me || me.status !== "approved" || this.isReadOnly()) return false;
+      if (!notice) return false;
+      if (notice.authorId && me.id && notice.authorId === me.id) return true;
+      if (["president", "vice", "admin", "teacher"].includes(me.role)) return true;
+      return me.deptId === "promo";
+    },
+    /* ── 공지 수정 ──────────────────────────────────────────
+       제목 · 본문 · 중요 고정 · 카테고리(부서) · 유형만 바꾼다.
+       언제 · 누가 고쳤는지 남겨 카드에 「수정됨」으로 보여 준다. */
+    updateNotice(id, patch = {}) {
+      const notice = state.studentNotices.find((n) => n.id === id);
+      if (!notice) return null;
+      if (!this.canEditNotice(notice)) return null;
+      const me = this.me();
+      if ("title" in patch) notice.title = String(patch.title || "").trim();
+      if ("body" in patch) notice.body = String(patch.body || "").trim();
+      if ("type" in patch) notice.type = patch.type || "공지";
+      if ("deptId" in patch) notice.deptId = patch.deptId || null;
+      if ("pinned" in patch) notice.pinned = !!patch.pinned;
+      if ("images" in patch) notice.images = Array.isArray(patch.images) ? patch.images.filter(Boolean).slice(0, 3) : [];
+      notice.updatedAt = new Date().toISOString();
+      notice.updatedBy = me?.id || null;
       this.save();
       return notice;
     },
@@ -6684,7 +6820,21 @@
   ];
 
   const COUNCIL_ROUTES = ["council", "messages", "archive", "dept", "admin", "teacher"];
-  const mode = () => (COUNCIL_ROUTES.includes(S.router.current().name) ? "council" : "student");
+  const TEACHER_ROUTES = ["teacher-home", "teacher-morning", "teacher", "admin", "dept", "council"];
+  /* 선생님은 어느 화면을 열어도 선생님 메뉴를 본다(학생·학생회 메뉴와 따로). */
+  const mode = () => {
+    if (store.isTeacher()) return "teacher";
+    return COUNCIL_ROUTES.includes(S.router.current().name) ? "council" : "student";
+  };
+
+  /* 선생님 전용 메뉴 — 선생님 홈 · 승인/결재 · 아침선도 벌점 · 급식선도 · 메시지 */
+  const TEACHER_NAV = [
+    { id: "teacher-home", label: "선생님 홈", icon: "home", href: "#/teacher-home" },
+    { id: "teacher", label: "승인 · 결재", icon: "checkCircle", href: "#/teacher" },
+    { id: "teacher-morning", label: "아침선도 벌점", icon: "sun", href: "#/teacher-morning" },
+    { id: "teacher-lunch", label: "급식선도", icon: "meal", href: "#/council/lunch" },
+    { id: "messages", label: "메시지", icon: "chat", href: "#/messages/general" },
+  ];
 
   /* ── 상단 머리 ─────────────────────────────────────────
      두 홈(학생 홈 · 학생회 홈)만 브랜드 상단 바를 쓰고,
@@ -6694,13 +6844,15 @@
     notices: "공지사항", "school-news": "학교 소식", umbrella: "우산 대여", ask: "인권 Ask",
     community: "커뮤니티", "my-record": "내 벌점", archive: "아카이브", teacher: "결재함",
     guide: "서울미술고등학교+ 안내", dept: "부서", admin: "관리자", council: "학생회", messages: "메시지",
+    meals: "오늘의 급식", "teacher-home": "선생님 홈", "teacher-morning": "아침선도 벌점",
   };
   const ADMIN_TITLES = { approvals: "가입 · 인증 승인", members: "구성원 관리", years: "학년도 · 명렬표", roster: "명렬표" };
 
   function isTabScreen(route) {
     const r = route || S.router.parse();
-    /* 홈 두 곳만 브랜드 상단 바 — 학생 홈과 학생회 홈. */
+    /* 홈 세 곳만 브랜드 상단 바 — 학생 홈 · 학생회 홈 · 선생님 홈. */
     if (r.name === "home") return true;
+    if (r.name === "teacher-home") return true;
     if (r.name === "council" && !r.param) return true;
     return false;
   }
@@ -6716,6 +6868,11 @@
 
   function parentPath(route) {
     const r = route || S.router.parse();
+    if (TEACHER_ROUTES.includes(r.name) && store.isTeacher()) {
+      if (r.name === "teacher-home") return "teacher-home";
+      if (r.name === "dept") return r.tab ? `dept/${r.param}` : "teacher-home";
+      return "teacher-home";
+    }
     if (r.name === "dept") {
       if (!r.param) return mode() === "council" ? "council" : "home";
       return r.tab ? `dept/${r.param}` : (mode() === "council" ? "council" : "home");
@@ -6748,19 +6905,24 @@
   }
 
   function brandBlock() {
-    const council = mode() === "council";
+    const m = mode();
+    const council = m === "council";
+    const teacher = m === "teacher";
+    const home = teacher ? "#/teacher-home" : council ? "#/council" : "#/home";
     return h`
-      <a class="brand" href="${council ? "#/council" : "#/home"}" aria-label="${council ? "학생회 워크스페이스 홈" : "서울미술고등학교+ 홈"}">
+      <a class="brand" href="${home}" aria-label="${teacher ? "선생님 홈" : council ? "학생회 워크스페이스 홈" : "서울미술고등학교+ 홈"}">
         <span class="brand-mark">${UI.emblem()}</span>
         <span class="brand-text">
           <span class="brand-name">서울미술고등학교+</span>
-          <span class="brand-sub">${council ? "학생회 워크스페이스" : "학생 앱"} <span class="badge badge-info" style="height:16px;padding:0 5px;font-size:9.5px">v2</span></span>
+          <span class="brand-sub">${teacher ? "선생님" : council ? "학생회 워크스페이스" : "학생 앱"} <span class="badge badge-info" style="height:16px;padding:0 5px;font-size:9.5px">v2</span></span>
         </span>
       </a>`;
   }
 
   function modeSwitch() {
     const council = store.isCouncilMember();
+    /* 선생님은 학생·학생회 공간을 오가지 않는다 — 전용 메뉴만. */
+    if (store.isTeacher()) return "";
     /* 학생회 스위처는 승인된 학생회 임원에게만 보인다. 게스트·일반 학생의 학생 앱에는 학생회 UI를 두지 않는다. */
     if (!council) return "";
     const m = mode();
@@ -6866,6 +7028,36 @@
       </div>`;
   }
 
+  /* 선생님 사이드바 — 선생님 홈 · 승인/결재 · 아침선도 벌점 · 급식선도.
+     배지에는 「결재 대기 + 가입 신청」과 「벌점 대상」 수를 바로 보여 준다. */
+  function teacherSidebar() {
+    const route = S.router.current();
+    const pendingUsers = store.pendingUsers().length;
+    const docWait = (S.teacher && S.teacher.docWaitCount ? S.teacher.docWaitCount() : { total: 0 }).total;
+    const dueRows = store.morningTargets().filter((r) => r.penalty > 0).length;
+    const unread = store.totalUnread();
+    const isLunch = route.name === "council" && route.param === "lunch";
+    const item = (id, label, ic, href, count, active) => h`
+      <a class="nav-item ${active ? "is-active" : ""}" href="${href}" aria-current="${active ? "page" : "false"}">
+        ${icon(ic)}<span class="nav-label">${label}</span>
+        ${count ? h`<span class="nav-count accent">${count}</span>` : ""}
+      </a>`;
+    return h`
+      <div class="nav-section">
+        <div class="nav-section-label">선생님</div>
+        ${item("teacher-home", "선생님 홈", "home", "#/teacher-home", 0, route.name === "teacher-home")}
+        ${item("teacher", "승인 · 결재", "checkCircle", "#/teacher", pendingUsers + docWait, route.name === "teacher")}
+        ${item("teacher-morning", "아침선도 벌점", "sun", "#/teacher-morning", dueRows, route.name === "teacher-morning")}
+        ${item("teacher-lunch", "급식선도", "meal", "#/council/lunch", 0, isLunch)}
+        ${item("messages", "메시지", "chat", "#/messages/general", unread, route.name === "messages")}
+      </div>
+      <div class="nav-section">
+        <div class="nav-section-label">바로가기</div>
+        <a class="nav-item" href="#/admin/approvals">${icon("userPlus")}<span class="nav-label">가입 승인</span>${pendingUsers ? h`<span class="nav-count accent">${pendingUsers}</span>` : ""}</a>
+        <a class="nav-item" href="#/dept/seondo/morning">${icon("pen")}<span class="nav-label">아침선도 기록 입력</span></a>
+      </div>`;
+  }
+
   function sidebar() {
     return h`
       <aside class="sidebar" id="sidebar" aria-label="주 메뉴">
@@ -6873,7 +7065,7 @@
           ${brandBlock()}
           ${modeSwitch()}
           <div class="sidebar-scroll">
-            ${mode() === "council" ? councilSidebar() : studentSidebar()}
+            ${mode() === "teacher" ? teacherSidebar() : mode() === "council" ? councilSidebar() : studentSidebar()}
 
           </div>
           ${sidebarUser()}
@@ -6889,11 +7081,16 @@
       umbrella: "우산 대여", ask: "인권 Ask", community: "커뮤니티", "my-record": "내 벌점", notices: "공지사항",
       council: "학생회 워크스페이스", messages: "메시지", archive: "아카이브", admin: "관리자 콘솔", dept: "부서",
       teacher: "결재함", guide: "서울미술고등학교+ 안내", login: "로그인 · 회원가입", pending: store.me()?.signupRole === "teacher" ? "선생님 가입 승인" : "재학생 인증", welcome: "로그인 · 회원가입",
+      "teacher-home": "선생님 홈", "teacher-morning": "아침선도 벌점",
     };
     const isCouncil = mode() === "council";
+    const m = mode();
+    const root = m === "teacher"
+      ? { href: "#/teacher-home", label: "선생님" }
+      : isCouncil ? { href: "#/council", label: "학생회" } : { href: "#/home", label: "학생" };
     return h`
       <nav class="crumbs" aria-label="현재 위치">
-        <a href="${isCouncil ? "#/council" : "#/home"}">${isCouncil ? "학생회" : "학생"}</a><span class="sep">/</span>
+        <a href="${root.href}">${root.label}</a><span class="sep">/</span>
         <span class="here">${dept ? dept.name : labels[route.name] || "서울미술고등학교+"}</span>
       </nav>`;
   }
@@ -6911,8 +7108,8 @@
           <button type="button" class="icon-btn menu-btn" data-action="open-drawer" aria-label="메뉴 열기" style="display:none">
             ${icon("menu")}
           </button>
-          <a class="mobile-brand" href="${mode() === "council" ? "#/council" : "#/home"}" aria-label="${mode() === "council" ? "학생회 워크스페이스 홈" : "서울미술고등학교+ 홈"}">
-            ${UI.emblem()}<span>${mode() === "council" ? "학생회" : "서미고+"}</span>
+          <a class="mobile-brand" href="${mode() === "teacher" ? "#/teacher-home" : mode() === "council" ? "#/council" : "#/home"}" aria-label="${mode() === "teacher" ? "선생님 홈" : mode() === "council" ? "학생회 워크스페이스 홈" : "서울미술고등학교+ 홈"}">
+            ${UI.emblem()}<span>${mode() === "teacher" ? "선생님" : mode() === "council" ? "학생회" : "서미고+"}</span>
           </a>
           <div class="topbar-crumbs">${crumbs()}</div>
         </div>
@@ -6948,7 +7145,7 @@
 
   function footer() {
     const me = store.me();
-    const council = store.isCouncilMember();
+    const council = mode() === "council";
     const site = store.schoolSite() || {};
     const depts = store.canViewAll()
       ? store.state.departments
@@ -7007,6 +7204,31 @@
   function bottomNav() {
     const m = mode();
     const myDept = store.dept(store.me()?.deptId);
+    /* 선생님 탭: 선생님 홈 · 승인/결재 · 아침 벌점 · 급식선도 (학생 메뉴 없음) */
+    if (m === "teacher") {
+      const dueRows = store.morningTargets().filter((r) => r.penalty > 0).length;
+      const pendingUsers = store.pendingUsers().length;
+      const docWait = (S.teacher && S.teacher.docWaitCount ? S.teacher.docWaitCount() : { total: 0 }).total;
+      const route = S.router.current();
+      const items = [
+        { id: "teacher-home", label: "홈", icon: "home", href: "#/teacher-home" },
+        { id: "messages", label: "메시지", icon: "chat", href: "#/messages/general", count: store.totalUnread() },
+        { id: "teacher", label: "승인·결재", icon: "checkCircle", href: "#/teacher", count: pendingUsers + docWait },
+        { id: "teacher-morning", label: "아침 벌점", icon: "sun", href: "#/teacher-morning", count: dueRows },
+        { id: "teacher-lunch", label: "급식선도", icon: "meal", href: "#/council/lunch" },
+      ];
+      const activeId = route.name === "council" && route.param === "lunch" ? "teacher-lunch" : route.name;
+      return h`
+        <nav class="bottom-nav" aria-label="하단 메뉴">
+          <div class="bottom-nav-inner">
+            ${items.map((i) => h`<a class="bnav-item ${activeId === i.id ? "is-active" : ""}" href="${i.href}" aria-current="${activeId === i.id ? "page" : "false"}">
+              ${icon(i.icon)}<span>${i.label}</span>${i.count ? h`<span class="bnav-badge">${i.count > 99 ? "99+" : i.count}</span>` : ""}</a>`)}
+            <button type="button" class="bnav-item" data-action="open-drawer">
+              ${icon("menu")}<span>전체</span>
+            </button>
+          </div>
+        </nav>`;
+    }
     /* 학생회 탭: 홈 · 메시지 · 내 부서(가운데) · 승인(권한자만) · 전체.
        아카이브는 전체 메뉴(사이드바·드로어)의 공유 도구로 옮겼다. */
     const councilItems = [
@@ -7463,12 +7685,9 @@
         </div>
         ${nameField}
         <div class="field">
-          <label class="label" for="suTeacherDept">담당 부서</label>
-          <select class="select" id="suTeacherDept">
-            <option value="" ${val("teacherDept") ? "" : "selected"}>학생회 전체 (총괄)</option>
-            ${depts.map((dept) => h`<option value="${dept.id}" ${val("teacherDept") === dept.id ? "selected" : ""}>${dept.name}</option>`)}
-          </select>
-          <div class="helper">담당 부서를 고르면 그 부서의 제출물을 결재함에서 주로 보게 됩니다. 학생회 전체(총괄)는 모든 부서를 봅니다.</div>
+          <label class="label" for="suTeacherDept">소속 학교 부서</label>
+          <input class="input" id="suTeacherDept" maxlength="24" autocomplete="off" placeholder="소속 학교 부서 (예: 학생부, 교무부)" value="${val("teacherDept")}">
+          <div class="helper">학생회 부서가 아니라 학교 소속 부서예요. 승인할 때 회장단·선생님이 확인합니다. (선택)</div>
         </div>
         ${pwFields}`;
 
@@ -7537,6 +7756,7 @@
     if (me.status === "approved") return "";
     const isTeacher = me.signupRole === "teacher";
     const dept = store.dept(me.requestedDept || me.deptId);
+    const schoolDept = me.schoolDept || "";
     const v = me.verification;
     return authShell(h`
       ${steps(1, isTeacher ? "teacher" : "student")}
@@ -7554,7 +7774,7 @@
             <dt>이름</dt><dd>${me.name}</dd>
             ${isTeacher
               ? h`<dt>이메일</dt><dd>${me.email || me.authEmail || "—"}</dd>
-                <dt>담당 부서</dt><dd>${dept ? dept.name : "학생회 전체 (총괄)"}</dd>`
+                <dt>소속 학교 부서</dt><dd>${schoolDept || "미입력 (승인 시 확인)"}</dd>`
               : h`<dt>학번</dt><dd>${me.studentId || "—"}</dd>`}
             ${isTeacher ? "" : h`<dt>학생회</dt><dd>${me.signupRole === "council" && dept ? dept.name + " · 승인 대기" : "해당 없음 (일반 학생)"}</dd>`}
             <dt>신청 시각</dt><dd>${me.appliedAt ? U.dateLabel(me.appliedAt) + " " + U.timeLabel(me.appliedAt) : "—"}</dd>
@@ -7725,25 +7945,89 @@
      ============================================================ */
   S.views = S.views || {};
 
-  /* ── 홈 배너: 중요 공지(고정) 를 보여 주고, 여럿이면 자동으로 넘긴다 ── */
+  /* ── 홈 배너 ───────────────────────────────────────────
+     1번은 늘 인사 + 가장 가까운 시험(없으면 학사일정) D-Day,
+     2번부터는 중요 공지(없으면 최신 공지)를 돌아가며 보여 준다. */
+  function nearestSchoolEvent() {
+    const today = U.ymd(new Date());
+    const list = [...(store.schoolSchedule() || [])]
+      .filter((e) => String(e.end || e.start || "").slice(0, 10) >= today)
+      .sort((a, b) => String(a.start).localeCompare(String(b.start)));
+    return list.find((e) => e.category === "시험") || list[0] || null;
+  }
+
+  function ddayBadge(ev) {
+    if (!ev) return null;
+    const start = U.startOfDay(new Date(ev.start)).getTime();
+    const end = U.startOfDay(new Date(ev.end || ev.start)).getTime();
+    const now = U.startOfDay(new Date()).getTime();
+    if (now < start) return { text: U.dday(ev.start), tone: "soon" };
+    if (now > end) return null;
+    return { text: now === start ? "오늘" : "진행 중", tone: "now" };
+  }
+
+  function greetSlide() {
+    const me = store.me();
+    return {
+      id: "__greet__",
+      kind: "greet",
+      greetName: me && me.name ? `${me.name}님, 안녕하세요` : "안녕하세요",
+      ev: nearestSchoolEvent(),
+    };
+  }
+
   S.views.heroList = function () {
     const notices = store.sortedNotices();
     const pinned = notices.filter((n) => n.pinned);
-    return { items: (pinned.length ? pinned : notices).slice(0, 5), pinned: pinned.length > 0 };
+    const list = (pinned.length ? pinned : notices).slice(0, 5);
+    return { items: [greetSlide(), ...list], pinned: pinned.length > 0 };
   };
+
   S.views.heroCard = function (items, index, isPinned) {
     if (!items.length) return "";
     const i = ((index || 0) % items.length + items.length) % items.length;
     const hero = items[i];
+    if (!hero) return "";
+
+    /* 1번 — 인사 + 시험 D-Day */
+    if (hero.kind === "greet") {
+      const ev = hero.ev;
+      const badge = ddayBadge(ev);
+      const range = ev
+        ? U.dateLabel(ev.start) + (ev.end && String(ev.end).slice(0, 10) !== String(ev.start).slice(0, 10) ? " – " + U.dateLabel(ev.end) : "")
+        : "";
+      return h`
+        <div class="hero-news hero-greet" data-action="hero-next" role="button" tabindex="0" aria-label="인사와 다가오는 시험">
+          <div class="hg-main">
+            <span class="hn-label">${icon("sparkle")} 서울미술고등학교+</span>
+            <span class="hn-title">${hero.greetName}</span>
+            <span class="hn-preview">${ev ? "가장 가까운 시험·일정을 확인해 두세요." : "오늘의 급식과 시간표, 공지까지 한 곳에서."}</span>
+          </div>
+          ${ev && badge ? h`
+            <div class="hg-dday">
+              <span class="hg-dday-text">${ev.title}</span>
+              <span class="hg-dday-badge ${badge.tone}">${badge.text}</span>
+              <span class="hg-dday-date">${range}</span>
+            </div>` : ""}
+          <span class="hn-foot">
+            <span class="hn-count">${i + 1} / ${items.length}</span>
+            <span class="hn-more">다음 소식 ${icon("chevronRight")}</span>
+          </span>
+        </div>`;
+    }
+
     const dept = store.dept(hero.deptId);
-    const preview = String(hero.body).replace(/\s+/g, " ");
+    const preview = String(hero.body || "").replace(/\s+/g, " ");
+    const hasPhoto = !!(hero.images && hero.images.length);
+    const pinnedNow = !!hero.pinned;
     return h`
-      <div class="hero-news" data-action="hero-open" role="button" tabindex="0" aria-label="${isPinned ? "중요 공지" : "새 소식"}: ${hero.title}">
-        <span class="hn-label">${icon("pin")} ${isPinned ? "중요 공지" : "새 소식"}${dept ? h`<span class="hn-dept">${dept.name}</span>` : ""}</span>
+      <div class="hero-news ${hasPhoto ? "has-photo" : ""}" data-action="hero-open" role="button" tabindex="0" aria-label="${pinnedNow ? "중요 공지" : "새 소식"}: ${hero.title}">
+        <span class="hn-label">${icon("pin")} ${pinnedNow ? "중요 공지" : "새 소식"}${dept ? h`<span class="hn-dept">${dept.name}</span>` : ""}</span>
         <span class="hn-title">${hero.title}</span>
         <span class="hn-preview">${preview}</span>
+        ${hasPhoto ? h`<span class="hn-thumb"><img src="${hero.images[0]}" alt="" aria-hidden="true"></span>` : ""}
         <span class="hn-foot">
-          <span class="hn-count" role="button" tabindex="0" data-action="hero-next" aria-label="다음 중요 공지">${i + 1} / ${items.length}</span>
+          <span class="hn-count" role="button" tabindex="0" data-action="hero-next" aria-label="다음 소식">${i + 1} / ${items.length}</span>
           <span class="hn-more">자세히 보기 ${icon("chevronRight")}</span>
         </span>
       </div>`;
@@ -7835,67 +8119,136 @@
   /* ============================================================
      급식
      ============================================================ */
-  S.views.meals = function () {
-    const meals = store.state.meals;
-    const today = store.mealToday(0) || meals[0];
+  /* ── 급식 — 월~금 주간 스트립 ────────────────────────────────
+     서울미술고는 조식·석식이 없으므로 점심(중식) 카드 하나만 보여 준다.
+     이번 주는 이미 받아 둔 state.meals, 다른 주는 나이스에서 주 단위로 받아 온다. */
+  const MEAL_WEEKS = {};     /* 'YYYY-MM-DD'(월요일) → [meal, …] */
+  const MEAL_LOADING = {};   /* 같은 주를 두 번 요청하지 않는다 */
+  const WEEK_DOW = ["월", "화", "수", "목", "금"];
+
+  function weekMonday(offset = 0) {
     const now = new Date();
+    const base = U.addDays(U.startOfDay(now), -((now.getDay() + 6) % 7));
+    return U.addDays(base, 7 * offset);
+  }
+  /* 그 주에서 처음 보여 줄 날 — 오늘이 있으면 오늘, 지난 주면 금요일, 다음 주면 월요일 */
+  function defaultDayOf(monday) {
+    const today = U.startOfDay(new Date());
+    const mon = U.startOfDay(monday);
+    const days = Array.from({ length: 5 }, (_, i) => U.addDays(mon, i));
+    const hit = days.find((d) => U.ymd(d) === U.ymd(today));
+    if (hit) return U.ymd(hit);
+    if (mon.getTime() > today.getTime()) return U.ymd(mon);
+    return U.ymd(days[4]);
+  }
+  function mealsOfWeek(monday) {
+    const key = U.ymd(monday);
+    if (MEAL_WEEKS[key]) return MEAL_WEEKS[key];
+    if (key === U.ymd(weekMonday(0)) && Array.isArray(store.state.meals) && store.state.meals.length) {
+      MEAL_WEEKS[key] = store.state.meals;
+      return MEAL_WEEKS[key];
+    }
+    if (!MEAL_LOADING[key] && S.neis && S.neis.meals) {
+      MEAL_LOADING[key] = true;
+      Promise.resolve(S.neis.meals(key, U.ymd(U.addDays(monday, 4))))
+        .then((list) => { MEAL_WEEKS[key] = Array.isArray(list) ? list : []; })
+        .catch(() => { MEAL_WEEKS[key] = []; })
+        .then(() => {
+          delete MEAL_LOADING[key];
+          if (S.app && S.app.refresh) S.app.refresh();
+        });
+    }
+    return MEAL_WEEKS[key] || null;
+  }
+  /* 급식이 없는 날의 이유 — 학사일정(시험·휴업·방학)이 있으면 함께 알려 준다 */
+  function dayNote(ymd) {
+    const ev = (store.state.schoolSchedule || []).find((e) => {
+      const a = String(e.start || e.end || "").slice(0, 10);
+      const b = String(e.end || e.start || "").slice(0, 10);
+      return ymd >= a && ymd <= b;
+    });
+    return ev ? ev.title : "";
+  }
+
+  S.views.meals = function () {
+    const offset = Number(S.ui.mealWeek) || 0;
+    const monday = weekMonday(offset);
+    const days = Array.from({ length: 5 }, (_, i) => U.addDays(monday, i));
+    const ymdList = days.map((d) => U.ymd(d));
+    let picked = String(S.ui.mealSel || "");
+    if (!ymdList.includes(picked)) picked = defaultDayOf(monday);
+    S.ui.mealSel = picked;
+
+    const list = mealsOfWeek(monday);
+    const todayYmd = U.ymd(new Date());
+    const selected = new Date(picked + "T00:00:00");
+    const meal = (list || []).find((m) => String(m.date).slice(0, 10) === picked) || null;
+    const menu = (meal?.lunch || []).filter(Boolean);
+    const loading = !list && !!MEAL_LOADING[U.ymd(monday)];
+    const monthLabel = U.addDays(monday, 3).getMonth() + 1 + "월";
+    const range = `${monday.getMonth() + 1}.${monday.getDate()} – ${days[4].getMonth() + 1}.${days[4].getDate()}`;
+    const note = dayNote(picked);
+
     return h`
       ${UI.pageHead({
         eyebrow: "학생 서비스",
         title: "오늘의 급식",
-        sub: "나이스 교육정보 개방 포털에서 오늘의 급식을 실시간으로 가져옵니다.",
-        actions: h`<button class="btn btn-secondary btn-sm" data-action="meals-sync">${icon("refresh")} 나이스 동기화</button><a class="btn btn-secondary btn-sm" href="#/calendar">${icon("calendar")} 학사일정</a>`,
+        sub: "월요일부터 금요일까지, 점심(중식) 메뉴를 봅니다.",
+        actions: h`<button class="btn btn-secondary btn-sm" data-action="meals-sync">${icon("refresh")} 나이스 동기화</button>`,
       })}
-      <div class="meal-hero card">
-        <div class="meal-hero-head">
-          <div>
-            <div class="kicker">TODAY · ${U.dateFull(now)}</div>
-            <h2 class="meal-hero-title">${today ? (today.lunch[2] ? "오늘의 중식은 " + today.lunch[2] : "오늘의 중식") : "급식 정보가 없습니다"}</h2>
+
+      <section class="meal-week" aria-label="주간 급식">
+        <div class="mw-top">
+          <span class="mw-month">${monthLabel}</span>
+          <span class="mw-range">${range}</span>
+        </div>
+        <div class="mw-strip">
+          <button class="mw-nav" data-action="meal-week" data-arg="-1" aria-label="지난 주">${icon("chevronLeft")}</button>
+          <div class="mw-days" role="tablist" aria-label="요일 선택">
+            ${days.map((d, i) => {
+              const y = ymdList[i];
+              const isSel = y === picked;
+              const isToday = y === todayYmd;
+              const hasLunch = !!list && list.some((m) => String(m.date).slice(0, 10) === y && (m.lunch || []).length);
+              return h`
+                <button class="mw-day ${isSel ? "is-sel" : ""} ${isToday ? "is-today" : ""}"
+                  data-action="meal-day" data-arg="${y}" role="tab"
+                  aria-selected="${isSel ? "true" : "false"}"
+                  aria-label="${d.getMonth() + 1}월 ${d.getDate()}일 ${WEEK_DOW[i]}요일${isToday ? " · 오늘" : ""}">
+                  <span class="mwd-dow">${WEEK_DOW[i]}</span>
+                  <span class="mwd-date">${d.getDate()}</span>
+                  <span class="mwd-dot ${hasLunch ? "is-on" : ""}" aria-hidden="true"></span>
+                </button>`;
+            })}
           </div>
-          <span class="badge badge-ok"><span class="dot"></span>NEIS 실시간 연동</span>
+          <button class="mw-nav" data-action="meal-week" data-arg="1" aria-label="다음 주">${icon("chevronRight")}</button>
         </div>
-        <div class="meal-three">
-          ${[
-            ["조식", today?.breakfast, today?.kcal, "08:00"],
-            ["중식", today?.lunch, today?.lunchKcal, "12:40"],
-            ["석식", today?.dinner, today?.dinnerKcal, "17:30"],
-          ].map(([label, list, kcal, time]) => h`
-            <div class="meal-block ${label === "중식" ? "main" : ""}">
-              <div class="meal-block-head"><span>${label}</span><span class="faint">${time}</span></div>
-              ${mealMenu(list || [])}
-              <div class="meal-block-foot">${kcal || "—"} kcal</div>
-            </div>`)}
-        </div>
+      </section>
+
+      <div class="meal-dayhead">
+        <h2 class="mdh-date">${picked.replace(/-/g, ".")} ${WEEK_DOW[(selected.getDay() + 6) % 7]}요일</h2>
+        ${picked === todayYmd ? h`<span class="badge badge-info">오늘</span>` : ""}
       </div>
 
-      <div class="sec-head mt-24">
-        <div><h2>이번 주 급식</h2><div class="sec-sub">월요일부터 금요일까지</div></div>
-        <span class="badge badge-neutral">알레르기 번호는 하단 안내 참고</span>
-      </div>
-      <div class="card table-wrap">
-        <table class="table meal-week">
-          <thead>
-            <tr><th>요일</th><th>조식</th><th>중식</th><th>석식</th><th class="num">열량</th></tr>
-          </thead>
-          <tbody>
-            ${meals.map((m) => {
-              const d = new Date(m.date);
-              const isToday = m.date === U.ymd(now);
-              return h`
-                <tr class="${isToday ? "is-today" : ""}">
-                  <td class="t-strong">${DOW[d.getDay()]}<span class="faint" style="font-size:11px"> ${d.getMonth() + 1}/${d.getDate()}</span></td>
-                  <td>${m.breakfast.join(", ")}</td>
-                  <td class="t-strong">${m.lunch.join(", ")}</td>
-                  <td>${m.dinner.join(", ")}</td>
-                  <td class="num">${m.lunchKcal}</td>
-                </tr>`;
-            })}
-          </tbody>
-        </table>
-      </div>
+      <article class="lunch-card ${menu.length ? "" : "is-empty"}">
+        <div class="lc-head">
+          <span class="lc-chip">점심</span>
+          ${menu.length && meal.lunchKcal ? h`<span class="lc-kcal">${meal.lunchKcal} kcal</span>` : ""}
+        </div>
+        ${menu.length
+          ? h`<p class="lc-menu">${menu.join(", ")}</p>
+             <div class="lc-foot">${icon("school")}서울미술고등학교 · 나이스 급식</div>`
+          : h`<p class="lc-empty">${loading
+              ? "나이스에서 급식을 불러오는 중이에요…"
+              : note
+                ? `${note} 기간이라 급식이 없어요.`
+                : "이 날은 급식이 없어요. 시험·휴업·방학일 수 있어요."}</p>`}
+      </article>
+
       <div class="callout callout-muted mt-16">
         ${icon("info")}
-        <div>알레르기 유발 식품 번호 — 1 난류 · 2 우유 · 5 대두 · 6 밀 · 9 새우 · 10 돼지고기 · 13 아황산류. 급식 정보는 NEIS 오픈 API(무료)에서 가져오며, 실제 메뉴는 학교 사정에 따라 달라질 수 있습니다.</div>
+        <div>우리 학교는 <b>점심만</b> 운영해서 이 화면에는 점심 메뉴만 넣었어요. 메뉴는 나이스 교육정보 개방 포털에서 받고, 알레르기 번호는
+        1 난류 · 2 우유 · 5 대두 · 6 밀 · 9 새우 · 10 돼지고기 · 13 아황산류입니다.</div>
       </div>
     `;
   };
@@ -8409,16 +8762,22 @@
     /* 공지 작성은 학생회 임원과 선생님만 — 게스트·일반 학생은 읽기만 한다. */
     const canWrite = store.isCouncilMember() || store.isTeacher();
 
-    const row = ({ id, action, badge, label, title, meta, bookmarked }) => h`
+    const row = ({ id, action, badge, label, title, meta, bookmarked, notice }) => h`
       <article class="ni">
         <button class="ni-main" data-action="${action}" data-arg="${id}">
           <span class="ni-badge ${badge.cls || ""}">${badge.text}</span>
           <span class="ni-body">
-            <span class="ni-title">${label ? h`<span class="ni-dept">${label}</span>` : ""}${title}</span>
-            <span class="ni-meta">${meta}</span>
+            <span class="ni-title">${label ? h`<span class="ni-dept">${label}</span>` : ""}${title}${notice && notice.updatedAt ? h`<span class="ni-edited">수정됨</span>` : ""}</span>
+            <span class="ni-meta">${meta}${notice && notice.images && notice.images.length ? h` · 사진 ${notice.images.length}장` : ""}</span>
           </span>
         </button>
+        ${notice && notice.images && notice.images.length ? h`
+          <button type="button" class="ni-photo" data-action="notice-image-open" data-arg="${id}|0" aria-label="첨부 사진 크게 보기">
+            <img src="${notice.images[0]}" alt="${notice.title} 사진">
+            ${notice.images.length > 1 ? h`<span class="ni-photo-n">+${notice.images.length - 1}</span>` : ""}
+          </button>` : ""}
         <span class="ni-side">
+          ${notice && store.canEditNotice(notice) ? h`<button class="ni-edit" data-action="notice-edit" data-arg="${id}" aria-label="공지 수정" title="수정">${icon("edit")}</button>` : ""}
           <button class="ni-book ${bookmarked ? "is-on" : ""}" data-action="notice-bookmark" data-arg="${id}" aria-label="북마크" aria-pressed="${bookmarked ? "true" : "false"}">${icon("bookmark")}</button>
           <button class="ni-go" data-action="${action}" data-arg="${id}" aria-label="열기">${icon("chevronRight")}</button>
         </span>
@@ -8447,8 +8806,9 @@
               badge: n.pinned ? { text: "중요", cls: "important" } : { text: n.type },
               label: dept ? dept.name : "",
               title: n.title,
-              meta: `${store.user(n.authorId)?.name || "학생회"} · ${U.dateLabel(n.date, true)}`,
+              meta: `${store.user(n.authorId)?.name || "학생회"} · ${U.dateLabel(n.date, true)}${n.updatedAt ? " · " + U.dateLabel(n.updatedAt, true) + " 수정" : ""}`,
               bookmarked: store.noticeBookmarked(n.id),
+              notice: n,
             });
           })}
           ${!council.length && filter === "학생회" ? h`<div class="card card-pad">${UI.empty("megaphone", "학생회 공지가 없어요")}</div>` : ""}
@@ -8490,16 +8850,26 @@
     const n = store.state.studentNotices.find((x) => x.id === id);
     if (!n) return;
     const dept = store.dept(n.deptId);
+    const canEdit = store.canEditNotice(n);
     UI.modal({
       title: n.title,
-      desc: `${n.type} · ${U.dateLabel(n.date)}${dept ? " · " + dept.name : ""}`,
+      desc: `${n.type} · ${U.dateLabel(n.date)}${dept ? " · " + dept.name : ""}${n.updatedAt ? " · " + U.dateLabel(n.updatedAt) + " 수정" : ""}`,
       body: h`
+        ${n.images && n.images.length ? h`
+          <div class="nm-imgs ${n.images.length === 1 ? "is-single" : ""}">
+            ${n.images.map((src, i) => h`
+              <button type="button" class="nm-img" data-action="notice-image-open" data-arg="${n.id}|${i}" aria-label="사진 ${i + 1} 크게 보기">
+                <img src="${src}" alt="${n.title} 사진 ${i + 1}">
+              </button>`)}
+          </div>` : ""}
         <p style="font-size:13.5px;line-height:1.75;color:var(--ink-2);white-space:pre-line">${n.body}</p>
         <div class="notice-card-foot mt-16">
           ${UI.avatar(store.user(n.authorId), "avatar-xs")}
           <span>${store.user(n.authorId)?.name || "학생회"}</span>
         </div>`,
-      footer: `<button class="btn btn-secondary" data-modal-close="1">닫기</button>`,
+      footer: h`
+        <button class="btn btn-secondary" data-modal-close="1">닫기</button>
+        ${canEdit ? h`<button class="btn" data-action="notice-edit" data-arg="${n.id}">${icon("edit")} 수정</button>` : ""}`,
     });
   };
 
@@ -9381,11 +9751,339 @@
                 </a>`)}
             </div>
           </section>
-          <div class="callout">${icon("lock")}<div>선생님 계정은 기획서·예산안 열람·승인과 부서 현황만 볼 수 있고, 학생 개인 기록(벌점·우산 이력)은 열람하지 않습니다.</div></div>
+          <div class="callout">${icon("lock")}<div>선생님 계정은 결재와 부서 현황, 그리고 나이스 입력에 쓰는 <b>아침선도 벌점 명단(학번·이름·횟수·벌점)</b>을 봅니다. 학생의 개인 벌점·우산 이력 화면은 열지 않습니다.</div></div>
         </div>
       </div>
     `;
   };
+})();
+;
+/* ===== js/views/teacher.js ===== */
+/* ============================================================
+   SGMS v2 — 선생님 화면
+   · 선생님 홈(#/teacher-home)  승인·결재 / 아침선도 벌점 / 급식선도 세 가지만 크게
+   · 아침선도 벌점(#/teacher-morning)  나이스에 입력할 명단을 한 표로
+     학번 · 이름 · 누적 횟수 · 부여할 벌점(2회당 1점) · 최근 날짜/사유
+     → 벌점 부여(학생 「내 벌점」에 바로 반영) · 나이스 입력 완료 체크 · 전체 복사/인쇄
+   ============================================================ */
+(function () {
+  const S = (window.SGMS = window.SGMS || {});
+  const U = S.util;
+  const UI = S.ui;
+  const store = S.store;
+  const h = U.html;
+  const icon = S.icon;
+
+  const DOW = ["일", "월", "화", "수", "목", "금", "토"];
+
+  /* 결재 대기 — 기획안 · 예산안 · 포스터 · 체육 보고서 (결재함과 같은 기준) */
+  function docWaitCount() {
+    const proposals = (store.state.planning?.proposals || []).filter((p) => p.status === "submitted").length;
+    const orders = store.orderReports().filter((r) => store.orderStatus(r) === "submitted").length;
+    const posters = store.pendingPosters().length;
+    const sports = store.pendingSportsReports().length;
+    return { total: proposals + orders + posters + sports, proposals, orders, posters, sports };
+  }
+
+  function shortDate(iso) {
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return "";
+    return `${d.getMonth() + 1}/${d.getDate()}`;
+  }
+
+  /* 선생님 계정만 — 아니면 학생 홈으로 돌려보낸다(화면 자체도 열리지 않게). */
+  function teacherOnly() {
+    const me = store.me();
+    if (!me) {
+      S.router.go("login", { replace: true });
+      return null;
+    }
+    if (me.status === "pending") return "pending";
+    if (!store.isTeacher()) return "denied";
+    return me;
+  }
+
+  /* ============================================================
+     선생님 홈 — 세 가지 큰 버튼
+     ============================================================ */
+  S.views.teacherHome = function () {
+    const me = teacherOnly();
+    if (!me) return "";
+    if (me === "pending") return S.views.pendingScreen();
+
+    const pendingUsers = store.pendingUsers().length;
+    const docs = docWaitCount();
+    const waitTotal = pendingUsers + docs.total;
+
+    const rows = store.morningTargets();
+    const dueRows = rows.filter((r) => r.penalty > 0);
+    const duePoints = U.sum(dueRows, (r) => r.penalty);
+    const neisLeft = rows.filter((r) => r.neisPending).length;
+
+    const plan = S.duty.todayPlan();
+    const lunch = plan.lunch;
+    const lunchWho = lunch.members.length ? lunch.members.map((m) => m.name).join(" · ") : "";
+    const next = plan.nextServing;
+
+    return h`
+      <div class="app-screen teacher-home">
+        <section class="th-hero" aria-label="선생님 홈 인사">
+          <img class="th-watermark" src="assets/sahs-emblem.png" alt="" aria-hidden="true" draggable="false">
+          <div class="th-hero-main">
+            <span class="th-mark"><img src="assets/sahs-emblem.png" alt="서울미술고등학교 교표" draggable="false"></span>
+            <div class="th-hero-text">
+              <div class="th-eyebrow">${U.dateFull(new Date())} · 선생님</div>
+              <h1 class="th-greet">${me.name} 선생님, 안녕하세요</h1>
+              <div class="th-chips">
+                <span class="th-chip is-role">${me.position || "교사"}</span>
+                <span class="th-chip ${waitTotal ? "is-due" : ""}">오늘 처리할 일 ${waitTotal}건</span>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <div class="th-grid">
+          <section class="tc-card" data-tone="approve">
+            <div class="tc-top">
+              <span class="tc-ic">${icon("checkCircle")}</span>
+              <span class="tc-kicker">승인 · 결재</span>
+              ${waitTotal ? h`<span class="tc-count">${waitTotal}</span>` : ""}
+            </div>
+            <b class="tc-title">${waitTotal ? "기다리는 서류가 " + waitTotal + "건 있어요" : "기다리는 결재가 없어요"}</b>
+            <span class="tc-meta">
+              <span class="tc-line">가입 신청 <b>${pendingUsers}건</b> · 문서 결재 <b>${docs.total}건</b></span>
+              ${docs.total ? h`<span class="tc-line is-sub">기획안 ${docs.proposals} · 예산안 ${docs.orders} · 포스터 ${docs.posters} · 체육 ${docs.sports}</span>` : ""}
+            </span>
+            <div class="tc-foot">
+              <a class="tc-btn" href="#/teacher">${icon("file")} 결재함 열기</a>
+              <a class="tc-btn is-quiet" href="#/admin/approvals">${icon("userPlus")} 가입 승인${pendingUsers ? " " + pendingUsers + "건" : ""}</a>
+            </div>
+          </section>
+
+          <a class="tc-card" data-tone="morning" href="#/teacher-morning">
+            <span class="tc-top">
+              <span class="tc-ic">${icon("sun")}</span>
+              <span class="tc-kicker">아침선도 벌점</span>
+              ${dueRows.length ? h`<span class="tc-count">${dueRows.length}명</span>` : ""}
+            </span>
+            <b class="tc-title">${dueRows.length ? "벌점 대상 " + dueRows.length + "명 · " + duePoints + "점" : rows.length ? "새로 부여할 벌점이 없어요" : "아침선도 기록이 없어요"}</b>
+            <span class="tc-meta">
+              <span class="tc-line">아침선도 기록 <b>${rows.length}명</b> · 나이스 입력 대기 <b>${neisLeft}명</b></span>
+              <span class="tc-line is-sub">2회당 1점 · 학번·이름·횟수·벌점을 한 표로</span>
+            </span>
+            <span class="tc-go">명단 열기 ${icon("arrowRight")}</span>
+          </a>
+
+          <a class="tc-card" data-tone="lunch" href="#/council/lunch">
+            <span class="tc-top">
+              <span class="tc-ic">${icon("meal")}</span>
+              <span class="tc-kicker">급식선도</span>
+              <span class="tc-count is-quiet">${lunch.serving ? "오늘" : "다음"}</span>
+            </span>
+            <b class="tc-title">${lunch.serving ? lunch.pair + " · " + lunch.start + " – " + lunch.end : "오늘은 급식선도가 없어요"}</b>
+            <span class="tc-meta">
+              <span class="tc-line">${lunch.serving
+                ? h`${lunchWho || "조원 미정"}${lunch.grade ? " · " + lunch.grade + "학년 주" : ""}`
+                : h`${lunch.mealNote ? lunch.mealNote + " · " : ""}${next ? "다음은 " + shortDate(next.date) + " " + next.pair : "다음 수업일에 다시 열립니다."}`}</span>
+              <span class="tc-line is-sub">당번표 · 오늘의 선도 · 기록 확인</span>
+            </span>
+            <span class="tc-go">급식선도 열기 ${icon("arrowRight")}</span>
+          </a>
+        </div>
+
+        <p class="th-note">
+          ${icon("info")}
+          <span>선생님 계정은 결재와 선도 명단(학번·이름·횟수·벌점)만 봅니다. 학생의 개인 벌점·우산 이력 화면은 열지 않아요.</span>
+        </p>
+      </div>`;
+  };
+
+  /* ============================================================
+     아침선도 벌점 — 나이스 입력용 명단
+     ============================================================ */
+  function statusOf(row) {
+    if (row.penalty > 0) return { key: "due", label: "부여 전" };
+    if (row.neisPending) return { key: "neis", label: "나이스 입력 전" };
+    if (row.neisAt) return { key: "done", label: "입력 완료" };
+    if (row.count === 1) return { key: "single", label: "1회 · 대상 아님" };
+    return { key: "settled", label: "부여 완료" };
+  }
+
+  function copyTextOf(rows) {
+    const head = "학번\t이름\t누적 횟수\t부여할 벌점\t최근 날짜\t사유";
+    const body = rows.map((r) =>
+      [r.studentId, r.name, r.count + "회", r.penalty + "점", r.lastAt ? shortDate(r.lastAt) : "", r.lastReason || ""].join("\t")
+    );
+    return [head, ...body].join("\n");
+  }
+
+  function printSheet(rows) {
+    UI.modal({
+      title: "아침선도 벌점 대상자 명단",
+      desc: `${U.dateFull(new Date())} · 2회당 벌점 1점`,
+      body: h`
+        <div class="doc-print-sheet">
+          <h2 class="tms-title">아침선도 벌점 대상자 명단</h2>
+          <div class="tms-sub">서울미술고등학교 · ${U.dateFull(new Date())} · 총 ${rows.length}명</div>
+          <table class="tms-table">
+            <thead>
+              <tr><th>학번</th><th>이름</th><th class="num">누적</th><th class="num">벌점</th><th>최근</th><th>사유</th><th>나이스</th></tr>
+            </thead>
+            <tbody>
+              ${rows.length ? rows.map((r) => h`
+                <tr>
+                  <td>${r.studentId}</td><td>${r.name}</td>
+                  <td class="num">${r.count}회</td><td class="num">${r.penalty}점</td>
+                  <td>${r.lastAt ? shortDate(r.lastAt) : ""}</td><td>${r.lastReason || ""}</td>
+                  <td>${r.neisPending ? "입력 필요" : r.neisAt ? shortDate(r.neisAt) + " 완료" : ""}</td>
+                </tr>`)
+                : `<tr><td colspan="7" class="tms-empty">기록이 없습니다.</td></tr>`}
+            </tbody>
+          </table>
+        </div>`,
+      footer: h`
+        <button class="btn btn-secondary" data-modal-close="1">닫기</button>
+        <button class="btn" data-action="doc-print-run">${icon("file")} 인쇄 / PDF</button>`,
+    });
+  }
+
+  S.views.teacherMorning = function () {
+    const me = teacherOnly();
+    if (!me) return "";
+    if (me === "pending") return S.views.pendingScreen();
+    if (me === "denied") {
+      return h`${UI.pageHead({ eyebrow: "선생님", title: "아침선도 벌점", sub: "선생님 계정만 열 수 있어요." })}
+        <div class="card card-pad">${UI.empty("lock", "선생님 계정으로 로그인해 주세요", "벌점 명단은 선생님만 볼 수 있어요.", `<a class="btn btn-secondary" href="#/home">학생 홈으로</a>`)}</div>`;
+    }
+
+    const all = store.morningTargets();
+    const filter = S.ui.morningFilter === "due" ? "due" : "all";
+    const due = all.filter((r) => r.penalty > 0);
+    const shown = filter === "due" ? due : all;
+    const duePoints = U.sum(due, (r) => r.penalty);
+    const neisLeft = all.filter((r) => r.neisPending).length;
+    const totalRecords = U.sum(all, (r) => r.count);
+
+    return h`
+      ${UI.pageHead({
+        eyebrow: "선생님 · 아침선도",
+        title: "아침선도 벌점",
+        sub: "나이스에 입력할 명단입니다. 2회당 벌점 1점으로 계산합니다.",
+        actions: h`
+          <button class="btn btn-secondary btn-sm" data-action="morning-print">${icon("file")} 인쇄</button>
+          <button class="btn btn-sm" data-action="morning-copy">${icon("copy")} 명단 복사</button>`,
+      })}
+
+      <div class="tm-stats">
+        ${UI.stat({ label: "벌점 대상", value: due.length, unit: "명", sub: "미정산 2회 이상", tone: "soft-warn", iconName: "sun" })}
+        ${UI.stat({ label: "부여할 벌점", value: duePoints, unit: "점", sub: "2회당 1점", iconName: "shield" })}
+        ${UI.stat({ label: "나이스 입력 대기", value: neisLeft, unit: "명", sub: neisLeft ? "입력 완료로 체크" : "모두 입력했어요", iconName: "checkCircle" })}
+        ${UI.stat({ label: "아침선도 기록", value: totalRecords, unit: "건", sub: all.length + "명", iconName: "list" })}
+      </div>
+
+      <div class="tm-head">
+        <div class="chip-row">
+          ${[["all", "전체 " + all.length], ["due", "벌점 대상 " + due.length]].map(([id, label]) => h`
+            <button class="chip chip-sm ${filter === id ? "is-active" : ""}" data-action="morning-filter" data-arg="${id}">${label}</button>`)}
+        </div>
+        <span class="tm-head-note">${icon("info")} 학번 순서가 아니라 <b>부여할 벌점이 많은 학생부터</b> 보여 드려요.</span>
+      </div>
+
+      ${!shown.length
+        ? h`<div class="card card-pad">${UI.empty(
+            "sun",
+            filter === "due" ? "지금 부여할 벌점이 없어요" : "아침선도 기록이 아직 없어요",
+            filter === "due"
+              ? "기록이 2회 이상 쌓이면 여기에 나타납니다. 아래 「전체」에서 1회 기록도 볼 수 있어요."
+              : "선도부가 아침선도 화면에서 학번과 사유로 기록하면 이 표에 쌓입니다.",
+            `<a class="btn btn-secondary" href="#/dept/seondo/morning">${icon("plus")} 아침선도 기록 입력</a>`
+          )}</div>`
+        : h`
+        <section class="card tm-card">
+          <div class="table-wrap only-wide">
+            <table class="table tm-table">
+              <thead>
+                <tr>
+                  <th class="col-id">학번</th><th>이름</th>
+                  <th class="num">누적 횟수</th><th class="num">부여할 벌점</th>
+                  <th>최근 날짜 · 사유</th><th class="col-act">처리</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${shown.map((r) => {
+                  const st = statusOf(r);
+                  return h`
+                    <tr class="${st.key === "due" ? "is-due" : ""}">
+                      <td class="t-strong nowrap">${r.studentId}</td>
+                      <td class="nowrap"><b>${r.name}</b>${r.points ? h`<span class="tm-total">누적 벌점 ${r.points}점</span>` : ""}</td>
+                      <td class="num"><b class="tm-num">${r.count}</b>회${r.spare ? h`<span class="tm-spare">${r.spare}회 미정산</span>` : ""}</td>
+                      <td class="num"><span class="tm-pen ${r.penalty ? "has" : ""}">${r.penalty}</span>점</td>
+                      <td class="tm-last">
+                        ${r.lastAt ? h`${icon("clock")}<span>${shortDate(r.lastAt)} · ${r.lastReason || "사유 없음"}</span>` : "—"}
+                      </td>
+                      <td class="col-act">
+                        <div class="tm-acts">
+                          ${r.penalty > 0
+                            ? h`<button class="btn btn-sm" data-action="morning-give" data-arg="${r.studentId}">벌점 부여</button>`
+                            : ""}
+                          ${r.penalty === 0 && r.neisPending
+                            ? h`<button class="btn btn-secondary btn-sm" data-action="morning-neis" data-arg="${r.studentId}">${icon("check")} 나이스 입력 완료</button>`
+                            : ""}
+                          ${r.penalty === 0 && !r.neisPending && r.neisAt
+                            ? h`<span class="tm-badge is-done">${icon("checkCircle")} 입력 완료 ${shortDate(r.neisAt)}</span>
+                                <button class="btn-icon tm-undo" data-action="morning-neis-undo" data-arg="${r.studentId}" aria-label="나이스 입력 완료 되돌리기">${icon("refresh")}</button>`
+                            : ""}
+                          ${r.penalty === 0 && !r.neisPending && !r.neisAt
+                            ? h`<span class="tm-badge">${st.label}</span>`
+                            : ""}
+                        </div>
+                      </td>
+                    </tr>`;
+                })}
+              </tbody>
+            </table>
+          </div>
+
+          <div class="tm-list">
+            ${shown.map((r) => {
+              const st = statusOf(r);
+              return h`
+                <article class="tm-row ${st.key === "due" ? "is-due" : ""}">
+                  <div class="tm-row-top">
+                    <span class="tm-row-who"><b>${r.name}</b><em>${r.studentId}</em></span>
+                    <span class="tm-pen ${r.penalty ? "has" : ""}">${r.penalty}점</span>
+                  </div>
+                  <div class="tm-row-meta">
+                    <span class="tm-row-count">누적 <b>${r.count}회</b>${r.spare ? " · " + r.spare + "회 미정산" : ""}</span>
+                    <span class="tm-row-last">${r.lastAt ? shortDate(r.lastAt) + " · " + (r.lastReason || "") : ""}</span>
+                  </div>
+                  <div class="tm-acts">
+                    ${r.penalty > 0 ? h`<button class="btn btn-sm" data-action="morning-give" data-arg="${r.studentId}">벌점 부여</button>` : ""}
+                    ${r.penalty === 0 && r.neisPending ? h`<button class="btn btn-secondary btn-sm" data-action="morning-neis" data-arg="${r.studentId}">${icon("check")} 나이스 입력 완료</button>` : ""}
+                    ${r.penalty === 0 && !r.neisPending && r.neisAt ? h`<span class="tm-badge is-done">${icon("checkCircle")} 입력 완료 ${shortDate(r.neisAt)}</span>` : ""}
+                    ${r.penalty === 0 && !r.neisPending && !r.neisAt ? h`<span class="tm-badge">${st.label}</span>` : ""}
+                  </div>
+                </article>`;
+            })}
+          </div>
+
+          <div class="panel-foot">
+            <span class="faint" style="font-size:11px">2회당 1점 · 남는 1회는 다음 기록과 함께 다시 계산됩니다.</span>
+            <span class="grow"></span>
+            <a class="btn btn-ghost btn-sm" href="#/dept/seondo/morning">${icon("plus")} 기록 입력</a>
+            <button class="btn btn-ghost btn-sm" data-action="morning-copy">${icon("copy")} 명단 복사</button>
+            <button class="btn btn-ghost btn-sm" data-action="morning-print">${icon("file")} 인쇄</button>
+          </div>
+        </section>`}
+
+      <div class="callout callout-muted mt-16">
+        ${icon("info")}
+        <div>「벌점 부여」를 누르면 그 2회가 정산되어 학생의 「내 벌점」에 <b>아침 N회 · N점</b>으로 보입니다.
+        나이스에 입력한 뒤 <b>나이스 입력 완료</b>를 눌러 두면 다음에 누가 남았는지 한눈에 보입니다.</div>
+      </div>`;
+  };
+
+  S.teacher = { docWaitCount, copyTextOf, printSheet, shortDate };
 })();
 ;
 /* ===== js/views/schedule-modal.js ===== */
@@ -10185,8 +10883,10 @@
   function approvalCard(u) {
     const dept = store.dept(u.requestedDept);
     const v = u.verification;
-    /* 교사 가입 신청 — 학생증 사진 대신 이메일로 확인하고, 승인은 회장단·선생님만. */
+    /* 교사 가입 신청 — 학생증 사진 대신 이메일로 확인하고, 승인은 회장단·선생님만.
+       소속 부서는 학생회 부서가 아니라 학교 부서 이름(schoolDept)이다. */
     const isTeacher = u.signupRole === "teacher";
+    const schoolDept = String(u.schoolDept || u.requestedDept || "").trim();
     const canTeacher = store.canApproveTeacher();
     return h`
       <article class="approval-card">
@@ -10205,13 +10905,13 @@
           <div class="approval-meta">
             <span>${u.email}</span><span class="dot-sep">·</span>
             <span>${isTeacher
-              ? h`선생님 · ${dept ? dept.name : "학생회 전체 (총괄)"}`
+              ? h`교사 · ${schoolDept || "소속 부서 미입력"}`
               : h`${u.signupRole === "council" ? h`학생회 <b>${dept?.name || "미지정"}</b>` : "일반 학생"}`}</span><span class="dot-sep">·</span>
             <span>${U.relative(u.appliedAt)} 신청</span>
           </div>
           ${u.note ? h`<div class="approval-note">“${u.note}”</div>` : ""}
           <div class="verify-line">${isTeacher
-            ? h`${icon("user")} 이메일·이름을 확인하면 승인됩니다. 담당 부서 — <b>${dept ? dept.name : "학생회 전체 (총괄)"}</b>`
+            ? h`${icon("user")} 이메일·이름을 확인하면 승인됩니다. 소속 — <b>${schoolDept || "미입력"}</b>`
             : h`${icon("image")} 인증 사진 확인 후 승인하면 <b>즉시 삭제</b>됩니다${v?.size ? " · " + U.bytesLabel(v.size) : ""}`}</div>
         </div>
         <div class="approval-actions">
@@ -10848,7 +11548,7 @@
         <div class="sec-head"><div><h2>학생 화면</h2><div class="sec-sub">로그인 없이 누구나 사용하는 기본 서비스</div></div></div>
         <div class="feature-grid">
           ${[
-            ["sun", "오늘의 급식", "NEIS 급식 API로 조식·중식·석식을 매일 자동 갱신"],
+            ["sun", "오늘의 급식", "NEIS 급식 API로 월~금 점심(중식)을 매일 자동 갱신"],
             ["grid", "시간표", "우리 반 시간표와 오늘 수업, 준비물까지"],
             ["calendar", "학사일정", "시험·행사·방학을 월간/목록으로"],
             ["umbrella", "우산 대여 현황", "학번만 입력하면 대여·반납, 잔여 수량 확인"],
@@ -12258,6 +12958,8 @@
         const recent = (store.state.studentNotices || [])
           .filter((n) => !n.deptId || n.deptId === "promo")
           .slice(0, 5);
+        /* 작성 화면을 그릴 때 첨부 초안을 새로 시작한다(다른 화면에서 붙인 사진이 남지 않게). */
+        if (S.notice) S.notice.reset("pc", []);
         return h`
           <div class="split-even">
             <section class="card card-pad">
@@ -12272,6 +12974,7 @@
                 <label class="label" for="pcBody">본문</label>
                 <textarea class="textarea" id="pcBody" style="min-height:120px" placeholder="일시 · 장소 · 준비물을 학생이 읽기 쉽게 적어 주세요." ${editable ? "" : "disabled"}></textarea>
               </div>
+              ${S.notice ? S.notice.field("pc") : ""}
               <div class="field-row">
                 <div class="field">
                   <label class="label" for="pcType">종류</label>
@@ -12291,13 +12994,17 @@
               <div class="sec-head"><h2>최근 게시</h2><a class="sec-link" href="#/notices">공지사항 ${icon("chevronRight")}</a></div>
               <div class="stack-12 mt-8">
                 ${recent.length ? recent.map((n) => h`
-                  <button class="pn-row" data-action="notice-view" data-arg="${n.id}">
-                    <span class="pn-main">
-                      <span class="pn-title">${n.pinned ? icon("pin") : ""} ${n.title}</span>
-                      <span class="pn-sub">${n.type || "공지"} · ${U.relative(n.date)}</span>
-                    </span>
-                    ${n.pinned ? h`<span class="badge badge-info">중요</span>` : ""}
-                  </button>`) : h`<p class="faint" style="font-size:12px">아직 게시한 공지가 없어요.</p>`}
+                  <div class="pn-item">
+                    <button class="pn-row" data-action="notice-view" data-arg="${n.id}">
+                      <span class="pn-main">
+                        <span class="pn-title">${n.pinned ? icon("pin") : ""} ${n.title}</span>
+                        <span class="pn-sub">${n.type || "공지"} · ${U.relative(n.date)}${n.updatedAt ? " · 수정됨" : ""}</span>
+                      </span>
+                      ${n.pinned ? h`<span class="badge badge-info">중요</span>` : ""}
+                    </button>
+                    ${store.canEditNotice(n) ? h`
+                      <button class="btn-icon pn-edit" data-action="notice-edit" data-arg="${n.id}" aria-label="공지 수정" title="수정">${icon("edit")}</button>` : ""}
+                  </div>`) : h`<p class="faint" style="font-size:12px">아직 게시한 공지가 없어요.</p>`}
               </div>
               <div class="callout mt-16">${icon("info")}<div>인스타그램·유튜브 게시는 <b>공식 채널 · 링크</b>에서 게시 요청과 함께 관리합니다.</div></div>
             </section>
@@ -14871,12 +15578,15 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
   S.ui.drawerOpen = false;
 
   const COUNCIL_ROUTES = ["council", "messages", "archive", "dept", "admin", "teacher"];
+  /* 선생님 전용 화면 — 로그인·승인과 별개로 「선생님 계정」만 열린다. */
+  const TEACHER_ROUTES = ["teacher-home", "teacher-morning"];
   const TITLES = {
     home: "학생 홈", meals: "오늘의 급식", timetable: "시간표", calendar: "학사일정",
     umbrella: "우산 대여", ask: "인권 Ask", community: "커뮤니티", "my-record": "내 벌점", notices: "공지사항",
     "school-news": "학교 소식",
     council: "학생회 워크스페이스", messages: "메시지", archive: "아카이브",
     admin: "관리자 콘솔", teacher: "결재함", guide: "서울미술고등학교+ 안내",
+    "teacher-home": "선생님 홈", "teacher-morning": "아침선도 벌점",
     login: "로그인", welcome: "로그인", pending: "승인 대기",
   };
 
@@ -14930,6 +15640,8 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
     }
     if (route.name === "messages") return S.views.messages(route.param);
     if (route.name === "archive") return S.views.archive();
+    if (route.name === "teacher-home") return S.views.teacherHome();
+    if (route.name === "teacher-morning") return S.views.teacherMorning();
     if (route.name === "teacher") return S.views.teacher();
     if (route.name === "dept") return S.views.dept(route.param, route.tab);
     if (route.name === "admin") return route.param === "roster" ? S.views.adminRoster() : S.views.admin(route.param);
@@ -14950,6 +15662,32 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
        열어 둔 채로 다음 화면을 그리면 어두운 스크림이 화면을 덮고 메뉴가 그대로 보여
        “눌러도 안 들어가진다”고 느낀다(새로고침해야 들어가던 원인). */
     if (S.ui.drawerOpen && !sameRoute) S.ui.drawerOpen = false;
+
+    /* 선생님은 앱을 열자마자 학생 홈이 아니라 선생님 홈에서 시작한다. */
+    if (route.name === "home" && store.isTeacher() && me && me.status === "approved") {
+      S.router.go("teacher-home", { replace: true });
+      return;
+    }
+
+    /* 선생님 전용 화면 — 선생님 계정만 */
+    if (TEACHER_ROUTES.includes(route.name) && !store.isTeacher()) {
+      if ((!me || me.status !== "approved") && S.db && S.db.settled === false) {
+        S.shell.render(h`<div class="card card-pad">${UI.empty("lock", "확인 중이에요", "로그인 상태를 확인하고 있어요. 잠시만 기다려 주세요.")}</div>`,
+          { active: route.name, tabScreen: false });
+        return;
+      }
+      if (!me || me.status !== "approved") {
+        S.ui.nextRoute = route.raw;
+        S.router.go("login", { replace: true });
+      } else {
+        UI.toast("선생님 계정만 열 수 있어요", "warn");
+        S.router.go(store.isCouncilMember() ? "council" : "home", { replace: true });
+      }
+      return;
+    }
+
+    /* 학생 홈에 새로 들어오면 배너는 늘 1번(인사 · 시험 D-Day)부터 시작한다. */
+    if (!sameRoute && route.name === "home") S.ui.heroIndex = 0;
 
     /* 학생회 전용 화면 진입: 로그인 + 승인 + 학생회 소속 필요 */
     if (COUNCIL_ROUTES.includes(route.name) && (!me || me.status !== "approved" || !store.isCouncilMember())) {
@@ -15010,7 +15748,7 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
     }
 
     document.title = `${TITLES[route.name] || "서울미술고등학교+"} · 서울미술고등학교 학생회`;
-    document.body.dataset.appscreen = ["home", "community", "notices", "timetable"].includes(route.name) ? route.name : "";
+    document.body.dataset.appscreen = ["home", "community", "notices", "timetable", "teacher-home"].includes(route.name) ? route.name : "";
     /* 학생회 공간에서는 워크스페이스 테마(소프트 딥 인디고) */
     document.body.classList.toggle("council-mode", COUNCIL_ROUTES.includes(route.name));
 
@@ -15409,6 +16147,18 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
   };
 
   A["meal-tab"] = (arg) => { S.ui.mealTab = arg; S.app.refresh(); };
+  /* 오늘의 급식 — 월~금 주간 스트립. 「<」 「>」는 주 단위로 옮기고,
+     날짜를 누르면 그 날의 점심 카드가 바뀐다. */
+  A["meal-week"] = (arg) => {
+    const step = Number(arg) || 0;
+    S.ui.mealWeek = (Number(S.ui.mealWeek) || 0) + step;
+    S.ui.mealSel = null;   /* 주가 바뀌면 그 주의 기본 날짜(오늘·월·금)로 맞춘다 */
+    S.app.refresh();
+  };
+  A["meal-day"] = (arg) => {
+    S.ui.mealSel = String(arg || "");
+    S.app.refresh();
+  };
   A["cal-view"] = (arg) => { S.ui.calView = arg; S.app.refresh(); };
   A["cal-day"] = (arg) => {
     S.ui.schedEdit = null;
@@ -15864,7 +16614,10 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
       deptId: "promo",
       type: U.byId("pcType")?.value || "공지",
       pinned: !!U.byId("pcPin")?.checked,
+      images: S.notice.images("pc"),
     });
+    S.notice.reset("pc", []);
+    S.notice.paint("pc");
     /* 일반 공지도 알림을 보낸다 — 올리면 잠금화면에 바로 울린다. */
     announceNotice(notice, "공지를 게시했어요");
     S.app.refresh();
@@ -16063,6 +16816,8 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
   function goAfterLogin() {
     const me = store.me();
     if (me && me.status === "pending") S.router.go("pending");
+    /* 선생님은 학생 홈·학생회 홈 대신 선생님 전용 홈으로 바로 들어간다. */
+    else if (me && store.isTeacher()) S.router.go(S.ui.nextRoute || "teacher-home");
     else if (me && store.isCouncilMember()) S.router.go(S.ui.nextRoute || "council");
     else S.router.go("home");
   }
@@ -16193,8 +16948,10 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
         studentId: isTeacher ? "" : d.studentId,
         email: isTeacher ? email : "",
         signupRole: isTeacher ? "teacher" : "student",
-        /* 재학생은 학생회일 때만, 선생님은 담당 부서(학생회 전체면 비움)를 신청서에 남긴다. */
-        deptId: isTeacher ? (teacherDept || null) : (council ? d.deptId : null),
+        /* 재학생은 학생회일 때만 부서를 남긴다. 선생님은 학생회 부서가 아니라
+           학교 소속 부서(학생부·교무부 등)를 글자 그대로 남겨 승인 때 확인한다. */
+        deptId: isTeacher ? null : (council ? d.deptId : null),
+        schoolDept: isTeacher ? teacherDept : "",
         verification: isTeacher ? null : {
           type: "idcard",
           photo: v.dataUrl,
@@ -16244,6 +17001,7 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
       return UI.toast("공지 작성은 학생회 임원과 선생님만 할 수 있어요", "warn");
     }
     const depts = store.state.departments;
+    S.notice.reset("nc", []);
     UI.modal({
       title: "공지 작성",
       desc: "올리면 공지사항 맨 위에 나타나고, 중요로 표시하면 학생 홈 배너에도 먼저 보입니다.",
@@ -16272,7 +17030,8 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
         <div class="field">
           <label class="label" for="ncBody">내용</label>
           <textarea class="textarea" id="ncBody" style="min-height:150px" placeholder="날짜 · 장소 · 준비할 것을 한 줄씩 적어 주세요."></textarea>
-        </div>`,
+        </div>
+        ${S.notice.field("nc")}`,
       footer: `<button class="btn btn-secondary" data-modal-close="1">취소</button><button class="btn" data-action="notice-create">올리기</button>`,
     });
   };
@@ -16290,7 +17049,8 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
     const pinned = U.byId("ncPin")?.getAttribute("aria-checked") === "true";
     if (!title) return UI.toast("제목을 입력해 주세요", "warn");
     if (!body) return UI.toast("내용을 입력해 주세요", "warn");
-    const notice = store.addNotice({ title, body, deptId, type, pinned });
+    const notice = store.addNotice({ title, body, deptId, type, pinned, images: S.notice.images("nc") });
+    S.notice.reset("nc", []);
     UI.closeModal();
     S.ui.noticeFilter = "전체";
     if (pinned) S.ui.heroIndex = 0;
@@ -16299,6 +17059,203 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
        발송 결과(알림 N대)를 토스트로 바로 보여 준다. */
     announceNotice(notice, pinned ? "중요 공지를 올렸어요 · 홈 배너에 먼저 보여요" : "공지를 올렸어요");
   };
+  /* ── 공지 사진(포스터) 첨부 — 작성·수정·홍보부 작성이 함께 쓴다 ────
+     이미지는 이 기기에서 먼저 줄인다(긴 변 1200px · 장당 260KB 이하) —
+     Firestore 문서 1MB 한도 안에 3장까지 들어간다.
+     초안은 S.ui.noticeImages[prefix] 에 모아 두고, 저장할 때 images 로 넘긴다. */
+  const NOTICE_IMG_MAX = 3;
+
+  function imgList(prefix) {
+    S.ui.noticeImages = S.ui.noticeImages || {};
+    if (!Array.isArray(S.ui.noticeImages[prefix])) S.ui.noticeImages[prefix] = [];
+    return S.ui.noticeImages[prefix];
+  }
+
+  function imgThumbs(prefix) {
+    const list = imgList(prefix);
+    if (!list.length) return h`<p class="nt-empty">아직 붙인 사진이 없어요.</p>`;
+    return list.map((src, i) => h`
+      <div class="nt-thumb">
+        <img src="${src}" alt="첨부 사진 ${i + 1}">
+        <button type="button" class="nt-del" data-action="notice-image-del" data-arg="${prefix}|${i}" aria-label="사진 빼기">${icon("x")}</button>
+      </div>`);
+  }
+
+  function paintImgs(prefix) {
+    const box = U.byId(prefix + "Imgs");
+    if (box) box.innerHTML = String(imgThumbs(prefix));
+  }
+
+  function imgField(prefix) {
+    return h`
+      <div class="field">
+        <span class="label">포스터 · 사진 <em class="nt-hint">최대 ${NOTICE_IMG_MAX}장 · 올리면 자동으로 줄여 저장해요</em></span>
+        <div class="nt-imgs" id="${prefix}Imgs">${imgThumbs(prefix)}</div>
+        <div class="nt-pick">
+          <input type="file" id="${prefix}Files" accept="image/*" multiple data-img-prefix="${prefix}" hidden>
+          <button type="button" class="btn btn-secondary btn-sm" data-action="notice-image-pick" data-arg="${prefix}">${icon("image")} 사진 첨부</button>
+          <span class="nt-help">공지 카드·상세에 그대로 보이고, 누르면 크게 볼 수 있어요.</span>
+        </div>
+      </div>`;
+  }
+
+  /* 사진을 크게 보는 화면 — 모달 위에 따로 띄운다(닫으면 보던 공지로 돌아온다). */
+  function closeLightbox() {
+    const el = U.byId("lightbox");
+    if (el) el.remove();
+  }
+
+  function openLightbox(notice, idx) {
+    const imgs = (notice && notice.images) || [];
+    if (!imgs.length) return;
+    const i = Math.max(0, Math.min(imgs.length - 1, Number(idx) || 0));
+    closeLightbox();
+    const el = document.createElement("div");
+    el.className = "lb";
+    el.id = "lightbox";
+    el.setAttribute("role", "dialog");
+    el.setAttribute("aria-label", notice.title + " 사진");
+    el.innerHTML = `
+      <div class="lb-bar">
+        <span class="lb-count">${imgs.length > 1 ? `${i + 1} / ${imgs.length}` : "사진"}</span>
+        <button type="button" class="lb-close" aria-label="닫기">${icon("x")}</button>
+      </div>
+      <div class="lb-stage"><img src="${U.esc(imgs[i])}" alt="${U.esc(notice.title)} 사진 ${i + 1}"></div>
+      ${imgs.length > 1 ? `<div class="lb-dots">${imgs.map((_, n) => `<button type="button" class="lb-dot ${n === i ? "is-on" : ""}" data-lb="${n}" aria-label="${n + 1}번째 사진"></button>`).join("")}</div>` : ""}`;
+    document.body.appendChild(el);
+    el.addEventListener("click", (e) => {
+      const dot = e.target.closest("[data-lb]");
+      if (dot) {
+        openLightbox(notice, Number(dot.getAttribute("data-lb")));
+        return;
+      }
+      closeLightbox();
+    });
+  }
+
+  /* 홍보부 화면 등 다른 파일에서도 같은 첨부 UI를 쓰도록 내보낸다. */
+  S.notice = {
+    field: imgField,
+    paint: paintImgs,
+    reset(prefix, images) {
+      S.ui.noticeImages = S.ui.noticeImages || {};
+      S.ui.noticeImages[prefix] = Array.isArray(images) ? images.filter(Boolean).slice(0, NOTICE_IMG_MAX) : [];
+      return S.ui.noticeImages[prefix];
+    },
+    images(prefix) { return imgList(prefix).slice(0, NOTICE_IMG_MAX); },
+    openLightbox,
+  };
+
+  A["notice-image-pick"] = (arg) => {
+    const el = U.byId(String(arg || "") + "Files");
+    if (el) el.click();
+  };
+  A["notice-image-del"] = (arg) => {
+    const [prefix, idx] = String(arg).split("|");
+    imgList(prefix).splice(Number(idx), 1);
+    paintImgs(prefix);
+  };
+  A["notice-image-open"] = (arg) => {
+    const [id, idx] = String(arg).split("|");
+    const notice = store.state.studentNotices.find((n) => n.id === id);
+    if (notice) openLightbox(notice, Number(idx) || 0);
+  };
+  A["notice-image-close"] = () => closeLightbox();
+
+  /* 사진 고르기 — 고른 파일을 줄여서 미리보기에 담는다. */
+  document.addEventListener("change", async (e) => {
+    const el = e.target;
+    const prefix = el && el.getAttribute && el.getAttribute("data-img-prefix");
+    if (!prefix) return;
+    const files = Array.from(el.files || []);
+    if (!files.length) return;
+    const list = imgList(prefix);
+    for (const f of files) {
+      if (list.length >= NOTICE_IMG_MAX) {
+        UI.toast(`사진은 ${NOTICE_IMG_MAX}장까지 붙일 수 있어요`, "warn");
+        break;
+      }
+      try {
+        const shot = await U.compressImage(f, { max: 1200, quality: 0.72 });
+        const small = await U.shrinkDataUrl(shot.dataUrl, { max: 1200, targetBytes: 260 * 1024 });
+        list.push(small.dataUrl);
+      } catch (err) {
+        UI.toast(err.message || "사진을 붙이지 못했어요", "warn");
+      }
+    }
+    el.value = "";
+    paintImgs(prefix);
+  });
+
+  /* ── 공지 수정 (적은 사람 · 회장단 · 홍보부 · 선생님) ──────
+     올린 공지를 같은 폼에 채워 열고, 저장하면 제목·본문·중요·부서가 그대로 바뀐다. */
+  A["notice-edit"] = (arg) => {
+    const notice = store.state.studentNotices.find((n) => n.id === arg);
+    if (!notice) return UI.toast("공지를 찾을 수 없어요", "warn");
+    if (!store.canEditNotice(notice)) return UI.toast("이 공지는 적은 사람·홍보부·회장단·선생님만 고칠 수 있어요", "warn");
+    UI.closeModal();
+    const depts = store.state.departments;
+    const types = ["공지", "행사", "안내", "홍보"];
+    if (!types.includes(notice.type)) types.unshift(notice.type);
+    S.notice.reset("ne", notice.images || []);
+    UI.modal({
+      title: "공지 수정",
+      desc: "제목 · 본문 · 중요 고정 · 카테고리를 고칩니다. 저장하면 목록에 바로 반영돼요.",
+      body: h`
+        <div class="field">
+          <label class="label" for="neTitle">제목</label>
+          <input class="input" id="neTitle" maxlength="60" autocomplete="off" value="${notice.title}">
+        </div>
+        <div class="field-row">
+          <div class="field">
+            <label class="label" for="neDept">카테고리 · 부서</label>
+            <select class="select" id="neDept">
+              <option value="" ${notice.deptId ? "" : "selected"}>학생회 공통</option>
+              ${depts.map((d) => h`<option value="${d.id}" ${notice.deptId === d.id ? "selected" : ""}>${d.name}</option>`)}
+            </select>
+          </div>
+          <div class="field">
+            <label class="label" for="neType">유형</label>
+            <select class="select" id="neType">
+              ${types.map((t) => h`<option ${notice.type === t ? "selected" : ""}>${t}</option>`)}
+            </select>
+          </div>
+        </div>
+        <div class="switch-row">
+          <span class="switch-copy"><b>중요 공지</b><span>목록 맨 위에 고정되고 학생 홈 배너에 먼저 보입니다.</span></span>
+          <button type="button" class="switch" id="nePin" role="switch" aria-checked="${notice.pinned ? "true" : "false"}" data-action="notice-pin-toggle" aria-label="중요 공지"></button>
+        </div>
+        <div class="field">
+          <label class="label" for="neBody">내용</label>
+          <textarea class="textarea" id="neBody" style="min-height:150px">${notice.body}</textarea>
+        </div>
+        ${S.notice.field("ne")}`,
+      footer: h`<button class="btn btn-secondary" data-modal-close="1">취소</button><button class="btn" data-action="notice-update" data-arg="${notice.id}">수정 저장</button>`,
+    });
+  };
+  A["notice-update"] = (arg) => {
+    const notice = store.state.studentNotices.find((n) => n.id === arg);
+    if (!notice) return UI.toast("공지를 찾을 수 없어요", "warn");
+    if (!store.canEditNotice(notice)) return UI.toast("이 공지를 고칠 권한이 없어요", "warn");
+    const title = (U.byId("neTitle")?.value || "").trim();
+    const body = (U.byId("neBody")?.value || "").trim();
+    if (!title) return UI.toast("제목을 입력해 주세요", "warn");
+    if (!body) return UI.toast("내용을 입력해 주세요", "warn");
+    const updated = store.updateNotice(notice.id, {
+      title,
+      body,
+      deptId: U.byId("neDept")?.value || null,
+      type: U.byId("neType")?.value || "공지",
+      pinned: U.byId("nePin")?.getAttribute("aria-checked") === "true",
+      images: S.notice.images("ne"),
+    });
+    if (!updated) return UI.toast("공지를 고치지 못했어요", "warn");
+    S.notice.reset("ne", []);
+    UI.closeModal();
+    S.app.refresh();
+    UI.toast("공지를 수정했어요");
+  };
+
   A["event-view"] = (arg) => {
     const e = store.state.schoolSchedule.find((x) => x.id === arg);
     if (!e) return;
@@ -16568,6 +17525,52 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
         UI.toast("아침선도 기록을 모두 지웠어요");
       },
     });
+  };
+
+  /* ── 선생님 · 아침선도 벌점 (나이스 입력용) ───────────── */
+  A["morning-filter"] = (arg) => {
+    S.ui.morningFilter = arg === "due" ? "due" : "all";
+    S.app.refresh();
+  };
+  A["morning-give"] = (arg) => {
+    if (!store.isTeacher()) return UI.toast("선생님 계정만 벌점을 부여할 수 있어요", "warn");
+    const row = store.morningRow(arg);
+    if (!row || row.penalty < 1) return UI.toast("부여할 벌점이 없어요", "warn");
+    UI.confirm({
+      title: `${row.name} · 벌점 ${row.penalty}점을 부여할까요?`,
+      desc: `아침선도 ${row.count}회 중 ${row.penalty * 2}회를 정산해 ${row.penalty}점을 부여합니다. 학생의 「내 벌점」에 바로 보입니다.`,
+      confirmLabel: "벌점 부여",
+      onConfirm() {
+        const res = store.giveMorningPenalty(arg);
+        S.app.refresh();
+        UI.toast(res.ok ? `${res.name} · 벌점 ${res.penalty}점을 부여했어요` : res.reason, res.ok ? "ok" : "warn");
+      },
+    });
+  };
+  A["morning-neis"] = (arg) => {
+    if (!store.isTeacher()) return UI.toast("선생님 계정만 체크할 수 있어요", "warn");
+    const res = store.markMorningNeis(arg, true);
+    S.app.refresh();
+    UI.toast(res.ok ? `${res.name} · 나이스 입력 완료로 표시했어요` : res.reason, res.ok ? "ok" : "warn");
+  };
+  A["morning-neis-undo"] = (arg) => {
+    if (!store.isTeacher()) return;
+    const res = store.markMorningNeis(arg, false);
+    S.app.refresh();
+    UI.toast(res.ok ? `${res.name} · 나이스 입력을 다시 대기로 돌렸어요` : res.reason, res.ok ? "ok" : "warn");
+  };
+  A["morning-copy"] = () => {
+    const rows = store.morningTargets();
+    if (!rows.length) return UI.toast("복사할 명단이 없어요", "warn");
+    const text = S.teacher.copyTextOf(rows);
+    copyText(text).then(
+      () => UI.toast(`${rows.length}명 명단을 복사했어요 · 엑셀·메모에 붙여 넣으세요`),
+      () => UI.toast("복사하지 못했어요. 인쇄로 남겨 주세요", "warn")
+    );
+  };
+  A["morning-print"] = () => {
+    if (!store.isTeacher()) return UI.toast("선생님 계정만 인쇄할 수 있어요", "warn");
+    S.teacher.printSheet(store.morningTargets());
   };
 
   /* ── 급식선도 기록 (원본 SGMS lunch.html 그대로) ─────── */
@@ -17370,6 +18373,14 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
     const idx = ((S.ui.heroIndex || 0) % items.length + items.length) % items.length;
     const notice = items[idx];
     if (!notice) return;
+    /* 1번 인사 슬라이드는 공지가 아니므로 누르면 다음 소식으로 넘긴다. */
+    if (notice.kind === "greet") {
+      if (items.length > 1) {
+        S.ui.heroIndex = (idx + 1) % items.length;
+        S.views.heroRefresh();
+      }
+      return;
+    }
     S.ui.pendingNotice = notice.id;
     if (S.router.current().name === "notices") {
       S.ui.pendingNotice = null;

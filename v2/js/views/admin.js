@@ -22,8 +22,10 @@
   function approvalCard(u) {
     const dept = store.dept(u.requestedDept);
     const v = u.verification;
-    /* 교사 가입 신청 — 학생증 사진 대신 이메일로 확인하고, 승인은 회장단·선생님만. */
+    /* 교사 가입 신청 — 학생증 사진 대신 이메일로 확인하고, 승인은 회장단·선생님만.
+       소속 부서는 학생회 부서가 아니라 학교 부서 이름(schoolDept)이다. */
     const isTeacher = u.signupRole === "teacher";
+    const schoolDept = String(u.schoolDept || u.requestedDept || "").trim();
     const canTeacher = store.canApproveTeacher();
     return h`
       <article class="approval-card">
@@ -42,13 +44,13 @@
           <div class="approval-meta">
             <span>${u.email}</span><span class="dot-sep">·</span>
             <span>${isTeacher
-              ? h`선생님 · ${dept ? dept.name : "학생회 전체 (총괄)"}`
+              ? h`교사 · ${schoolDept || "소속 부서 미입력"}`
               : h`${u.signupRole === "council" ? h`학생회 <b>${dept?.name || "미지정"}</b>` : "일반 학생"}`}</span><span class="dot-sep">·</span>
             <span>${U.relative(u.appliedAt)} 신청</span>
           </div>
           ${u.note ? h`<div class="approval-note">“${u.note}”</div>` : ""}
           <div class="verify-line">${isTeacher
-            ? h`${icon("user")} 이메일·이름을 확인하면 승인됩니다. 담당 부서 — <b>${dept ? dept.name : "학생회 전체 (총괄)"}</b>`
+            ? h`${icon("user")} 이메일·이름을 확인하면 승인됩니다. 소속 — <b>${schoolDept || "미입력"}</b>`
             : h`${icon("image")} 인증 사진 확인 후 승인하면 <b>즉시 삭제</b>됩니다${v?.size ? " · " + U.bytesLabel(v.size) : ""}`}</div>
         </div>
         <div class="approval-actions">

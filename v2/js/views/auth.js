@@ -277,12 +277,9 @@
         </div>
         ${nameField}
         <div class="field">
-          <label class="label" for="suTeacherDept">담당 부서</label>
-          <select class="select" id="suTeacherDept">
-            <option value="" ${val("teacherDept") ? "" : "selected"}>학생회 전체 (총괄)</option>
-            ${depts.map((dept) => h`<option value="${dept.id}" ${val("teacherDept") === dept.id ? "selected" : ""}>${dept.name}</option>`)}
-          </select>
-          <div class="helper">담당 부서를 고르면 그 부서의 제출물을 결재함에서 주로 보게 됩니다. 학생회 전체(총괄)는 모든 부서를 봅니다.</div>
+          <label class="label" for="suTeacherDept">소속 학교 부서</label>
+          <input class="input" id="suTeacherDept" maxlength="24" autocomplete="off" placeholder="소속 학교 부서 (예: 학생부, 교무부)" value="${val("teacherDept")}">
+          <div class="helper">학생회 부서가 아니라 학교 소속 부서예요. 승인할 때 회장단·선생님이 확인합니다. (선택)</div>
         </div>
         ${pwFields}`;
 
@@ -351,6 +348,7 @@
     if (me.status === "approved") return "";
     const isTeacher = me.signupRole === "teacher";
     const dept = store.dept(me.requestedDept || me.deptId);
+    const schoolDept = me.schoolDept || "";
     const v = me.verification;
     return authShell(h`
       ${steps(1, isTeacher ? "teacher" : "student")}
@@ -368,7 +366,7 @@
             <dt>이름</dt><dd>${me.name}</dd>
             ${isTeacher
               ? h`<dt>이메일</dt><dd>${me.email || me.authEmail || "—"}</dd>
-                <dt>담당 부서</dt><dd>${dept ? dept.name : "학생회 전체 (총괄)"}</dd>`
+                <dt>소속 학교 부서</dt><dd>${schoolDept || "미입력 (승인 시 확인)"}</dd>`
               : h`<dt>학번</dt><dd>${me.studentId || "—"}</dd>`}
             ${isTeacher ? "" : h`<dt>학생회</dt><dd>${me.signupRole === "council" && dept ? dept.name + " · 승인 대기" : "해당 없음 (일반 학생)"}</dd>`}
             <dt>신청 시각</dt><dd>${me.appliedAt ? U.dateLabel(me.appliedAt) + " " + U.timeLabel(me.appliedAt) : "—"}</dd>

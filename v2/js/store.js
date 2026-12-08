@@ -632,7 +632,7 @@
     },
 
     /* ── 가입 승인 ────────────────────────────────────── */
-    approve(id, { deptId, position, role, verifyOnly = false }) {
+    approve(id, { deptId, position, role, verifyOnly = false } = {}) {
       const u = this.user(id);
       if (!u) return null;
       /* 교사 신청은 회장단·최고관리자·기존 교사만 승인한다.
@@ -641,12 +641,12 @@
       u.status = "approved";
       u.verified = true;
       if (u.signupRole === "teacher") {
-        /* 선생님 — 담당 부서가 있으면 그 부서 소속 담당교사로, 없으면 학생회 전체(총괄).
-           role teacher 자체가 전 부서 열람·결재 권한이라 deptId 유무로 권한이 깨지지 않는다. */
-        const wanted = u.requestedDept || null;
-        const dept = wanted ? this.dept(wanted) : null;
-        u.deptId = dept ? dept.id : null;
-        u.position = dept ? `${dept.name} 담당교사` : "선생님";
+        /* 선생님 — 학생회 부서(deptId)에 넣지 않는다. 학교 소속 부서는 schoolDept 로만
+           남겨서 학생회 부서 명단·인원 통계에 섞이지 않게 한다.
+           role teacher 자체가 전 부서 열람·결재 권한이라 deptId 없이도 권한은 그대로다. */
+        u.deptId = null;
+        u.schoolDept = String(u.schoolDept || u.requestedDept || "").trim();
+        u.position = u.schoolDept ? `${u.schoolDept} 선생님` : "선생님";
         u.role = "teacher";
       } else if (verifyOnly) {
         /* 재학생 인증만 승인 — 부서 없는 일반 학생 권한을 준다. */
@@ -834,6 +834,108 @@
       this.save();
     },
 
+    /* ── 아침선도 벌점 (선생님 · 나이스 입력용) ───────────────
+       아침선도 기록은 학생별로 쌓이고, 2회당 벌점 1점이다.
+       · 아직 정산하지 않은 기록 = settledAt 이 없는 기록
+       · 「벌점 부여」를 누르면 그중 2회씩을 묶어 seondo.records 에 아침 벌점으로 남긴다
+         (학생 화면 「내 벌점」에 그대로 보인다). 정산한 기록에는 settledAt 을 찍는다.
+       · 나이스 입력 완료는 그 벌점 기록의 neisAt 으로 표시한다(자료 구조를 새로 만들지 않는다). */
+    morningPending(studentId) {
+      const id = String(studentId || "").trim();
+      return (state.seondo.morningRecords || [])
+        .filter((r) => String(r.studentId || "").trim() === id && !r.settledAt)
+        .sort((a, b) => String(a.createdAt || "").localeCompare(String(b.createdAt || "")));
+    },
+    /* 학생 한 명의 아침선도 요약 — 누적 횟수 · 미정산 횟수 · 부여할 벌점 · 최근 기록 */
+    morningRow(studentId) {
+      const id = String(studentId || "").trim();
+      const recs = (state.seondo.morningRecords || []).filter(
+        (r) => String(r.studentId || "").trim() === id
+      );
+      if (!recs.length) return null;
+      const sorted = [...recs].sort((a, b) => String(b.createdAt || "").localeCompare(String(a.createdAt || "")));
+      const last = sorted[0];
+      const pending = recs.filter((r) => !r.settledAt);
+      const penalties = (state.seondo.records || []).filter(
+        (r) => String(r.studentId || "").trim() === id && r.type === "아침"
+      );
+      const neisPending = penalties.some((r) => r.neisPending);
+      const neisAt = penalties.map((r) => r.neisAt).filter(Boolean).sort().slice(-1)[0] || null;
+      return {
+        studentId: id,
+        name: last.studentName || this.nameOf(id) || id,
+        count: recs.length,
+        pending: pending.length,
+        penalty: Math.floor(pending.length / 2),
+        spare: pending.length % 2,
+        score: U.sum(recs, (r) => r.score),
+        lastAt: last.createdAt || "",
+        lastReason: last.reason || "",
+        points: U.sum(penalties, (r) => r.points),
+        grantedAt: penalties.map((r) => r.createdAt).filter(Boolean).sort().slice(-1)[0] || null,
+        neisPending,
+        neisAt,
+      };
+    },
+    /* 선생님 화면 목록 — 부여할 벌점이 많은 학생부터, 그다음 누적 횟수·최근 날짜 순.
+       “벌점 대상”은 미정산 기록이 2회 이상인 학생이다. */
+    morningTargets() {
+      const ids = Array.from(
+        new Set((state.seondo.morningRecords || []).map((r) => String(r.studentId || "").trim()))
+      ).filter(Boolean);
+      return ids
+        .map((id) => this.morningRow(id))
+        .filter(Boolean)
+        .sort(
+          (a, b) =>
+            b.penalty - a.penalty || b.count - a.count || String(b.lastAt).localeCompare(String(a.lastAt))
+        );
+    },
+    /* 벌점 부여 — 2회당 1점. 남는 1회는 다음 기록과 함께 다시 계산된다. */
+    giveMorningPenalty(studentId) {
+      const id = String(studentId || "").trim();
+      const row = this.morningRow(id);
+      if (!row) return { ok: false, reason: "아침선도 기록이 없는 학생이에요." };
+      if (row.penalty < 1) return { ok: false, reason: "벌점이 아직 없어요. 2회 이상이어야 1점입니다." };
+      const used = this.morningPending(id).slice(0, row.penalty * 2);
+      const now = new Date().toISOString();
+      const today = U.ymd(new Date());
+      state.seondo.records = state.seondo.records || [];
+      let rec = state.seondo.records.find(
+        (r) => String(r.studentId || "").trim() === id && r.type === "아침" && r.date === today
+      );
+      if (!rec) {
+        rec = { id: U.uid("r"), studentId: id, name: row.name, type: "아침", count: 0, points: 0, date: today, createdAt: now };
+        state.seondo.records.unshift(rec);
+      }
+      rec.count = (Number(rec.count) || 0) + used.length;
+      rec.points = (Number(rec.points) || 0) + row.penalty;
+      /* 새로 부여했으니 나이스에는 아직 입력하지 않은 상태가 된다. */
+      rec.neisAt = null;
+      rec.neisPending = true;
+      used.forEach((r) => {
+        r.settledAt = now;
+        r.settledRecordId = rec.id;
+      });
+      this.save();
+      return { ok: true, penalty: row.penalty, used: used.length, name: row.name, record: rec };
+    },
+    /* 나이스 입력 완료 체크 — 부여한 아침 벌점 전체에 입력 시각을 남긴다. */
+    markMorningNeis(studentId, done = true) {
+      const id = String(studentId || "").trim();
+      const list = (state.seondo.records || []).filter(
+        (r) => String(r.studentId || "").trim() === id && r.type === "아침"
+      );
+      if (!list.length) return { ok: false, reason: "부여한 벌점이 없어요." };
+      const now = new Date().toISOString();
+      list.forEach((r) => {
+        r.neisAt = done ? now : null;
+        r.neisPending = !done;
+      });
+      this.save();
+      return { ok: true, count: list.length, name: this.nameOf(id) || id };
+    },
+
     returnUmbrella(number) {
       const u = state.seondo.umbrellas.find((x) => x.number === number);
       if (!u) return;
@@ -1003,8 +1105,9 @@
           new Date(b.date) - new Date(a.date)
       );
     },
-    /* ── 공지 작성 (학생회·선생님) ───────────────────────── */
-    addNotice({ title, body, deptId = null, type = "공지", pinned = false }) {
+    /* ── 공지 작성 (학생회·선생님) ─────────────────────────
+       images — 포스터·사진(dataURL) 최대 3장. 올릴 때 화면에서 먼저 줄여 둔다. */
+    addNotice({ title, body, deptId = null, type = "공지", pinned = false, images = [] }) {
       const me = this.me();
       const notice = {
         id: U.uid("sn"),
@@ -1016,8 +1119,38 @@
         seq: Date.now(),
         pinned: !!pinned,
         type: type || "공지",
+        images: Array.isArray(images) ? images.filter(Boolean).slice(0, 3) : [],
       };
       state.studentNotices.unshift(notice);
+      this.save();
+      return notice;
+    },
+    /* ── 공지 수정 권한 ─────────────────────────────────────
+       적은 사람, 회장단·관리자·선생님, 홍보부(공지 담당). */
+    canEditNotice(notice) {
+      const me = this.me();
+      if (!me || me.status !== "approved" || this.isReadOnly()) return false;
+      if (!notice) return false;
+      if (notice.authorId && me.id && notice.authorId === me.id) return true;
+      if (["president", "vice", "admin", "teacher"].includes(me.role)) return true;
+      return me.deptId === "promo";
+    },
+    /* ── 공지 수정 ──────────────────────────────────────────
+       제목 · 본문 · 중요 고정 · 카테고리(부서) · 유형만 바꾼다.
+       언제 · 누가 고쳤는지 남겨 카드에 「수정됨」으로 보여 준다. */
+    updateNotice(id, patch = {}) {
+      const notice = state.studentNotices.find((n) => n.id === id);
+      if (!notice) return null;
+      if (!this.canEditNotice(notice)) return null;
+      const me = this.me();
+      if ("title" in patch) notice.title = String(patch.title || "").trim();
+      if ("body" in patch) notice.body = String(patch.body || "").trim();
+      if ("type" in patch) notice.type = patch.type || "공지";
+      if ("deptId" in patch) notice.deptId = patch.deptId || null;
+      if ("pinned" in patch) notice.pinned = !!patch.pinned;
+      if ("images" in patch) notice.images = Array.isArray(patch.images) ? patch.images.filter(Boolean).slice(0, 3) : [];
+      notice.updatedAt = new Date().toISOString();
+      notice.updatedBy = me?.id || null;
       this.save();
       return notice;
     },

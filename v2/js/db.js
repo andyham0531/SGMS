@@ -826,6 +826,7 @@
     const requested = payload.deptId || null;
     const founder = isFounderAuth();
     const isTeacher = payload.signupRole === "teacher";
+    const schoolDept = isTeacher ? String(payload.schoolDept || "").trim() : "";
     const signupRole = isTeacher ? "teacher" : (requested || founder ? "council" : "student");
     const rec = {
       id: user.uid,
@@ -837,8 +838,10 @@
       role: founder ? "admin" : "member",
       position: founder ? "선도부장" : "",
       deptId: founder ? "seondo" : null,
-      /* 선생님도 담당 부서를 신청서에 남긴다 — 승인할 때 그대로 deptId가 된다. */
-      requestedDept: requested,
+      /* 선생님은 학생회 부서(deptId)가 아니라 학교 소속 부서 이름만 남긴다 —
+         승인해도 학생회 부서 명단에 섞이지 않게 deptId 는 비워 둔다. */
+      requestedDept: isTeacher ? null : requested,
+      schoolDept: isTeacher ? schoolDept : undefined,
       signupRole,
       status: founder ? "approved" : "pending",
       verified: founder,
