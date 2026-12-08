@@ -3896,13 +3896,10 @@
     return null;
   }
   function paintSaveState(state) {
+    const saving = state === "saving";
     U.qsa(".doc-save-state").forEach((el) => {
-      el.classList.toggle("is-saving", state === "saving");
-      const dot = el.querySelector(".dot");
-      const text = state === "saving" ? "저장 중…" : "자동 저장됨";
-      el.textContent = text;
-      if (dot) el.prepend(dot);
-      if (dot) el.insertBefore(dot, el.firstChild);
+      el.classList.toggle("is-saving", saving);
+      el.innerHTML = `<span class="dot"></span>${saving ? "저장 중…" : "자동 저장됨"}`;
     });
   }
   function saveDocNow() {
