@@ -115,6 +115,13 @@
       return;
     }
 
+    /* 선생님은 학생회 홈(공간 전환 지점)으로 들어가지 않는다 — 선생님 홈으로 돌려보낸다.
+       결재함·메시지처럼 선생님이 쓰는 화면은 그대로 열린다. */
+    if (route.name === "council" && !route.param && store.isTeacher() && me && me.status === "approved") {
+      S.router.go("teacher-home", { replace: true });
+      return;
+    }
+
     /* 선생님 전용 화면 — 선생님 계정만 */
     if (TEACHER_ROUTES.includes(route.name) && !store.isTeacher()) {
       if ((!me || me.status !== "approved") && S.db && S.db.settled === false) {
@@ -195,8 +202,10 @@
 
     document.title = `${TITLES[route.name] || "서울미술고등학교+"} · 서울미술고등학교 학생회`;
     document.body.dataset.appscreen = ["home", "community", "notices", "timetable", "teacher-home"].includes(route.name) ? route.name : "";
-    /* 학생회 공간에서는 워크스페이스 테마(소프트 딥 인디고) */
-    document.body.classList.toggle("council-mode", COUNCIL_ROUTES.includes(route.name));
+    /* 학생회 공간에서는 워크스페이스 테마(소프트 딥 인디고).
+       선생님은 학생회 공간의 화면을 열어도 밝은 선생님 톤을 유지한다
+       (선생님 홈 · 아침선도 · 급식선도와 같은 흰 배경). */
+    document.body.classList.toggle("council-mode", COUNCIL_ROUTES.includes(route.name) && !store.isTeacher());
 
     /* 학생 홈 — 중요 공지 배너 자동 넘김 (4.5초, 마우스를 올리거나 손가락이 닿으면 멈춤) */
     if (S.ui.heroTimer) {
@@ -3495,7 +3504,8 @@
     if (store.isCouncilMember()) {
       const canAll = store.canViewAll();
       const myDept = store.dept(store.me()?.deptId);
-      items.push({ group: "바로가기", title: "학생회 워크스페이스", type: "페이지", href: "#/council", icon: "layers" });
+      /* 선생님에게는 학생회 공간 입구(워크스페이스)를 찾기 목록에도 두지 않는다. */
+      if (!store.isTeacher()) items.push({ group: "바로가기", title: "학생회 워크스페이스", type: "페이지", href: "#/council", icon: "layers" });
       items.push({ group: "바로가기", title: "메시지", type: "페이지", href: "#/messages/general", icon: "chat" });
       items.push({ group: "바로가기", title: "아카이브", type: "페이지", href: "#/archive", icon: "archive" });
       (canAll ? store.state.departments : [myDept].filter(Boolean)).forEach((d) => items.push({ group: "부서", title: d.name, type: "부서", href: "#/dept/" + d.id, icon: d.icon }));

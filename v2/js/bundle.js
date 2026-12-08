@@ -7157,8 +7157,10 @@
     const notices = store.unreadNotices();
     const unread = me ? store.totalUnread() : 0;
     /* 학생회 임원은 머리끝 오른쪽 프로필이 공간 전환 토글이 된다.
-       학생 홈은 홈 머리끝에 같은 토글이 있으므로 여기서는 겹치지 않게 둔다. */
-    const spacePill = me && store.isCouncilMember() && S.router.current().name !== "home";
+       학생 홈은 홈 머리끝에 같은 토글이 있으므로 여기서는 겹치지 않게 둔다.
+       선생님은 학생·학생회 공간을 오가지 않으므로 전환 알약 없이
+       일반 학생과 똑같은 프로필 버튼(아바타)만 둔다. */
+    const spacePill = me && store.isCouncilMember() && !store.isTeacher() && S.router.current().name !== "home";
     return h`
       <header class="topbar">
         <div class="topbar-left">
@@ -7203,6 +7205,8 @@
   function footer() {
     const me = store.me();
     const council = mode() === "council";
+    /* 워크스페이스·아카이브는 학생회 공간의 입구다 — 선생님에게는 보여 주지 않는다. */
+    const councilUser = store.isCouncilMember() && !store.isTeacher();
     const site = store.schoolSite() || {};
     const depts = store.canViewAll()
       ? store.state.departments
@@ -7239,9 +7243,9 @@
             </div>
           </div>
           <div class="footer-col">
-            <h4>${store.isCouncilMember() ? "학생회 · 안내" : "안내"}</h4>
+            <h4>${councilUser ? "학생회 · 안내" : "안내"}</h4>
             <div class="footer-links">
-              ${store.isCouncilMember() ? h`<a href="#/council">워크스페이스</a><a href="#/archive">아카이브</a>` : ""}
+              ${councilUser ? h`<a href="#/council">워크스페이스</a><a href="#/archive">아카이브</a>` : ""}
               <a href="#/guide">서미고+ 안내</a><a href="#/login">로그인 · 가입</a>
               <a href="#/school-news">학교 소식</a>
               ${site.url ? h`<a href="${site.url}" target="_blank" rel="noopener">학교 홈페이지</a>` : ""}
@@ -8152,7 +8156,7 @@
           </div>
           ${guest
             ? h`<a class="hh-login" href="#/welcome">로그인 ${icon("logout")}</a>`
-            : store.isCouncilMember()
+            : store.isCouncilMember() && !store.isTeacher()
               ? UI.profileSwitch(me, "student")
               : h`<button class="hh-profile" data-action="account-menu">${UI.avatar(me, "avatar-sm")}<span>${me.name}</span></button>`}
         </header>
@@ -11640,7 +11644,7 @@
           <p>서울미술고등학교 학생회가 만든 통합 앱입니다. 급식·시간표·학사일정은 전교생이 로그인 없이 보고, 부서 운영은 권한이 있는 임원만 사용합니다.</p>
           <div class="row gap-8 mt-16" style="flex-wrap:wrap">
             <a class="btn btn-sm" href="#/home">학생 홈 열기</a>
-            <a class="btn btn-secondary btn-sm" href="#/council">워크스페이스</a>
+            ${store.isTeacher() ? "" : h`<a class="btn btn-secondary btn-sm" href="#/council">워크스페이스</a>`}
             <a class="btn btn-secondary btn-sm" href="#/login">로그인 흐름 보기</a>
           </div>
         </div>
@@ -15782,6 +15786,13 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
       return;
     }
 
+    /* 선생님은 학생회 홈(공간 전환 지점)으로 들어가지 않는다 — 선생님 홈으로 돌려보낸다.
+       결재함·메시지처럼 선생님이 쓰는 화면은 그대로 열린다. */
+    if (route.name === "council" && !route.param && store.isTeacher() && me && me.status === "approved") {
+      S.router.go("teacher-home", { replace: true });
+      return;
+    }
+
     /* 선생님 전용 화면 — 선생님 계정만 */
     if (TEACHER_ROUTES.includes(route.name) && !store.isTeacher()) {
       if ((!me || me.status !== "approved") && S.db && S.db.settled === false) {
@@ -15862,8 +15873,10 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
 
     document.title = `${TITLES[route.name] || "서울미술고등학교+"} · 서울미술고등학교 학생회`;
     document.body.dataset.appscreen = ["home", "community", "notices", "timetable", "teacher-home"].includes(route.name) ? route.name : "";
-    /* 학생회 공간에서는 워크스페이스 테마(소프트 딥 인디고) */
-    document.body.classList.toggle("council-mode", COUNCIL_ROUTES.includes(route.name));
+    /* 학생회 공간에서는 워크스페이스 테마(소프트 딥 인디고).
+       선생님은 학생회 공간의 화면을 열어도 밝은 선생님 톤을 유지한다
+       (선생님 홈 · 아침선도 · 급식선도와 같은 흰 배경). */
+    document.body.classList.toggle("council-mode", COUNCIL_ROUTES.includes(route.name) && !store.isTeacher());
 
     /* 학생 홈 — 중요 공지 배너 자동 넘김 (4.5초, 마우스를 올리거나 손가락이 닿으면 멈춤) */
     if (S.ui.heroTimer) {
@@ -19162,7 +19175,8 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
     if (store.isCouncilMember()) {
       const canAll = store.canViewAll();
       const myDept = store.dept(store.me()?.deptId);
-      items.push({ group: "바로가기", title: "학생회 워크스페이스", type: "페이지", href: "#/council", icon: "layers" });
+      /* 선생님에게는 학생회 공간 입구(워크스페이스)를 찾기 목록에도 두지 않는다. */
+      if (!store.isTeacher()) items.push({ group: "바로가기", title: "학생회 워크스페이스", type: "페이지", href: "#/council", icon: "layers" });
       items.push({ group: "바로가기", title: "메시지", type: "페이지", href: "#/messages/general", icon: "chat" });
       items.push({ group: "바로가기", title: "아카이브", type: "페이지", href: "#/archive", icon: "archive" });
       (canAll ? store.state.departments : [myDept].filter(Boolean)).forEach((d) => items.push({ group: "부서", title: d.name, type: "부서", href: "#/dept/" + d.id, icon: d.icon }));

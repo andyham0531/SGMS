@@ -305,8 +305,10 @@
     const notices = store.unreadNotices();
     const unread = me ? store.totalUnread() : 0;
     /* 학생회 임원은 머리끝 오른쪽 프로필이 공간 전환 토글이 된다.
-       학생 홈은 홈 머리끝에 같은 토글이 있으므로 여기서는 겹치지 않게 둔다. */
-    const spacePill = me && store.isCouncilMember() && S.router.current().name !== "home";
+       학생 홈은 홈 머리끝에 같은 토글이 있으므로 여기서는 겹치지 않게 둔다.
+       선생님은 학생·학생회 공간을 오가지 않으므로 전환 알약 없이
+       일반 학생과 똑같은 프로필 버튼(아바타)만 둔다. */
+    const spacePill = me && store.isCouncilMember() && !store.isTeacher() && S.router.current().name !== "home";
     return h`
       <header class="topbar">
         <div class="topbar-left">
@@ -351,6 +353,8 @@
   function footer() {
     const me = store.me();
     const council = mode() === "council";
+    /* 워크스페이스·아카이브는 학생회 공간의 입구다 — 선생님에게는 보여 주지 않는다. */
+    const councilUser = store.isCouncilMember() && !store.isTeacher();
     const site = store.schoolSite() || {};
     const depts = store.canViewAll()
       ? store.state.departments
@@ -387,9 +391,9 @@
             </div>
           </div>
           <div class="footer-col">
-            <h4>${store.isCouncilMember() ? "학생회 · 안내" : "안내"}</h4>
+            <h4>${councilUser ? "학생회 · 안내" : "안내"}</h4>
             <div class="footer-links">
-              ${store.isCouncilMember() ? h`<a href="#/council">워크스페이스</a><a href="#/archive">아카이브</a>` : ""}
+              ${councilUser ? h`<a href="#/council">워크스페이스</a><a href="#/archive">아카이브</a>` : ""}
               <a href="#/guide">서미고+ 안내</a><a href="#/login">로그인 · 가입</a>
               <a href="#/school-news">학교 소식</a>
               ${site.url ? h`<a href="${site.url}" target="_blank" rel="noopener">학교 홈페이지</a>` : ""}

@@ -230,7 +230,7 @@
           </div>
           ${guest
             ? h`<a class="hh-login" href="#/welcome">로그인 ${icon("logout")}</a>`
-            : store.isCouncilMember()
+            : store.isCouncilMember() && !store.isTeacher()
               ? UI.profileSwitch(me, "student")
               : h`<button class="hh-profile" data-action="account-menu">${UI.avatar(me, "avatar-sm")}<span>${me.name}</span></button>`}
         </header>

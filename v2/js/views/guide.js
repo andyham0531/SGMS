@@ -20,7 +20,7 @@
           <p>서울미술고등학교 학생회가 만든 통합 앱입니다. 급식·시간표·학사일정은 전교생이 로그인 없이 보고, 부서 운영은 권한이 있는 임원만 사용합니다.</p>
           <div class="row gap-8 mt-16" style="flex-wrap:wrap">
             <a class="btn btn-sm" href="#/home">학생 홈 열기</a>
-            <a class="btn btn-secondary btn-sm" href="#/council">워크스페이스</a>
+            ${store.isTeacher() ? "" : h`<a class="btn btn-secondary btn-sm" href="#/council">워크스페이스</a>`}
             <a class="btn btn-secondary btn-sm" href="#/login">로그인 흐름 보기</a>
           </div>
         </div>
