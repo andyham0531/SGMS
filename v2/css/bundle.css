@@ -6905,6 +6905,8 @@ button.switch:focus-visible { outline: 2px solid var(--brand-400); outline-offse
 
 /* ── 선생님 홈 ───────────────────────────────────────── */
 .teacher-home { display: flex; flex-direction: column; gap: 14px; }
+/* 선생님 홈은 카드 3장이 나란히 서므로 학생 화면(760px)보다 넓게 쓴다. */
+.app-screen.teacher-home { max-width: 1060px; }
 .th-hero {
   position: relative; overflow: hidden;
   padding: 22px; border-radius: 24px;
