@@ -377,8 +377,9 @@
           <button class="btn btn-secondary btn-sm" data-action="doc-print-sheet" data-arg="proposal|${p.id}">${icon("file")} 인쇄</button>
           ${p.status === "submitted" ? h`
             <button class="btn btn-secondary btn-sm" data-action="proposal-review" data-arg="${p.id}|revision">수정 요청</button>
-            <button class="btn btn-sm" data-action="proposal-review" data-arg="${p.id}|approved">승인</button>` : h`
-            <span class="badge badge-neutral">처리 완료</span>`}
+            <button class="btn btn-sm" data-action="proposal-review" data-arg="${p.id}|approved">승인</button>`
+            : p.status === "draft" ? ""
+            : h`<span class="badge badge-neutral">처리 완료</span>`}
         </div>
       </article>`;
   }
@@ -429,8 +430,9 @@
           <button class="btn btn-secondary btn-sm" data-action="doc-print-sheet" data-arg="order|${rep.id}">${icon("file")} 인쇄</button>
           ${st === "submitted" ? h`
             <button class="btn btn-secondary btn-sm" data-action="order-review" data-arg="${rep.id}|revision">수정 요청</button>
-            <button class="btn btn-sm" data-action="order-review" data-arg="${rep.id}|approved">승인</button>` : h`
-            <span class="badge badge-neutral">처리 완료</span>`}
+            <button class="btn btn-sm" data-action="order-review" data-arg="${rep.id}|approved">승인</button>`
+            : st === "draft" ? ""
+            : h`<span class="badge badge-neutral">처리 완료</span>`}
         </div>
       </article>`;
   }
