@@ -173,6 +173,8 @@
 
         <div class="hero-slot">${heroItems.length ? S.views.heroCard(heroItems, heroIndex, heroPinned) : ""}</div>
 
+        ${me && me.status === "approved" && S.push && S.push.nudgeHtml ? U.raw(S.push.nudgeHtml()) : ""}
+
         ${homeTodayCard()}
 
         <h2 class="home-sec">학교 생활</h2>

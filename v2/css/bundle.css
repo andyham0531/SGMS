@@ -6166,6 +6166,114 @@ body.council-mode .ch-chip.is-role { background: #32387a; border-color: #32387a;
 .push-notes { margin: 14px 0 0; padding-left: 16px; font-size: 12px; line-height: 1.7; color: var(--gray-40); }
 .push-notes li { margin-top: 4px; }
 
+/* ============================================================
+   알림 안내 — 승인 대기 화면 카드 · 학생 홈 한 줄 배너
+   (아이폰 홈 화면 추가 안내 · 실시간 알림 켜기를 프로필 메뉴 밖에서도)
+   ============================================================ */
+.np-card {
+  margin: 14px 0 4px;
+  padding: 16px;
+  border: 1px solid var(--brand-200);
+  border-radius: var(--r-xl);
+  background: var(--brand-50);
+  text-align: left;
+}
+.np-head { display: flex; align-items: flex-start; gap: 11px; }
+.np-ic {
+  display: grid; place-items: center; flex: none;
+  width: 32px; height: 32px; border-radius: 10px;
+  background: var(--brand-100); color: var(--brand-700);
+}
+.np-ic svg { width: 17px; height: 17px; }
+.np-text { flex: 1; min-width: 0; }
+.np-title { font-size: 13px; font-weight: 700; letter-spacing: -0.02em; color: var(--ink); }
+.np-sub { margin-top: 4px; font-size: 11.5px; line-height: 1.6; color: var(--gray-70); }
+.np-sub b { color: var(--ink-2); font-weight: 600; }
+
+.np-steps { margin: 13px 0 0; padding: 0; list-style: none; display: grid; gap: 8px; }
+.np-steps li {
+  display: flex; gap: 8px;
+  font-size: 11.5px; line-height: 1.55; color: var(--ink-2);
+}
+.np-steps b { font-weight: 700; }
+.np-n {
+  display: grid; place-items: center; flex: none;
+  width: 17px; height: 17px; margin-top: 1px;
+  border-radius: 50%;
+  background: var(--brand-700); color: #fff;
+  font-size: 10px; font-weight: 700; font-variant-numeric: tabular-nums;
+}
+.np-share {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 18px; height: 18px; margin: 0 2px; vertical-align: -4px;
+  border-radius: 5px;
+  background: var(--surface); border: 1px solid var(--line-strong);
+  color: var(--brand-700);
+}
+.np-share svg { width: 12px; height: 12px; }
+
+.np-actions { margin-top: 13px; }
+.np-actions .btn { justify-content: center; }
+.np-foot {
+  display: flex; align-items: flex-start; gap: 6px;
+  margin-top: 12px; padding-top: 11px;
+  border-top: 1px solid var(--brand-200);
+  font-size: 11px; line-height: 1.55; color: var(--gray-40);
+}
+.np-foot svg { width: 13px; height: 13px; flex: none; margin-top: 1px; }
+
+/* 이미 켜 둔 기기 */
+.np-card.is-done { background: var(--ok-soft); border-color: #cfe6dd; }
+.np-card.is-done .np-ic { background: #d9ece5; color: var(--ok); }
+.np-card.is-done .np-title { color: var(--ok); }
+/* 지원하지 않음 · 차단됨 — 조용한 안내 */
+.np-card.is-note { background: var(--surface-2); border-color: var(--line); }
+.np-card.is-note .np-ic { background: var(--surface-3); color: var(--gray-70); }
+
+/* 학생 홈 한 줄 배너 */
+.push-nudge {
+  display: flex; align-items: center; gap: 10px;
+  margin: 0 0 12px;
+  padding: 9px 10px 9px 11px;
+  border-radius: 16px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow-card);
+}
+.pn-ic {
+  display: grid; place-items: center; flex: none;
+  width: 30px; height: 30px; border-radius: 9px;
+  background: var(--brand-100); color: var(--brand-700);
+}
+.pn-ic svg { width: 16px; height: 16px; }
+.pn-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.pn-text b {
+  font-size: 12.5px; font-weight: 700; letter-spacing: -0.01em; color: var(--ink);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.pn-text span {
+  margin-top: 1px; font-size: 11px; color: var(--gray-40);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.pn-go {
+  flex: none; height: 30px; padding: 0 13px;
+  border-radius: var(--r-pill);
+  background: var(--brand-fill); color: #fff;
+  font-size: 11.5px; font-weight: 700;
+}
+.pn-go:hover { background: var(--brand-800); }
+.pn-x {
+  display: grid; place-items: center; flex: none;
+  width: 26px; height: 26px; border-radius: 50%;
+  color: var(--gray-35);
+}
+.pn-x:hover { background: var(--surface-3); color: var(--gray-70); }
+.pn-x svg { width: 14px; height: 14px; }
+
+@media (max-width: 420px) {
+  .pn-text span { display: none; }
+}
+
 /* css/app-screens.css */
 /* ============================================================
    서울미술고등학교+ — 앱 화면 (2026-12-07 리디자인)

@@ -305,6 +305,8 @@
         <div class="pending-title">재학생 인증 심사 중이에요</div>
         <p class="pending-desc">부장단(전교회장 · 부서장) 또는 선생님이 촬영한 학생증 사진과 학번을 확인한 뒤 승인합니다. 보통 하루 안에 처리돼요.</p>
 
+        ${S.push && S.push.pendingCardHtml ? U.raw(S.push.pendingCardHtml()) : ""}
+
         <div class="pending-info">
           <dl>
             <dt>이름</dt><dd>${me.name}</dd>

@@ -6306,6 +6306,186 @@
     box.innerHTML = bodyHtml(st);
   }
 
+  /* ── 알림 안내 카드 (가입 승인 대기 화면 · 학생 홈) ──────────
+     승인 대기 화면은 화면을 그리는 함수가 동기라서 status() 처럼
+     navigator.serviceWorker.ready 를 기다릴 수 없다. 구독 여부는
+     enable()·autosync() 가 이 기기에 남기는 기록(localStorage sgms.push.sub)으로
+     바로 판별한다 — 그 기록은 켜기·끄기·자동 맞춤과 함께 움직인다. */
+  const LS_NUDGE = "sgms.push.nudge.closed";
+
+  const ic = (name) => (S.icon ? S.icon(name) : "");
+
+  function quickStatus() {
+    const rec = localRecord();
+    return {
+      supported: supported(),
+      ios: isIos(),
+      standalone: isStandalone(),
+      permission: "Notification" in window ? Notification.permission : "unsupported",
+      subscribed: !!(rec && rec.endpoint),
+      endpoint: (rec && rec.endpoint) || "",
+      cloud: false,
+      device: deviceName(),
+    };
+  }
+
+  /* 학생 홈 배너를 닫았는지 — 한 번 닫으면 다시 띄우지 않는다. */
+  function nudgeClosed() {
+    try {
+      return localStorage.getItem(LS_NUDGE) === "1";
+    } catch (e) {
+      return false;
+    }
+  }
+  function closeNudge() {
+    try {
+      localStorage.setItem(LS_NUDGE, "1");
+    } catch (e) {
+      /* 무시(시크릿 모드) */
+    }
+  }
+
+  /* 아이폰·아이패드 Safari 순서 — 공유 버튼(네모에 위쪽 화살표)을 그림으로 짚어 준다 */
+  function iosStepsHtml() {
+    return `<ol class="np-steps">
+      <li><span class="np-n">1</span><span>Safari 아래(또는 위)의 <b>공유 버튼</b><span class="np-share">${ic("upload")}</span>을 눌러요.</span></li>
+      <li><span class="np-n">2</span><span>목록을 아래로 내려 <b>홈 화면에 추가</b>를 골라요.</span></li>
+      <li><span class="np-n">3</span><span>홈 화면에 생긴 <b>서울미술고등학교+</b> 아이콘으로 다시 열어 로그인해요.</span></li>
+    </ol>`;
+  }
+
+  /* 승인 대기 화면 카드 — 이 기기 상태에 따라 네 가지로 나뉜다. */
+  function pendingCardHtml(st) {
+    const s = st || quickStatus();
+
+    /* ① 아이폰·아이패드 Safari(홈 화면 앱 아님) — 추가해야 알림을 켤 수 있다 */
+    if (s.ios && !s.standalone) {
+      return `<div class="np-card is-steps">
+        <div class="np-head">
+          <span class="np-ic">${ic("bell")}</span>
+          <div class="np-text">
+            <div class="np-title">알림을 받으려면 홈 화면에 추가해 주세요</div>
+            <div class="np-sub">승인 완료 · 공지 · 메시지 알림은 아이폰에서 <b>홈 화면에 추가한 앱</b>에만 와요. 1분이면 끝나요.</div>
+          </div>
+        </div>
+        ${iosStepsHtml()}
+        <div class="np-foot">${ic("checkCircle")}<span>승인되기 전에 미리 추가해 두면 승인되는 즉시 알림이 와요.</span></div>
+      </div>`;
+    }
+
+    /* ② 알림 자체를 지원하지 않는 브라우저 (iOS 16.4 미만 등) */
+    if (!s.supported) {
+      return `<div class="np-card is-note">
+        <div class="np-head">
+          <span class="np-ic">${ic("info")}</span>
+          <div class="np-text">
+            <div class="np-title">이 브라우저에서는 알림을 켤 수 없어요</div>
+            <div class="np-sub">아이폰은 iOS 16.4 이상 Safari에서 홈 화면에 추가하면 알림을 받을 수 있어요. 승인 결과는 앱을 열면 바로 보여요.</div>
+          </div>
+        </div>
+      </div>`;
+    }
+
+    /* ③ 브라우저에서 알림을 차단해 둔 경우 */
+    if (s.permission === "denied") {
+      return `<div class="np-card is-note">
+        <div class="np-head">
+          <span class="np-ic">${ic("alert")}</span>
+          <div class="np-text">
+            <div class="np-title">알림이 차단되어 있어요</div>
+            <div class="np-sub">브라우저 설정에서 이 앱의 알림을 <b>허용</b>으로 바꾼 뒤 다시 켜 주세요.</div>
+          </div>
+        </div>
+        <div class="np-actions"><button type="button" class="btn btn-secondary btn-sm btn-block" data-action="push-settings">설정 방법 보기</button></div>
+      </div>`;
+    }
+
+    /* ④ 이미 이 기기에서 켜 둔 경우 */
+    if (s.subscribed) {
+      return `<div class="np-card is-done">
+        <div class="np-head">
+          <span class="np-ic">${ic("checkCircle")}</span>
+          <div class="np-text">
+            <div class="np-title">이 기기에서 알림을 받을 준비가 됐어요</div>
+            <div class="np-sub">승인 완료 · 공지 · 메시지가 ${U.esc(s.device)} 잠금화면과 알림센터로 와요.</div>
+          </div>
+        </div>
+      </div>`;
+    }
+
+    /* ⑤ 아직 안 켠 기기 — 한 번 누르면 끝 */
+    return `<div class="np-card is-action">
+      <div class="np-head">
+        <span class="np-ic">${ic("bell")}</span>
+        <div class="np-text">
+          <div class="np-title">실시간 알림을 켜 두세요</div>
+          <div class="np-sub">승인되면 바로 알려드려요. 공지 · 메시지도 앱을 닫아 둔 채로 받아요.</div>
+        </div>
+      </div>
+      <div class="np-actions"><button type="button" class="btn btn-block" data-action="push-enable">${ic("bell")} 실시간 알림 켜기</button></div>
+    </div>`;
+  }
+
+  /* 학생 홈 한 줄 배너 — 승인된 계정이 알림을 모른 채 지나가지 않게.
+     이미 켰거나 닫았으면 아무것도 그리지 않는다. */
+  function nudgeHtml() {
+    if (nudgeClosed()) return "";
+    const s = quickStatus();
+    if (s.subscribed) return "";
+
+    let text = "";
+    let sub = "";
+    let action = "";
+    let label = "";
+    if (s.ios && !s.standalone) {
+      text = "홈 화면에 추가하고 알림 받기";
+      sub = "아이폰은 홈 화면에 추가한 앱에서만 알림이 와요";
+      action = "push-install-guide";
+      label = "방법 보기";
+    } else if (s.supported && s.permission !== "denied") {
+      text = "실시간 알림을 켜 두세요";
+      sub = "공지 · 승인 결과를 잠금화면으로 알려 드려요";
+      action = "push-enable";
+      label = "켜기";
+    } else {
+      return "";
+    }
+
+    return `<div class="push-nudge">
+      <span class="pn-ic">${ic("bell")}</span>
+      <span class="pn-text"><b>${U.esc(text)}</b><span>${U.esc(sub)}</span></span>
+      <button type="button" class="pn-go" data-action="${action}">${U.esc(label)}</button>
+      <button type="button" class="pn-x" data-action="push-nudge-close" aria-label="알림 안내 닫기">${ic("x")}</button>
+    </div>`;
+  }
+
+  /* 아이폰 홈 화면 추가 안내 — 학생 홈 배너의 「방법 보기」.
+     설정 모달(상태 카드 + 켜기 버튼)은 아직 추가하지 않은 사람에게는 "꺼짐"부터 보여
+     헷갈리므로, 추가 순서만 담은 짧은 안내를 따로 연다. */
+  function openInstallGuide() {
+    return UI.modal({
+      title: "홈 화면에 추가",
+      desc: "아이폰 · 아이패드는 홈 화면에 추가한 앱에서만 알림을 받아요.",
+      body: `<div class="push-panel">
+        <div class="np-card is-steps" style="margin:0">
+          <div class="np-head">
+            <span class="np-ic">${ic("bell")}</span>
+            <div class="np-text">
+              <div class="np-title">승인 · 공지 알림을 잠금화면으로 받기</div>
+              <div class="np-sub">아래 순서대로 하면 1분이면 끝나요.</div>
+            </div>
+          </div>
+          ${iosStepsHtml()}
+        </div>
+        <ul class="push-notes">
+          <li>홈 화면에 추가한 앱은 Safari와 저장 공간이 따로라, 처음 한 번은 다시 로그인해야 해요.</li>
+          <li>추가한 뒤 앱을 열어 <b>실시간 알림 켜기</b>를 한 번 누르면 끝나요.</li>
+        </ul>
+      </div>`,
+      footer: `<button type="button" class="btn btn-block" data-modal-close="1">확인</button>`,
+    });
+  }
+
   /* ── 메뉴 라벨 ─────────────────────────────────────────── */
   async function menuLabel() {
     const st = await status().catch(() => null);
@@ -6328,6 +6508,12 @@
     forgetDevice,
     sendTest,
     syncMutes,
+    quickStatus,
+    pendingCardHtml,
+    nudgeHtml,
+    openInstallGuide,
+    nudgeClosed,
+    closeNudge,
     notifyChannel,
     notifyNotice,
     appUrl,
@@ -7214,6 +7400,8 @@
         <div class="pending-title">재학생 인증 심사 중이에요</div>
         <p class="pending-desc">부장단(전교회장 · 부서장) 또는 선생님이 촬영한 학생증 사진과 학번을 확인한 뒤 승인합니다. 보통 하루 안에 처리돼요.</p>
 
+        ${S.push && S.push.pendingCardHtml ? U.raw(S.push.pendingCardHtml()) : ""}
+
         <div class="pending-info">
           <dl>
             <dt>이름</dt><dd>${me.name}</dd>
@@ -7470,6 +7658,8 @@
         </header>
 
         <div class="hero-slot">${heroItems.length ? S.views.heroCard(heroItems, heroIndex, heroPinned) : ""}</div>
+
+        ${me && me.status === "approved" && S.push && S.push.nudgeHtml ? U.raw(S.push.nudgeHtml()) : ""}
 
         ${homeTodayCard()}
 
@@ -16335,6 +16525,39 @@
   A["push-settings"] = () => {
     UI.closeMenu();
     if (S.push) S.push.openSettings();
+  };
+  /* 학생 홈 배너의 「방법 보기」 — 아이폰 홈 화면 추가 순서만 담은 안내 */
+  A["push-install-guide"] = () => {
+    UI.closeMenu();
+    if (S.push) S.push.openInstallGuide();
+  };
+  /* 승인 대기 화면 카드 · 학생 홈 배너의 「실시간 알림 켜기」
+     (같은 동작이지만 누른 버튼이 잠긐 로딩 표시를 보이고, 결과 문구를 그 자리에서 알려 준다) */
+  A["push-enable"] = async (arg, el) => {
+    if (!S.push) return;
+    if (el && el.disabled) return;
+    if (el) {
+      el.disabled = true;
+      el.classList.add("is-loading");
+    }
+    const res = await S.push.enable();
+    if (el) {
+      el.disabled = false;
+      el.classList.remove("is-loading");
+    }
+    if (res && res.ok) {
+      S.push.closeNudge();
+      UI.toast("이 기기에서 알림을 켰어요", "ok");
+    } else {
+      UI.toast(pushErrorText(res), "warn");
+    }
+    S.app.refresh();
+    S.push.refreshPanel();
+  };
+  /* 학생 홈 알림 배너 닫기 — 다시는 띄우지 않는다(localStorage). */
+  A["push-nudge-close"] = () => {
+    if (S.push) S.push.closeNudge();
+    S.app.refresh();
   };
   A["push-toggle"] = async (arg) => {
     if (!S.push) return;

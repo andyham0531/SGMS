@@ -2080,6 +2080,39 @@
     UI.closeMenu();
     if (S.push) S.push.openSettings();
   };
+  /* 학생 홈 배너의 「방법 보기」 — 아이폰 홈 화면 추가 순서만 담은 안내 */
+  A["push-install-guide"] = () => {
+    UI.closeMenu();
+    if (S.push) S.push.openInstallGuide();
+  };
+  /* 승인 대기 화면 카드 · 학생 홈 배너의 「실시간 알림 켜기」
+     (같은 동작이지만 누른 버튼이 잠긐 로딩 표시를 보이고, 결과 문구를 그 자리에서 알려 준다) */
+  A["push-enable"] = async (arg, el) => {
+    if (!S.push) return;
+    if (el && el.disabled) return;
+    if (el) {
+      el.disabled = true;
+      el.classList.add("is-loading");
+    }
+    const res = await S.push.enable();
+    if (el) {
+      el.disabled = false;
+      el.classList.remove("is-loading");
+    }
+    if (res && res.ok) {
+      S.push.closeNudge();
+      UI.toast("이 기기에서 알림을 켰어요", "ok");
+    } else {
+      UI.toast(pushErrorText(res), "warn");
+    }
+    S.app.refresh();
+    S.push.refreshPanel();
+  };
+  /* 학생 홈 알림 배너 닫기 — 다시는 띄우지 않는다(localStorage). */
+  A["push-nudge-close"] = () => {
+    if (S.push) S.push.closeNudge();
+    S.app.refresh();
+  };
   A["push-toggle"] = async (arg) => {
     if (!S.push) return;
     const on = String(arg) !== "off";
