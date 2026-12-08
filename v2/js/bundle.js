@@ -10032,10 +10032,12 @@
     if (me === "pending") return S.views.pendingScreen();
     if (me === "denied") return deniedCard("아침선도 벌점", "아침선도 기록 목록은 선생님만 볼 수 있어요.");
 
-    const rows = store.morningList();
-    const pending = store.morningPendingRecords();
-    const pendingPts = U.sum(pending, (r) => Number(r.score) || 0);
-    const done = rows.length - pending.length;
+    /* 선도부 원본 목록(morningList)은 그대로 두고, 선생님 화면에서는
+       벌점을 부여한 기록(settledAt)을 급식선도처럼 바로 걷어 낸다. */
+    const all = store.morningList();
+    const rows = all.filter((r) => !r.settledAt);
+    const pendingPts = U.sum(rows, (r) => Number(r.score) || 0);
+    const grantedCount = all.length - rows.length;
 
     return h`
       ${UI.pageHead({
@@ -10050,8 +10052,10 @@
       ${!rows.length
         ? h`<div class="card card-pad">${UI.empty(
             "sun",
-            "아침선도 기록이 아직 없어요",
-            "선도부가 아침선도 화면에서 학번과 사유로 기록하면 이 목록에 쌓입니다.",
+            all.length ? "부여할 아침선도 기록이 없어요" : "아침선도 기록이 아직 없어요",
+            all.length
+              ? `기록 ${all.length}건에 모두 벌점을 부여해 목록이 비었어요. 선도부가 새 기록을 남기면 다시 여기에 쌓입니다.`
+              : "선도부가 아침선도 화면에서 학번과 사유로 기록하면 이 목록에 쌓입니다.",
             `<a class="btn btn-secondary" href="#/dept/seondo/morning">${icon("plus")} 아침선도 기록 입력</a>`
           )}</div>`
         : h`
@@ -10059,9 +10063,7 @@
           <div class="card-head">
             <div>
               <h2 class="section-title">기록 목록</h2>
-              <div class="section-desc">${pending.length
-                ? h`아직 벌점을 주지 않은 기록 <b>${pending.length}건 · ${pendingPts}점</b>`
-                : "모든 기록에 벌점을 부여했어요."}</div>
+              <div class="section-desc">아직 벌점을 주지 않은 기록 <b>${rows.length}건 · ${pendingPts}점</b>${grantedCount ? ` · 이미 부여한 ${grantedCount}건은 목록에서 빠졌어요` : ""}</div>
             </div>
             <span class="badge badge-neutral">${rows.length}건</span>
           </div>
@@ -10071,7 +10073,7 @@
               <thead><tr><th>학번</th><th>이름</th><th>사유</th><th class="num">점수</th><th>시각</th><th class="col-act">부여</th></tr></thead>
               <tbody>
                 ${rows.map((r) => h`
-                  <tr class="${r.settledAt ? "" : "is-due"}">
+                  <tr class="is-due">
                     <td class="t-strong nowrap">${r.studentId}</td>
                     <td class="nowrap"><b>${r.studentName}</b></td>
                     <td>${r.reason || ""}</td>
@@ -10093,7 +10095,7 @@
           </div>
 
           <div class="panel-foot">
-            <span class="faint" style="font-size:11px">점수 높은 순 → 최근 등록 순 · 기록마다 한 번만 부여할 수 있어요.</span>
+            <span class="faint" style="font-size:11px">점수 높은 순 → 최근 등록 순 · 부여한 기록은 목록에서 사라져요.</span>
             <span class="grow"></span>
             <a class="btn btn-ghost btn-sm" href="#/dept/seondo/morning">${icon("plus")} 기록 입력</a>
             <button class="btn btn-ghost btn-sm" data-action="morning-copy">${icon("copy")} 목록 복사</button>
@@ -10103,8 +10105,8 @@
 
       <div class="callout callout-muted mt-16">
         ${icon("info")}
-        <div>「벌점 부여」를 누르면 그 기록의 점수가 <b>바로</b> 학생의 「내 벌점」에 <b>아침 · N점</b>으로 들어갑니다.
-        부여한 기록은 <b>부여됨</b>으로 남아 다시 부여되지 않아요.</div>
+        <div>「벌점 부여」를 누르면 그 기록의 점수가 <b>바로</b> 학생의 「내 벌점」에 <b>아침 · N점</b>으로 들어가고,
+          그 기록은 이 목록에서 <b>사라집니다</b>(급식선도와 같습니다). 선도부의 원본 기록과 학생의 「내 벌점」에는 그대로 남습니다.</div>
       </div>`;
   };
 
@@ -17681,7 +17683,8 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
     UI.toast(res.ok ? `${res.name} · 나이스 입력을 다시 대기로 돌렸어요` : res.reason, res.ok ? "ok" : "warn");
   };
   A["morning-copy"] = () => {
-    const rows = store.morningList();
+    /* 선생님 화면에 보이는 목록과 같은 기준 — 부여한 기록은 빠진다. */
+    const rows = store.morningList().filter((r) => !r.settledAt);
     if (!rows.length) return UI.toast("복사할 기록이 없어요", "warn");
     const text = S.teacher.copyTextOf(rows);
     copyText(text).then(
@@ -17691,7 +17694,7 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
   };
   A["morning-print"] = () => {
     if (!store.isTeacher()) return UI.toast("선생님 계정만 인쇄할 수 있어요", "warn");
-    S.teacher.printSheet(store.morningList());
+    S.teacher.printSheet(store.morningList().filter((r) => !r.settledAt));
   };
 
   /* ── 급식선도 기록 (원본 SGMS lunch.html 그대로) ─────── */

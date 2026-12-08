@@ -2010,7 +2010,8 @@
     UI.toast(res.ok ? `${res.name} · 나이스 입력을 다시 대기로 돌렸어요` : res.reason, res.ok ? "ok" : "warn");
   };
   A["morning-copy"] = () => {
-    const rows = store.morningList();
+    /* 선생님 화면에 보이는 목록과 같은 기준 — 부여한 기록은 빠진다. */
+    const rows = store.morningList().filter((r) => !r.settledAt);
     if (!rows.length) return UI.toast("복사할 기록이 없어요", "warn");
     const text = S.teacher.copyTextOf(rows);
     copyText(text).then(
@@ -2020,7 +2021,7 @@
   };
   A["morning-print"] = () => {
     if (!store.isTeacher()) return UI.toast("선생님 계정만 인쇄할 수 있어요", "warn");
-    S.teacher.printSheet(store.morningList());
+    S.teacher.printSheet(store.morningList().filter((r) => !r.settledAt));
   };
 
   /* ── 급식선도 기록 (원본 SGMS lunch.html 그대로) ─────── */
