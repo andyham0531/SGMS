@@ -331,6 +331,68 @@
     return fanout(subs, Object.assign({ ttl: 43200 }, payload));
   }
 
+  /* ── 결재·가입 승인 알림 (양방향) ──────────────────────
+     · 제출 · 가입 신청 → 승인 담당자(선생님 · 회장단 · 부장단)
+     · 승인 / 수정 요청(반려) → 그 문서를 쓴 사람(없으면 해당 부서원)
+     계정 id로 찾아 그 계정의 기기(pushSubs)로만 보낸다. */
+  function approvedAll() {
+    if (!S.store) return [];
+    if (S.store.approvedUsers) return S.store.approvedUsers() || [];
+    return (S.store.state && S.store.state.users) || [];
+  }
+
+  function usersByIds(ids) {
+    const want = new Set((ids || []).filter(Boolean).map(String));
+    if (!want.size || !S.store || !S.store.state) return [];
+    /* 상태는 보지 않는다 — 가입 거절 알림은 「거절된」 신청자에게 가야 한다. */
+    return (S.store.state.users || []).filter((u) => u && want.has(String(u.id)) && !u.transferred);
+  }
+
+  function notifyUserIds(ids, payload) {
+    const users = usersByIds(ids);
+    if (!users.length) return Promise.resolve({ ok: false, code: "no_user", sent: 0, total: 0 });
+    const subs = collect(users, null, {});   /* 결재하는 사람 본인에게는 보내지 않는다 */
+    if (!subs.length) return Promise.resolve({ ok: false, code: "no_subscribers", sent: 0, total: 0 });
+    return fanout(subs, Object.assign({ ttl: 43200 }, payload));
+  }
+
+  /* 승인 권한자 — 선생님 · 회장단 · 부장단(부서장). 선생님 기기는 결재함(#/teacher),
+     학생회는 승인 콘솔(#/admin/approvals)로 열리게 나눠 보낸다. */
+  function isApprover(u) {
+    if (!u || u.status !== "approved" || u.transferred) return false;
+    if (["president", "vice", "admin", "teacher"].includes(u.role)) return true;
+    return !!(S.store && S.store.isDeptHead && S.store.isDeptHead(u));
+  }
+
+  function notifyApprovers(payload) {
+    const approvers = approvedAll().filter(isApprover);
+    if (!approvers.length) return Promise.resolve({ ok: false, code: "no_approver", sent: 0, total: 0 });
+    const teachers = approvers.filter((u) => u.role === "teacher");
+    const others = approvers.filter((u) => u.role !== "teacher");
+    const one = (list, url) => {
+      /* 제출한 본인(부장단 겸임)에게는 보내지 않는다 */
+      const subs = collect(list, null, {});
+      if (!subs.length) return Promise.resolve({ ok: false, code: "no_subscribers", sent: 0, total: 0 });
+      return fanout(subs, Object.assign({}, payload, { url }));
+    };
+    const jobs = [];
+    if (teachers.length) jobs.push(one(teachers, appUrl("/teacher")));
+    if (others.length) jobs.push(one(others, appUrl("/admin/approvals")));
+    return Promise.all(jobs).then((rs) => rs.reduce(
+      (acc, r) => ({ ok: acc.ok || !!(r && r.ok), sent: acc.sent + ((r && r.sent) || 0), total: acc.total + ((r && r.total) || 0) }),
+      { ok: false, sent: 0, total: 0 }
+    ));
+  }
+
+  /* 교사 전체 — 결재 요청 */
+  function notifyTeachers(payload) {
+    const teachers = approvedAll().filter((u) => u.role === "teacher" && u.status === "approved" && !u.transferred);
+    if (!teachers.length) return Promise.resolve({ ok: false, code: "no_teacher", sent: 0, total: 0 });
+    const subs = collect(teachers, null, { includeMe: true });
+    if (!subs.length) return Promise.resolve({ ok: false, code: "no_subscribers", sent: 0, total: 0 });
+    return fanout(subs, Object.assign({ ttl: 43200 }, payload));
+  }
+
   /* ── 우산 반납 독촉 ─────────────────────────────────────
      단계는 store.umbrellaDueInfo 가 정한다(반납일 · 연체1 · 연체2 · 연체3+).
      문구는 단계마다 고정 — 급할수록 더 강하게 간다. */
@@ -838,6 +900,9 @@
     notifyChannel,
     notifyNotice,
     notifyStudentById,
+    notifyUserIds,
+    notifyApprovers,
+    notifyTeachers,
     notifyUmbrellaOverdue,
     sendUmbrellaReminders,
     autoUmbrellaReminders,

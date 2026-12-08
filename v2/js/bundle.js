@@ -6542,6 +6542,68 @@
     return fanout(subs, Object.assign({ ttl: 43200 }, payload));
   }
 
+  /* ── 결재·가입 승인 알림 (양방향) ──────────────────────
+     · 제출 · 가입 신청 → 승인 담당자(선생님 · 회장단 · 부장단)
+     · 승인 / 수정 요청(반려) → 그 문서를 쓴 사람(없으면 해당 부서원)
+     계정 id로 찾아 그 계정의 기기(pushSubs)로만 보낸다. */
+  function approvedAll() {
+    if (!S.store) return [];
+    if (S.store.approvedUsers) return S.store.approvedUsers() || [];
+    return (S.store.state && S.store.state.users) || [];
+  }
+
+  function usersByIds(ids) {
+    const want = new Set((ids || []).filter(Boolean).map(String));
+    if (!want.size || !S.store || !S.store.state) return [];
+    /* 상태는 보지 않는다 — 가입 거절 알림은 「거절된」 신청자에게 가야 한다. */
+    return (S.store.state.users || []).filter((u) => u && want.has(String(u.id)) && !u.transferred);
+  }
+
+  function notifyUserIds(ids, payload) {
+    const users = usersByIds(ids);
+    if (!users.length) return Promise.resolve({ ok: false, code: "no_user", sent: 0, total: 0 });
+    const subs = collect(users, null, {});   /* 결재하는 사람 본인에게는 보내지 않는다 */
+    if (!subs.length) return Promise.resolve({ ok: false, code: "no_subscribers", sent: 0, total: 0 });
+    return fanout(subs, Object.assign({ ttl: 43200 }, payload));
+  }
+
+  /* 승인 권한자 — 선생님 · 회장단 · 부장단(부서장). 선생님 기기는 결재함(#/teacher),
+     학생회는 승인 콘솔(#/admin/approvals)로 열리게 나눠 보낸다. */
+  function isApprover(u) {
+    if (!u || u.status !== "approved" || u.transferred) return false;
+    if (["president", "vice", "admin", "teacher"].includes(u.role)) return true;
+    return !!(S.store && S.store.isDeptHead && S.store.isDeptHead(u));
+  }
+
+  function notifyApprovers(payload) {
+    const approvers = approvedAll().filter(isApprover);
+    if (!approvers.length) return Promise.resolve({ ok: false, code: "no_approver", sent: 0, total: 0 });
+    const teachers = approvers.filter((u) => u.role === "teacher");
+    const others = approvers.filter((u) => u.role !== "teacher");
+    const one = (list, url) => {
+      /* 제출한 본인(부장단 겸임)에게는 보내지 않는다 */
+      const subs = collect(list, null, {});
+      if (!subs.length) return Promise.resolve({ ok: false, code: "no_subscribers", sent: 0, total: 0 });
+      return fanout(subs, Object.assign({}, payload, { url }));
+    };
+    const jobs = [];
+    if (teachers.length) jobs.push(one(teachers, appUrl("/teacher")));
+    if (others.length) jobs.push(one(others, appUrl("/admin/approvals")));
+    return Promise.all(jobs).then((rs) => rs.reduce(
+      (acc, r) => ({ ok: acc.ok || !!(r && r.ok), sent: acc.sent + ((r && r.sent) || 0), total: acc.total + ((r && r.total) || 0) }),
+      { ok: false, sent: 0, total: 0 }
+    ));
+  }
+
+  /* 교사 전체 — 결재 요청 */
+  function notifyTeachers(payload) {
+    const teachers = approvedAll().filter((u) => u.role === "teacher" && u.status === "approved" && !u.transferred);
+    if (!teachers.length) return Promise.resolve({ ok: false, code: "no_teacher", sent: 0, total: 0 });
+    const subs = collect(teachers, null, { includeMe: true });
+    if (!subs.length) return Promise.resolve({ ok: false, code: "no_subscribers", sent: 0, total: 0 });
+    return fanout(subs, Object.assign({ ttl: 43200 }, payload));
+  }
+
   /* ── 우산 반납 독촉 ─────────────────────────────────────
      단계는 store.umbrellaDueInfo 가 정한다(반납일 · 연체1 · 연체2 · 연체3+).
      문구는 단계마다 고정 — 급할수록 더 강하게 간다. */
@@ -7049,6 +7111,9 @@
     notifyChannel,
     notifyNotice,
     notifyStudentById,
+    notifyUserIds,
+    notifyApprovers,
+    notifyTeachers,
     notifyUmbrellaOverdue,
     sendUmbrellaReminders,
     autoUmbrellaReminders,
@@ -16422,6 +16487,7 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
       confirmLabel: "제출",
       onConfirm() {
         store.submitSportsReport(arg);
+        pushSubmitted("sports", rep);
         S.app.refresh();
         UI.toast("선생님께 제출했어요");
       },
@@ -16484,6 +16550,8 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
     /* 수정 요청일 때만 피드백을 필수로 — 승인은 바로 된다. */
     if (decision !== "approved" && !text) return UI.toast("수정 요청에는 피드백을 남겨 주세요", "warn");
     store.reviewSportsReport(id, decision, text);
+    const reviewedReport = store.sportsReport(id);
+    if (reviewedReport) pushReviewed("sports", reviewedReport, decision, text, "/dept/sports/report");
     UI.closeModal();
     S.app.refresh();
     UI.toast(decision === "approved" ? "보고서를 승인했어요" : "수정 요청을 보냈어요");
@@ -16864,12 +16932,15 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
       note: (U.byId("psNote")?.value || "").trim(),
     });
     store.submitPoster(p.id);
+    pushSubmitted("poster", p);
     S.ui.posterDraft = null;
     UI.toast("포스터를 승인 요청했어요 · 부장단·선생님 승인 큐에 올라갑니다");
     S.app.refresh();
   };
   A["poster-submit"] = (arg) => {
+    const poster = store.poster(arg);
     store.submitPoster(arg);
+    if (poster) pushSubmitted("poster", poster);
     UI.toast("승인 요청했어요");
     S.app.refresh();
   };
@@ -16878,6 +16949,8 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
     const [id, mode] = String(arg).split("|");
     if (mode === "ok") {
       store.reviewPoster(id, true, "승인했습니다.");
+      const poster = store.poster(id);
+      if (poster) pushReviewed("poster", poster, "approved", "", "/dept/arts/posters");
       UI.toast("포스터를 승인했어요");
       S.app.refresh();
       return;
@@ -16895,6 +16968,8 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
     if (!store.canReviewPoster()) return UI.toast("포스터 승인은 선생님만 할 수 있어요", "warn");
     const note = (U.byId("prNote")?.value || "").trim();
     store.reviewPoster(arg, false, note || "수정이 필요합니다.");
+    const rejected = store.poster(arg);
+    if (rejected) pushReviewed("poster", rejected, "revision", note || "수정이 필요합니다.", "/dept/arts/posters");
     UI.closeModal();
     UI.toast("포스터를 반려했어요");
     S.app.refresh();
@@ -17495,6 +17570,13 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
       S.ui.signupAgree = {};
       S.ui.signupCouncil = false;
       S.ui.signupType = "student";
+      if (applied && applied.status !== "approved") {
+        pushApproval({
+          title: "👤 [가입 신청]",
+          body: `${applied.name || d.name} 님의 가입 승인이 대기 중이에요.`,
+          tag: "sgms-signup",
+        });
+      }
       if (applied && applied.status === "approved") {
         S.router.go("council");
         UI.toast("최고 관리자 계정으로 시작합니다");
@@ -18036,6 +18118,55 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
     return S.push && S.push.appUrl ? S.push.appUrl("/my-record") : null;
   }
 
+  /* ── 결재 · 가입 승인 알림 (양방향) ─────────────────────
+     제출·가입 신청은 승인 담당자에게, 승인·수정 요청은 그 문서를 쓴 사람에게.
+     대상이 없거나 푸시를 안 켜 둔 기기뿐이면 조용히 건너뛴다. */
+  function pushApproval(payload) {
+    if (!S.push || !S.push.notifyApprovers) return;
+    S.push.notifyApprovers(payload)
+      .then((r) => console.info("[SGMS] 승인 담당자 알림", (r && r.sent) || 0, "대"))
+      .catch((e) => console.info("[SGMS] 승인 담당자 알림 실패", (e && e.message) || e));
+  }
+  function pushToUsers(ids, payload) {
+    if (!S.push || !S.push.notifyUserIds) return;
+    S.push.notifyUserIds(ids, payload)
+      .then((r) => console.info("[SGMS] 결재 결과 알림", (r && r.sent) || 0, "대"))
+      .catch((e) => console.info("[SGMS] 결재 결과 알림 실패", (e && e.message) || e));
+  }
+  /* 그 문서를 쓴 사람 — 없으면 그 부서 사람들. 예산안은 연결 기획안 작성자도 포함. */
+  function docRecipientIds(kind, doc) {
+    const deptOf = { proposal: "planning", order: "budget", poster: "arts", sports: "sports" };
+    const direct = doc && (doc.ownerId || doc.createdBy || doc.submittedBy || doc.authorId || doc.designerId || doc.requestedBy);
+    const ids = new Set();
+    if (direct) ids.add(String(direct));
+    else (store.usersInDept ? store.usersInDept(deptOf[kind]) : []).forEach((u) => ids.add(String(u.id)));
+    if (kind === "order" && doc && doc.proposalId) {
+      const pr = store.proposal(doc.proposalId);
+      if (pr && pr.ownerId) ids.add(String(pr.ownerId));
+    }
+    return Array.from(ids).filter(Boolean);
+  }
+  const DOC_LABEL = { proposal: "기획안", order: "예산안", poster: "포스터", sports: "체육 보고서" };
+  function pushSubmitted(kind, doc) {
+    const name = kind === "order" ? store.orderTitle(doc) : (doc.title || DOC_LABEL[kind]);
+    pushApproval({
+      title: "📋 [결재 요청]",
+      body: `${name} (${DOC_LABEL[kind]})이 제출됐어요.`,
+      tag: "sgms-approval",
+    });
+  }
+  function pushReviewed(kind, doc, decision, feedback, href) {
+    const name = kind === "order" ? store.orderTitle(doc) : (doc.title || DOC_LABEL[kind]);
+    const approved = decision === "approved";
+    const note = String(feedback || "").replace(/\s+/g, " ").trim();
+    const payload = approved
+      ? { title: "✅ [결재 승인]", body: `'${name}'이(가) 승인됐어요.` }
+      : { title: "✏️ [수정 요청]", body: `'${name}'에 검토 의견이 도착했어요.${note ? " · " + note.slice(0, 100) : ""}` };
+    payload.url = S.push && S.push.appUrl ? S.push.appUrl(href) : null;
+    payload.tag = "sgms-approval-result";
+    pushToUsers(docRecipientIds(kind, doc), payload);
+  }
+
   /* ── 아침선도 기록 (원본 SGMS morning.html 그대로) ────── */
   A["morning-add"] = () => {
     const id = (U.byId("mnId")?.value || "").trim();
@@ -18412,6 +18543,7 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
       confirmLabel: "제출",
       onConfirm() {
         store.submitOrderReport(arg);
+        pushSubmitted("order", rep);
         S.app.refresh();
         UI.toast("선생님께 예산안을 제출했어요");
       },
@@ -18465,6 +18597,8 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
     const text = (U.byId("orderReviewText")?.value || "").trim();
     if (decision !== "approved" && !text) return UI.toast("수정 요청에는 피드백을 남겨 주세요", "warn");
     store.reviewOrderReport(id, decision, text);
+    const reviewedOrder = store.orderReport(id);
+    if (reviewedOrder) pushReviewed("order", reviewedOrder, decision, text, "/dept/budget/workspace");
     UI.closeModal();
     S.app.refresh();
     UI.toast(decision === "approved" ? "예산안을 승인했어요" : "수정 요청을 보냈어요");
@@ -18648,6 +18782,7 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
       confirmLabel: "제출",
       onConfirm() {
         store.submitProposal(arg);
+        pushSubmitted("proposal", p);
         UI.toast("선생님께 기획서를 제출했어요");
         S.router.go("dept/planning/review");
         S.app.refresh();
@@ -18681,6 +18816,8 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
     /* 수정 요청은 무엇을 고쳐야 하는지 꼭 남기게 하고, 승인은 의견 없이도 바로 된다. */
     if (decision !== "approved" && !text) return UI.toast("수정 요청에는 피드백을 남겨 주세요", "warn");
     store.reviewProposal(id, decision, text);
+    const reviewed = store.proposal(id);
+    if (reviewed) pushReviewed("proposal", reviewed, decision, text, "/dept/planning/" + id);
     UI.closeModal();
     S.app.refresh();
     UI.toast(decision === "approved" ? "기획서를 승인했어요" : "수정 요청을 보냈어요");
@@ -19234,6 +19371,12 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
     const u = store.approve(arg, { deptId, position, role });
     UI.closeModal();
     if (!u) return UI.toast("승인하지 못했어요. 권한을 확인해 주세요.", "warn");
+    pushToUsers([u.id], {
+      title: "✅ [가입 승인]",
+      body: `${u.name} 님의 가입이 승인됐어요. 이제 서울미술고등학교+를 쓸 수 있어요.`,
+      url: S.push && S.push.appUrl ? S.push.appUrl("/home") : null,
+      tag: "sgms-signup-result",
+    });
     S.app.refresh();
     UI.toast(`${u.name}님을 ${u.position}(으)로 승인했어요`);
   };
@@ -19249,6 +19392,12 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
   A["reject-confirm"] = (arg) => {
     const reason = U.byId("rejectReason")?.value.trim() || "가입이 승인되지 않았습니다.";
     store.reject(arg, reason);
+    pushToUsers([arg], {
+      title: "🔴 [가입 거절]",
+      body: `가입이 승인되지 않았어요. 사유: ${reason}`,
+      url: S.push && S.push.appUrl ? S.push.appUrl("/pending") : null,
+      tag: "sgms-signup-result",
+    });
     UI.closeAll();
     S.app.refresh();
     UI.toast("가입을 거부했어요");
