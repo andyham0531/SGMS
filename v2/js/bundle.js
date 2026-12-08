@@ -1798,6 +1798,22 @@
       </button>`;
   };
 
+  /* ── 문서 상단 액션 바 ────────────────────────────────
+     기획안 · 예산안 · 체육대회 보고서가 같은 위치·구성·버튼 크기를 쓴다.
+     [상태 배지] [수정 시각] [안내] ........ [내려받기] [인쇄/PDF] [저장] [선생님께 제출]
+     actions 에는 버튼(h`…`)을 순서대로 넘긴다. */
+  UI.docBar = function ({ badge, meta, hint, actions } = {}) {
+    return h`
+      <div class="srep-bar doc-bar">
+        ${badge || ""}
+        <span class="doc-save-state" title="입력하면 1초 뒤 자동으로 저장됩니다"><span class="dot"></span>자동 저장됨</span>
+        ${meta ? h`<span class="doc-bar-meta">${meta}</span>` : ""}
+        ${hint || ""}
+        <span class="grow"></span>
+        ${actions || ""}
+      </div>`;
+  };
+
   /* ── 로고 ─────────────────────────────────────────────── */
   UI.emblem = function (cls = "") {
     const img = new String(
@@ -2980,18 +2996,67 @@
       return [...(state.seondo.umbrellas || [])].sort((a, b) => num(a) - num(b));
     },
     umbrellaStats() {
-      const list = state.seondo.umbrellas;
+      const list = state.seondo.umbrellas || [];
       return {
         total: list.length,
         free: list.filter((u) => u.status === "free").length,
         rented: list.filter((u) => u.status === "rent").length,
-        overdue: list.filter((u) => u.overdue > 0).length,
+        /* 연체는 저장값이 아니라 오늘 날짜로 계산한다(예전에 0으로 남은 값 무시) */
+        overdue: list.filter((u) => u.status === "rent" && this.umbrellaDueInfo(u).overdue > 0).length,
       };
     },
     umbrellaOf(studentId) {
       return state.seondo.umbrellas.find(
         (u) => u.status === "rent" && u.studentId === String(studentId)
       ) || null;
+    },
+    /* 우산 반납 기한 정보 — 오늘 기준 경과일·연체일과 독촉 단계.
+       대여하면 기한은 다음 날(due)이고, 그날까지는 연체 0일이다.
+       · stage "due"   : 빌린 다음 날 — 오늘이 반납일
+       · stage "over1" : 1일 연체 / "over2" : 2일 연체 / "over3" : 3일 이상 연체
+       rentedAt 이 없는 예전 기록은 기한 하루 전을 대여일로 본다(대여=due-1). */
+    umbrellaDueInfo(u) {
+      const blank = { rentedDays: 0, overdue: 0, stage: null, dueAt: null, rentedAtYmd: null };
+      if (!u || u.status !== "rent") return blank;
+      const today = U.startOfDay(new Date());
+      const parse = (ymd, fallback) => {
+        const d = new Date(String(ymd || "") + "T00:00:00");
+        return Number.isFinite(d.getTime()) ? d : fallback;
+      };
+      const dueAt = parse(u.due, U.addDays(today, 1));
+      const overdue = Math.max(0, Math.round((today - dueAt) / U.DAY));
+      const rentedAt = parse(u.rentedAt, U.addDays(dueAt, -1));
+      const rentedDays = Math.max(0, Math.round((today - rentedAt) / U.DAY));
+      let stage = null;
+      if (overdue >= 3) stage = "over3";
+      else if (overdue === 2) stage = "over2";
+      else if (overdue === 1) stage = "over1";
+      else if (rentedDays >= 1) stage = "due";
+      return { rentedDays, overdue, stage, dueAt: U.ymd(dueAt), rentedAtYmd: U.ymd(rentedAt) };
+    },
+    /* 저장된 overdue 값을 오늘 기준으로 다시 계산해 맞춘다.
+       (지금까지는 대여할 때 0으로만 두고 다시 계산하지 않아, 기한이 지나도
+        화면·통계가 계속 「대여중」으로 보였다.) 값이 바뀔 때만 저장한다. */
+    syncUmbrellaOverdue() {
+      let changed = false;
+      (state.seondo.umbrellas || []).forEach((u) => {
+        const info = this.umbrellaDueInfo(u);
+        const next = u.status === "rent" ? info.overdue : 0;
+        if ((Number(u.overdue) || 0) !== next) {
+          u.overdue = next;
+          changed = true;
+        }
+      });
+      if (changed) this.save();
+      return changed;
+    },
+    /* 반납 독촉을 보낼 수 있는 사람 — 선도부·회장단·관리자(선생님 포함).
+       우산 대여 화면의 관리 카드와 선도부 우산 관리가 같은 기준을 쓴다. */
+    canManageUmbrella(user) {
+      const u = user || this.me();
+      if (!u || u.status !== "approved" || u.transferred) return false;
+      if (["admin", "president", "vice"].includes(u.role)) return true;
+      return u.deptId === "seondo";
     },
     /* 우산 대여 — 로그인한 본인의 학번으로만. 다른 학번으로 대신 빌릴 수 없다.
        (화면에서 입력칸을 잠그는 것과 별개로 저장 직전에 한 번 더 확인한다) */
@@ -3012,8 +3077,10 @@
         status: "rent",
         studentId: id,
         name: this.nameOf(id) || me.name || name || "",
+        rentedAt: U.ymd(new Date()),
         due: U.ymd(due),
         overdue: 0,
+        lastRemindedYmd: null,
       });
       this.save();
       return { ok: true, umbrella: free };
@@ -3029,22 +3096,39 @@
       }
       const u = this.umbrellaOf(id);
       if (!u) return { ok: false, reason: "대여 중인 우산이 없습니다." };
-      const overdue = Math.max(0, Math.round((U.startOfDay(new Date()) - U.startOfDay(u.due)) / U.DAY));
+      const overdue = this.umbrellaDueInfo(u).overdue;
       this.returnUmbrella(u.number);
       return { ok: true, umbrella: u, overdue };
     },
+    /* 학생 한 명의 벌점 요약 — 「내 벌점」 화면이 쓰는 한 곳.
+       · records(최종 부여 완료) : seondo.records(v2_penalties)에 확정된 벌점
+       · pending(선생님 부여 대기) : 아침선도 기록 중 아직 settledAt 이 없는 것
+       · lunchNow : 급식선도 누적 횟수(2회당 1점) — 아직 부여 전인 대기분
+       같은 학번으로 여러 번 조회해도 항상 같은 기준을 쓰도록 여기서만 계산한다. */
     penaltyOf(studentId) {
       const id = String(studentId || "").trim();
       const name = this.nameOf(id);
       if (!name) return null;
-      const records = state.seondo.records.filter((r) => r.studentId === id);
+      const records = (state.seondo.records || [])
+        .filter((r) => String(r.studentId || "").trim() === id)
+        .sort((a, b) => String(b.date || "").localeCompare(String(a.date || ""))
+          || String(b.createdAt || "").localeCompare(String(a.createdAt || "")));
+      const pending = (state.seondo.morningRecords || [])
+        .filter((r) => String(r.studentId || "").trim() === id && !r.settledAt)
+        .sort((a, b) => String(b.createdAt || "").localeCompare(String(a.createdAt || "")));
+      const lunchNow = this.lunchEntry(id);
+      const lunchNowCount = lunchNow ? Number(lunchNow.count) || 0 : 0;
       return {
         name,
         studentId: id,
         lunch: U.sum(records.filter((r) => r.type === "급식"), (r) => r.count),
         morning: U.sum(records.filter((r) => r.type === "아침"), (r) => r.count),
         points: U.sum(records, (r) => r.points),
-        records: records.slice(0, 6),
+        records,
+        pending,
+        pendingPoints: U.sum(pending, (r) => r.score),
+        lunchNow: lunchNowCount,
+        lunchNowAt: lunchNow ? lunchNow.lastAt || null : null,
       };
     },
     addAsk({ category, question, grade }) {
@@ -3541,7 +3625,10 @@
     returnUmbrella(number) {
       const u = state.seondo.umbrellas.find((x) => x.number === number);
       if (!u) return;
-      Object.assign(u, { status: "free", studentId: null, name: null, due: null, overdue: 0 });
+      Object.assign(u, {
+        status: "free", studentId: null, name: null, due: null, rentedAt: null,
+        overdue: 0, lastRemindedYmd: null, lastRemindStatus: null,
+      });
       this.save();
     },
 
@@ -6150,6 +6237,7 @@
 
   let panelEntry = null;         // 열려 있는 설정 모달
   let cloudState = null;         // 마지막 Firestore 저장 결과(null=모름)
+  let lastUmbrellaResult = null; // 마지막 우산 독촉 발송 결과(화면·디버깅용)
 
   /* ── 환경 판별 ─────────────────────────────────────────── */
   const isIos = () =>
@@ -6431,6 +6519,168 @@
       tag: "sgms-notice",
       ttl: 43200,
     });
+  }
+
+  /* ── 학번 한 명에게만 — 선도·벌점 당사자 알림 ────────────
+     v2_users 에서 studentId 가 같고 승인된 계정의 기기로 보낸다.
+     같은 학번 계정이 둘 이상이면(중복 가입) 모두에게 보낸다.
+     로그인하지 않은 학번·푸시를 안 켜 둔 학생은 조용히 건너뛴다. */
+  function studentsOf(studentId) {
+    const id = String(studentId || "").trim();
+    if (!id || !S.store || !S.store.state) return [];
+    return (S.store.state.users || []).filter(
+      (u) => u && String(u.studentId || "").trim() === id && u.status === "approved" && !u.transferred
+    );
+  }
+
+  function notifyStudentById(studentId, payload) {
+    const users = studentsOf(studentId);
+    if (!users.length) return Promise.resolve({ ok: false, code: "no_user", sent: 0, total: 0 });
+    /* includeMe — 내가 나에게 보내는 경우(선도부원 본인 기록)에도 울려야 한다 */
+    const subs = collect(users, null, { includeMe: true });
+    if (!subs.length) return Promise.resolve({ ok: false, code: "no_subscribers", sent: 0, total: 0 });
+    return fanout(subs, Object.assign({ ttl: 43200 }, payload));
+  }
+
+  /* ── 우산 반납 독촉 ─────────────────────────────────────
+     단계는 store.umbrellaDueInfo 가 정한다(반납일 · 연체1 · 연체2 · 연체3+).
+     문구는 단계마다 고정 — 급할수록 더 강하게 간다. */
+  function umbrellaStageMessage(u, info) {
+    const n = u && u.number;
+    if (!info || !info.stage) return null;
+    if (info.stage === "due") {
+      return {
+        stage: "due",
+        title: "☂️ [우산 반납 안내]",
+        body: `${n}번 우산 반납일입니다! 오늘 안에 꼭 반납해 주세요.`,
+      };
+    }
+    if (info.stage === "over1") {
+      return {
+        stage: "over1",
+        title: "⚠️ [우산 연체 1일]",
+        body: `${n}번 우산이 연체되었습니다! 즉시 반납하지 않으면 30일 대여 제한이 적용됩니다.`,
+      };
+    }
+    if (info.stage === "over2") {
+      return {
+        stage: "over2",
+        title: "🚨 [우산 연체 2일 경고]",
+        body: `${n}번 우산 미반납 중! 오늘 중 반납하지 않으면 선도부·학생부 확인 대상이 됩니다.`,
+      };
+    }
+    return {
+      stage: "over3",
+      title: `⛔ [최종 경고 · ${info.overdue}일 연체]`,
+      body: `${n}번 우산 장기 미반납! 지금 즉시 반납하세요. 지연 시 30일 이용 정지 및 선도 처리됩니다.`,
+    };
+  }
+
+  /* 대여 중이면서 오늘이 반납일이거나 연체인 우산 — 오늘 이미 독촉한 건은 뺀다.
+     (연체 중이면 날짜가 바뀌는 순간 다시 대상이 된다) */
+  function umbrellaReminderTargets() {
+    if (!S.store || !S.store.umbrellaList) return [];
+    const today = U.ymd(new Date());
+    const out = [];
+    S.store.umbrellaList().forEach((u) => {
+      if (!u || u.status !== "rent") return;
+      const info = S.store.umbrellaDueInfo(u);
+      const msg = umbrellaStageMessage(u, info);
+      if (!msg) return;
+      if (u.lastRemindedYmd === today) return;
+      out.push({
+        umbrella: u,
+        info,
+        message: Object.assign(msg, { text: `${msg.title} ${msg.body}` }),
+        student: studentsOf(u.studentId)[0] || null,
+        studentId: String(u.studentId || "").trim(),
+        name: u.name || "",
+      });
+    });
+    return out;
+  }
+
+  /* 한 건 — 그 학생 기기로 보내고 오늘 날짜를 남긴다(하루 한 번).
+     푸시를 안 켜 둔 학생은 보내지 못하지만 오늘 자체는 '시도함'으로 남겨,
+     버튼을 누를 때마다 같은 실패를 되풀이하지 않는다. 다음 날 다시 대상이 된다. */
+  async function notifyUmbrellaOverdue(umbrella, studentUser) {
+    if (!umbrella) return { ok: false, code: "no_umbrella", sent: 0 };
+    const info = S.store.umbrellaDueInfo(umbrella);
+    const msg = umbrellaStageMessage(umbrella, info);
+    if (!msg) return { ok: false, code: "not_due", sent: 0 };
+    const today = U.ymd(new Date());
+    const users = studentUser ? [studentUser] : studentsOf(umbrella.studentId);
+    const subs = users.length ? collect(users, null, { includeMe: true }) : [];
+    let res;
+    if (!users.length) res = { ok: false, code: "no_user", sent: 0 };
+    else if (!subs.length) res = { ok: false, code: "no_subscribers", sent: 0 };
+    else {
+      res = await fanout(subs, {
+        title: msg.title,
+        body: msg.body,
+        url: appUrl("/umbrella"),
+        tag: "sgms-umb-" + umbrella.number,
+        ttl: 43200,
+      });
+    }
+    if (res && (res.sent > 0 || res.code === "no_user" || res.code === "no_subscribers")) {
+      umbrella.lastRemindedYmd = today;
+      umbrella.lastRemindStatus = res.sent > 0 ? "sent" : res.code === "no_user" ? "no-user" : "no-subs";
+      if (S.store.save) S.store.save();
+    }
+    return Object.assign({ code: null, stage: msg.stage, text: `${msg.title} ${msg.body}` }, res || {});
+  }
+
+  /* 오늘 대상 전원에게 순서대로 — 한 명씩 보내 다음 사람에게 가지 않도록.
+     결과: 대상 수 · 발송(기기) 수 · 건너뜀(미가입·푸시 미등록) 수 */
+  async function sendUmbrellaReminders(opts = {}) {
+    if (!S.store) return { ok: false, code: "no_store", targets: 0, sent: 0, skipped: 0, results: [] };
+    if (S.store.syncUmbrellaOverdue) S.store.syncUmbrellaOverdue();
+    const targets = umbrellaReminderTargets();
+    const results = [];
+    let sent = 0;
+    let skipped = 0;
+    for (const t of targets) {
+      const r = await notifyUmbrellaOverdue(t.umbrella, t.student).catch((e) => ({
+        ok: false, code: "error", message: (e && e.message) || String(e), sent: 0,
+      }));
+      if (r && r.sent > 0) sent += r.sent;
+      else skipped += 1;
+      results.push({
+        studentId: t.studentId,
+        name: t.name,
+        number: t.umbrella.number,
+        stage: t.message.stage,
+        text: t.message.text,
+        ok: !!(r && r.sent > 0),
+        sent: (r && r.sent) || 0,
+        code: (r && r.code) || null,
+      });
+    }
+    const out = {
+      ok: sent > 0,
+      code: targets.length ? (sent > 0 ? null : "no_delivery") : "no_targets",
+      targets: targets.length,
+      sent,
+      skipped,
+      remindedAt: U.ymd(new Date()),
+      results,
+    };
+    lastUmbrellaResult = out;
+    if (opts.silent !== true) {
+      console.info("[SGMS] 우산 독촉 알림", out.targets, "건 · 발송", out.sent, "대 · 건너뜀", out.skipped);
+    }
+    return out;
+  }
+
+  /* 선도부·회장단이 우산/선도 화면을 열 때 — 오늘 아직 안 보낸 건이 있으면 한 번만.
+     같은 화면을 여러 번 다시 그려도 하루 한 번을 넘기지 않는다. */
+  let autoRanYmd = null;
+  async function autoUmbrellaReminders() {
+    const today = U.ymd(new Date());
+    if (autoRanYmd === today) return { ok: false, code: "already_ran", targets: 0, sent: 0, skipped: 0, results: [] };
+    autoRanYmd = today;
+    return sendUmbrellaReminders({ silent: true });
   }
 
   /* 이 기기로 테스트 — 구독만 있으면 Firestore 없이도 동작 */
@@ -6798,6 +7048,13 @@
     closeNudge,
     notifyChannel,
     notifyNotice,
+    notifyStudentById,
+    notifyUmbrellaOverdue,
+    sendUmbrellaReminders,
+    autoUmbrellaReminders,
+    umbrellaReminderTargets,
+    umbrellaStageMessage,
+    umbrellaResult() { return lastUmbrellaResult; },
     appUrl,
   };
 })();
@@ -8503,7 +8760,7 @@
                   <span class="dday-num ${U.ddayClass(Math.round((U.startOfDay(e.date) - U.startOfDay(new Date())) / U.DAY))}">${U.dday(e.date)}</span>
                   <span class="dday-body"><b>${e.title}</b><span>${e.type}${e.subject ? " · " + e.subject : ""}</span></span>
                   <button class="todo-check" data-action="dday-toggle" data-arg="${e.id}" aria-label="완료">${icon("check")}</button>
-                </div>`) : `<p class="faint" style="font-size:11.5px">개인 일정을 추가해 보세요.</p>`}
+                </div>`) : h`<p class="faint" style="font-size:11.5px">개인 일정을 추가해 보세요.</p>`}
             </div>
           </section>
           <section class="card">
@@ -8528,6 +8785,36 @@
   /* ============================================================
      우산 대여
      ============================================================ */
+  /* 반납 독촉 카드 — 선도부·회장단·관리자만 보인다.
+     우산 대여 화면과 선도부 우산 관리가 같은 카드를 쓴다(S.umbRemindCard). */
+  function umbRemindCard() {
+    const targets = S.push && S.push.umbrellaReminderTargets ? S.push.umbrellaReminderTargets() : [];
+    const last = S.push && S.push.umbrellaResult ? S.push.umbrellaResult() : null;
+    const todayResult = last && last.remindedAt === U.ymd(new Date()) ? last : null;
+    const dueCount = targets.filter((t) => t.message.stage === "due").length;
+    const overCount = targets.length - dueCount;
+    const detail = [
+      overCount ? "연체 " + overCount + "건" : "",
+      dueCount ? "반납일 " + dueCount + "건" : "",
+    ].filter(Boolean).join(" · ");
+    return h`
+      <section class="card card-pad umb-remind-card mt-16">
+        <div class="umb-remind-head">
+          <div>
+            <h2 class="section-title">반납 독촉 알림</h2>
+            <div class="sec-sub">오늘 아직 독촉을 보내지 않은 대여 건${targets.length ? " — " + detail : "이 없어요"}</div>
+          </div>
+          <span class="badge ${targets.length ? "badge-warn" : "badge-neutral"}"><span class="dot"></span>${targets.length ? "대상 " + targets.length + "명" : "보낼 대상 없음"}</span>
+        </div>
+        <button class="btn btn-block mt-12" data-action="umb-remind" ${targets.length ? "" : "disabled"}>
+          ${icon("send")} 반납 독촉 알림 보내기${targets.length ? " (" + targets.length + "명)" : ""}
+        </button>
+        <div class="helper mt-8">반납일에는 반납 안내, 연체 1·2일에는 경고, 3일부터는 최종 경고가 가요. 하루 한 번만 보내고, 알림을 안 켜 둔 학생은 건너뛰었다가 다음 날 다시 대상으로 잡아요.</div>
+        ${!targets.length && todayResult ? h`<div class="helper mt-8"><b>오늘 ${todayResult.targets}건 중 ${todayResult.sent}대에 보냈어요</b>${todayResult.skipped ? ` · ${todayResult.skipped}명은 알림 미등록` : ""}</div>` : ""}
+      </section>`;
+  }
+  S.umbRemindCard = umbRemindCard;
+
   S.views.umbrella = function () {
     const stats = store.umbrellaStats();
     const umbrellas = store.umbrellaList();
@@ -8610,17 +8897,22 @@
         </section>
       </div>
 
+      ${store.canManageUmbrella() ? umbRemindCard() : ""}
+
       <div class="sec-head mt-24">
         <div><h2>우산 보관함</h2><div class="sec-sub">번호를 눌러 상태를 확인하세요. 대여자 이름은 표시하지 않습니다.</div></div>
         <span class="badge badge-neutral">총 ${stats.total}개</span>
       </div>
       <div class="card card-pad">
         <div class="umbrella-grid">
-          ${umbrellas.map((u) => h`
-            <div class="umbrella ${u.status === "rent" ? (u.overdue ? "overdue" : "rented") : ""}">
+          ${umbrellas.map((u) => {
+            const info = store.umbrellaDueInfo(u);
+            return h`
+            <div class="umbrella ${u.status === "rent" ? (info.overdue ? "overdue" : "rented") : ""}">
               <div class="no"><span>${u.number}번</span><span class="dot"></span></div>
-              <div class="st">${u.status === "free" ? "대여 가능" : u.overdue ? "연체 " + u.overdue + "일" : "대여중"}</div>
-            </div>`)}
+              <div class="st">${u.status === "free" ? "대여 가능" : info.overdue ? "연체 " + info.overdue + "일" : "대여중"}</div>
+            </div>`;
+          })}
         </div>
         <div class="umb-legend">
           <span><i class="lg-free"></i>대여 가능</span>
@@ -8742,6 +9034,9 @@
 
   /* ============================================================
      내 벌점 조회
+     선도 기록은 두 갈래로 보인다.
+      ① 학생회 기록 (선생님 부여 대기) — 아직 settledAt 이 없는 아침선도 기록과 급식선도 누적 횟수
+      ② 선생님 최종 부여 완료 — seondo.records(v2_penalties)에 확정된 벌점
      ============================================================ */
   S.views["my-record"] = function () {
     /* 로그인한 학생이면 자기 기록을 바로 보여 준다(학번을 다시 치지 않아도 된다).
@@ -8751,6 +9046,12 @@
     const ownOnly = !S.ui.recordResult && !!own;
     const result = S.ui.recordResult || own;
     const student = store.state.student;
+    const umbrella = result ? (result.umbrella || store.umbrellaOf(result.studentId)) : null;
+    const granted = result && Array.isArray(result.records) ? result.records : [];
+    const waiting = result && Array.isArray(result.pending) ? result.pending : [];
+    const lunchNow = result ? Number(result.lunchNow) || 0 : 0;
+    const waitPoints = result ? Number(result.pendingPoints) || 0 : 0;
+    const waitCount = waiting.length + (lunchNow > 0 ? 1 : 0);
     return h`
       ${UI.pageHead({
         eyebrow: "학생 서비스",
@@ -8782,30 +9083,90 @@
               <div>
                 <div class="kicker">${result.studentId} · ${student.className}</div>
                 <div class="record-name">${result.name}</div>
-                <div class="record-sub">${result.points > 0 ? "벌점 " + result.points + "점" : "벌점 없음"} · 급식 ${result.lunch}회 · 아침 ${result.morning}회</div>
+                <div class="record-sub">${result.points > 0 ? "확정 벌점 " + result.points + "점" : "확정 벌점 없음"} · 대기 ${waitCount}건 · 급식 ${result.lunch}회 · 아침 ${result.morning}회</div>
               </div>
               <div class="record-score ${result.points > 0 ? "has" : ""}">
                 <span class="n">${result.points}</span><span class="l">벌점</span>
               </div>
             </section>
-            <div class="grid grid-3">
-              ${UI.stat({ label: "급식선도", value: result.lunch, unit: "회", sub: "이번 학기" })}
-              ${UI.stat({ label: "아침선도", value: result.morning, unit: "회", sub: "이번 학기" })}
-              ${UI.stat({ label: "우산", value: result.umbrella ? result.umbrella.number + "번" : "없음", sub: result.umbrella ? (result.umbrella.overdue ? "연체 " + result.umbrella.overdue + "일" : "대여중") : "대여 기록 없음", tone: result.umbrella ? "soft-warn" : "" , iconName: "umbrella"})}
+            <div class="grid rec-stats">
+              ${UI.stat({ label: "급식선도 부여", value: result.lunch, unit: "회", sub: "확정된 횟수" })}
+              ${UI.stat({ label: "아침선도 부여", value: result.morning, unit: "회", sub: "확정된 횟수" })}
+              ${UI.stat({ label: "우산", value: umbrella ? umbrella.number + "번" : "없음", sub: umbrella ? (store.umbrellaDueInfo(umbrella).overdue ? "연체 " + store.umbrellaDueInfo(umbrella).overdue + "일" : "대여중") : "대여 기록 없음", tone: umbrella ? "soft-warn" : "" , iconName: "umbrella"})}
             </div>
+
             <section class="card">
-              <div class="card-head"><h2 class="section-title">최근 기록</h2></div>
-              <div class="table-wrap">
-                <table class="table">
-                  <thead><tr><th>날짜</th><th>구분</th><th class="num">횟수</th><th class="num">벌점</th></tr></thead>
+              <div class="card-head">
+                <div>
+                  <h2 class="section-title">선생님 최종 부여 완료</h2>
+                  <div class="section-desc">선생님이 확인해 확정한 벌점입니다. 나이스에 입력되는 기록과 같아요.</div>
+                </div>
+                <span class="badge badge-ok"><span class="dot"></span>${granted.length}건 · ${result.points}점</span>
+              </div>
+              <div class="table-wrap only-wide">
+                <table class="table rec-table">
+                  <thead><tr><th>날짜</th><th>구분</th><th class="num">횟수</th><th class="num">부여 점수</th><th>상태</th></tr></thead>
                   <tbody>
-                    ${result.records.length ? result.records.map((r) => h`
-                      <tr><td>${U.dateLabel(r.date)}</td><td>${r.type}선도</td><td class="num">${r.count}</td><td class="num">${r.points}</td></tr>`)
-                      : h`<tr><td colspan="4" class="muted" style="text-align:center;padding:24px">기록이 없습니다.</td></tr>`}
+                    ${granted.length ? granted.map((r) => h`
+                      <tr>
+                        <td>${U.dateLabel(r.date, true)}</td>
+                        <td>${r.type}선도</td>
+                        <td class="num">${Number(r.count) || 0}</td>
+                        <td class="num t-strong">${Number(r.points) || 0}점</td>
+                        <td><span class="badge badge-ok">최종 부여 완료</span></td>
+                      </tr>`)
+                      : h`<tr><td colspan="5" class="muted" style="text-align:center;padding:24px">아직 선생님이 확정한 벌점이 없어요.</td></tr>`}
                   </tbody>
                 </table>
               </div>
+              <div class="rec-list">
+                ${granted.length ? granted.map((r) => h`
+                  <div class="rec-row">
+                    <div class="main">
+                      <div class="title">${r.type}선도 · ${Number(r.points) || 0}점</div>
+                      <div class="sub">${U.dateLabel(r.date, true)} · ${Number(r.count) || 0}회</div>
+                    </div>
+                    <span class="end"><span class="badge badge-ok">최종 부여 완료</span></span>
+                  </div>`)
+                  : h`<div class="rec-none">${icon("info")}<span>아직 선생님이 확정한 벌점이 없어요.</span></div>`}
+              </div>
             </section>
+
+            <section class="card">
+              <div class="card-head">
+                <div>
+                  <h2 class="section-title">학생회 선도 기록</h2>
+                  <div class="section-desc">선도부가 잡은 기록입니다. 선생님이 확인해 벌점을 부여하기 전까지는 위 「최종 부여 완료」에 들어가지 않아요.</div>
+                </div>
+                <span class="badge badge-warn"><span class="dot"></span>${waitCount ? "부여 대기 " + waitCount + "건" : "대기 없음"}</span>
+              </div>
+              <div class="card-body" style="padding-top:6px">
+                <div class="rec-sub-head">${icon("sun")}아침선도${waiting.length ? h`<span class="badge badge-warn">${waiting.length}건 · 예정 ${waitPoints}점</span>` : ""}</div>
+                ${waiting.length ? waiting.map((r) => h`
+                  <div class="list-row" style="padding:10px 0">
+                    <div class="main">
+                      <div class="title">${r.reason || "아침선도 기록"}</div>
+                      <div class="sub">${U.dateLabel(r.createdAt, true)} · 예정 ${Number(r.score) || 0}점</div>
+                    </div>
+                    <span class="end"><span class="badge badge-warn">선생님 부여 대기</span></span>
+                  </div>`)
+                  : h`<div class="rec-none">${icon("checkCircle")}<span>선생님 부여를 기다리는 아침선도 기록이 없어요.</span></div>`}
+
+                <div class="rec-sub-head mt-16">${icon("meal")}급식선도${lunchNow > 0 ? h`<span class="badge badge-warn">${lunchNow}회 누적</span>` : ""}</div>
+                ${lunchNow > 0 ? h`
+                  <div class="list-row" style="padding:10px 0">
+                    <div class="main">
+                      <div class="title">현재 누적 ${lunchNow}회 · 2회당 1점</div>
+                      <div class="sub">${Math.floor(lunchNow / 2)}점 부여 대상${lunchNow % 2 ? ` · ${lunchNow % 2}회는 남아 다음 기록과 합쳐져요` : ""}</div>
+                    </div>
+                    <span class="end"><span class="badge badge-warn">선생님 부여 대기</span></span>
+                  </div>`
+                  : h`<div class="rec-none">${icon("checkCircle")}<span>선생님 부여를 기다리는 급식선도 누적이 없어요.</span></div>`}
+
+                ${!waitCount ? h`<div class="callout mt-16">${icon("info")}<div>지금은 대기 중인 기록이 없어요. 선도부가 새 기록을 남기면 이 자리에 「선생님 부여 대기」로 보입니다.</div></div>` : ""}
+              </div>
+            </section>
+
             <div class="callout">${icon("info")}<div>기록에 이의가 있으면 선도부(2학년 3반 함석민) 또는 담임 선생님께 알려주세요.</div></div>`}
         </div>
       </div>
@@ -9587,8 +9948,8 @@
         <div class="review-foot">
           <span class="faint" style="font-size:11px">${p.submittedAt ? U.relative(p.submittedAt) + " 제출" : "임시 저장"}</span>
           <span class="grow"></span>
-          <button class="btn btn-secondary btn-sm" data-action="proposal-doc" data-arg="${p.id}">${icon("download")} 내려받기 (.doc)</button>
-          <button class="btn btn-secondary btn-sm" data-action="doc-print-sheet" data-arg="proposal|${p.id}">${icon("file")} 인쇄</button>
+          <button class="btn btn-secondary btn-sm" data-action="proposal-doc" data-arg="${p.id}">${icon("download")} 파일 저장</button>
+          <button class="btn btn-secondary btn-sm" data-action="doc-print-sheet" data-arg="proposal|${p.id}">${icon("file")} 인쇄 / PDF</button>
           ${p.status === "submitted" ? h`
             <button class="btn btn-secondary btn-sm" data-action="proposal-review" data-arg="${p.id}|revision">수정 요청</button>
             <button class="btn btn-sm" data-action="proposal-review" data-arg="${p.id}|approved">승인</button>`
@@ -9640,8 +10001,8 @@
         <div class="review-foot">
           <span class="faint" style="font-size:11px">${rep.submittedAt ? U.relative(rep.submittedAt) + " 제출" : U.relative(rep.updatedAt) + " 수정"}</span>
           <span class="grow"></span>
-          <button class="btn btn-secondary btn-sm" data-action="order-csv" data-arg="${rep.id}">${icon("download")} 엑셀 CSV</button>
-          <button class="btn btn-secondary btn-sm" data-action="doc-print-sheet" data-arg="order|${rep.id}">${icon("file")} 인쇄</button>
+          <button class="btn btn-secondary btn-sm" data-action="order-csv" data-arg="${rep.id}">${icon("download")} 엑셀 (CSV)</button>
+          <button class="btn btn-secondary btn-sm" data-action="doc-print-sheet" data-arg="order|${rep.id}">${icon("file")} 인쇄 / PDF</button>
           ${st === "submitted" ? h`
             <button class="btn btn-secondary btn-sm" data-action="order-review" data-arg="${rep.id}|revision">수정 요청</button>
             <button class="btn btn-sm" data-action="order-review" data-arg="${rep.id}|approved">승인</button>`
@@ -9682,7 +10043,8 @@
         </div>
         <div class="end">
           ${waiting ? "" : h`<span class="badge ${ok ? "badge-ok" : "badge-warn"}">${ok ? "승인" : "수정 요청"}</span>`}
-          <button class="btn btn-secondary btn-sm" data-action="sports-report-html" data-arg="${r.id}">${icon("download")} 파일</button>
+          <button class="btn btn-secondary btn-sm" data-action="sports-report-html" data-arg="${r.id}">${icon("download")} 파일 저장</button>
+          <button class="btn btn-secondary btn-sm" data-action="doc-print-sheet" data-arg="sports|${r.id}">${icon("file")} 인쇄 / PDF</button>
           <button class="btn btn-secondary btn-sm" data-action="sports-report-open" data-arg="${r.id}">보고서 보기</button>
           ${waiting ? h`<button class="btn btn-sm" data-action="sports-report-review" data-arg="${r.id}">검토</button>` : ""}
         </div>
@@ -10016,7 +10378,7 @@
                   <td class="num">${Number(r.score) || 0}점</td><td>${timeLabel(r.createdAt)}</td>
                   <td>${r.settledAt ? "부여됨" : ""}</td>
                 </tr>`)
-                : `<tr><td colspan="6" class="tms-empty">기록이 없습니다.</td></tr>`}
+                : h`<tr><td colspan="6" class="tms-empty">기록이 없습니다.</td></tr>`}
             </tbody>
           </table>
         </div>`,
@@ -10949,7 +11311,7 @@
                 </article>`;
             })}
           </div>
-          ${filtered.length === 0 ? `<div class="card card-pad">${UI.empty("folder", "조건에 맞는 파일이 없어요", "필터를 바꾸거나 검색어를 지워 보세요.")}</div>` : ""}
+          ${filtered.length === 0 ? h`<div class="card card-pad">${UI.empty("folder", "조건에 맞는 파일이 없어요", "필터를 바꾸거나 검색어를 지워 보세요.")}</div>` : ""}
           <div class="callout">${icon("folder")}<div>파일은 <b>행사 → 연도 → 부서</b> 순서로 자동 정리됩니다. 학년도가 바뀌면 이전 기록은 읽기 전용으로 잠깁니다.</div></div>
         </div>
       </div>
@@ -12175,9 +12537,11 @@
       }
 
       if (tab === "umbrella") {
+        store.syncUmbrellaOverdue();
         const umbrellaList = store.umbrellaList();
         const overdue = umbrellaList.filter((u) => u.overdue > 0);
         return h`
+          ${store.canManageUmbrella() && S.umbRemindCard ? S.umbRemindCard() : ""}
 
           <div class="split-main mt-16">
             <section class="card">
@@ -12211,7 +12575,7 @@
                     </div>`) : UI.empty("checkCircle", "연체가 없어요", "모두 기한 안에 반납했습니다.")}
                 </div>
               </section>
-              <div class="callout callout-warn">${icon("alert")}<div>연체 1일부터 <b>30일 대여 제한</b>이 적용됩니다. 반납 처리 후 학생에게 안내 문자를 보내 주세요.</div></div>
+              <div class="callout callout-warn">${icon("alert")}<div>연체 1일부터 <b>30일 대여 제한</b>이 적용됩니다. 위 「반납 독촉 알림」으로 학생 기기에 바로 알릴 수 있어요(문자 발송은 따로).</div></div>
             </div>
           </div>
 
@@ -12225,7 +12589,7 @@
                     <td class="t-strong">${u.number}번</td>
                     <td>${u.name}</td>
                     <td>${u.studentId}</td>
-                    <td>${U.dateLabel(U.day(0))}</td>
+                    <td>${U.dateLabel(store.umbrellaDueInfo(u).rentedAtYmd, true)}</td>
                     <td>${U.dateLabel(u.due)}</td>
                     <td>${u.overdue ? h`<span class="badge badge-danger">${u.overdue}일 연체</span>` : UI.badge("rent")}</td>
                   </tr>`)}
@@ -12368,7 +12732,7 @@
                     <td>${r.detail}</td>
                     <td class="num ${/벌점/.test(r.score) ? "penalty-cell" : ""}">${r.score}</td>
                     <td class="num faint nowrap">${r.at || "—"}</td>
-                  </tr>`) : `<tr><td colspan="6" class="muted" style="text-align:center;padding:22px">오늘 기록이 없습니다. 아침선도·급식선도 화면에서 기록해 주세요.</td></tr>`}
+                  </tr>`) : h`<tr><td colspan="6" class="muted" style="text-align:center;padding:22px">오늘 기록이 없습니다. 아침선도·급식선도 화면에서 기록해 주세요.</td></tr>`}
               </tbody>
             </table>
           </div>
@@ -12504,7 +12868,7 @@
                         <td class="num nowrap">
                           ${editable ? h`<button class="btn-icon" style="width:26px;height:26px" data-action="morning-del" data-arg="${r.id}" aria-label="삭제">${icon("trash")}</button>` : ""}
                         </td>
-                      </tr>`) : `<tr><td colspan="6" class="muted" style="text-align:center;padding:22px">아직 아침선도 기록이 없습니다.</td></tr>`}
+                      </tr>`) : h`<tr><td colspan="6" class="muted" style="text-align:center;padding:22px">아직 아침선도 기록이 없습니다.</td></tr>`}
                   </tbody>
                 </table>
               </div>
@@ -12600,7 +12964,7 @@
                             : h`<span class="faint">-</span>`}
                         </td>
                       </tr>`;
-                  }) : `<tr><td colspan="6" class="muted" style="text-align:center;padding:22px">아직 등록된 학생이 없습니다.</td></tr>`}
+                  }) : h`<tr><td colspan="6" class="muted" style="text-align:center;padding:22px">아직 등록된 학생이 없습니다.</td></tr>`}
                 </tbody>
               </table>
             </div>
@@ -12693,7 +13057,7 @@
                         <span class="cm-nick">${icon("user")} ${p.nick}</span>
                         <span class="badge badge-neutral">${p.category}</span>
                         <span class="badge badge-danger">신고 ${p.reports}회</span>
-                        ${p.hidden ? `<span class="badge badge-warn">숨김</span>` : ""}
+                        ${p.hidden ? h`<span class="badge badge-warn">숨김</span>` : ""}
                         <span class="cm-time">${U.relative(p.at)}</span>
                       </div>
                       <p class="mod-body">${p.body}</p>
@@ -12702,7 +13066,7 @@
                         ${editable ? h`
                           <button class="btn btn-secondary btn-sm" data-action="moderate" data-arg="${p.id}|dismiss">신고 반려</button>
                           <button class="btn btn-secondary btn-sm" data-action="moderate" data-arg="${p.id}|${p.hidden ? "show" : "hide"}">${p.hidden ? "다시 표시" : "숨김"}</button>
-                          <button class="btn btn-danger btn-sm" data-action="moderate" data-arg="${p.id}|delete">삭제</button>` : `<span class="faint" style="font-size:11px">읽기 전용</span>`}
+                          <button class="btn btn-danger btn-sm" data-action="moderate" data-arg="${p.id}|delete">삭제</button>` : h`<span class="faint" style="font-size:11px">읽기 전용</span>`}
                       </div>
                     </div>`) : UI.empty("checkCircle", "신고된 글이 없어요", "신고가 접수되면 이곳에 표시됩니다.")}
                 </div>
@@ -13462,7 +13826,7 @@
     const rows = rep.rows || [];
     const ro = editable ? "" : " disabled";
     return h`
-      <section class="card card-pad orpt-editor">
+      <section class="card card-pad orpt-editor srep-editor">
         <div class="sec-head">
           <div><h2 style="font-size:14px">보고서 작성</h2><div class="sec-sub">적는 대로 문서에 바로 반영됩니다.</div></div>
           <span class="badge badge-neutral">항목 ${rows.length}</span>
@@ -13536,8 +13900,7 @@
         <div class="helper mt-8">합계금액은 <b>수량 × 단가 + 배송비</b>로 자동 계산됩니다. 직접 고친 값이 있으면 그 값이 우선합니다.</div>
 
         <div class="row gap-8 mt-16" style="flex-wrap:wrap">
-          <button class="btn" type="button" data-action="order-csv" data-arg="${rep.id}">${icon("download")} 엑셀용 CSV 다운로드</button>
-          <button class="btn btn-secondary" type="button" data-action="order-print">${icon("file")} 인쇄 / PDF 저장</button>
+          <span class="helper">내려받기 · 인쇄 · 제출은 위쪽 문서 막대에서 해요.</span>
         </div>
         ${editable
           ? h`<div class="mt-12"><button class="btn btn-ghost btn-sm text-danger" type="button" data-action="order-del-report" data-arg="${rep.id}">${icon("trash")} 이 보고서 삭제</button></div>`
@@ -13744,16 +14107,19 @@
               <b>${store.orderTitle(selected)}</b>
               <span class="dot-sep">·</span><span>항목 ${selected.rows.length}개</span>
               <span class="dot-sep">·</span><span>총액 <b>${numText(sum)}원</b></span>
-              <span class="dot-sep">·</span><span>${U.relative(selected.updatedAt)} 수정</span>
-              <span class="dot-sep">·</span>${orderBadge(selected)}
-            </div>
-            <div class="orpt-review">
-              <span class="orpt-review-hint">${icon(st === "approved" ? "lock" : "info")}<span>${stHint}</span></span>
-              <span class="grow"></span>
-              ${canEdit && st !== "submitted" ? h`<button class="btn btn-sm" data-action="order-submit" data-arg="${selected.id}">${icon("send")} ${st === "revision" ? "다시 제출" : "선생님께 제출"}</button>` : ""}
-              ${st === "submitted" ? h`<span class="badge badge-info">${icon("clock")} 검토 대기</span>` : ""}
             </div>
           </div>
+
+          ${UI.docBar({
+            badge: orderBadge(selected),
+            hint: stHint ? h`<span class="doc-bar-hint">${icon(st === "approved" ? "lock" : "info")}<span>${stHint}</span></span>` : "",
+            actions: h`
+              <button class="btn btn-secondary btn-sm" data-action="order-csv" data-arg="${selected.id}">${icon("download")} 엑셀 (CSV)</button>
+              <button class="btn btn-secondary btn-sm" data-action="order-print">${icon("file")} 인쇄 / PDF</button>
+              ${canEdit && (st === "draft" || st === "revision")
+                ? h`<button class="btn btn-sm" data-action="order-submit" data-arg="${selected.id}">${icon("send")} ${st === "revision" ? "다시 제출" : "선생님께 제출"}</button>`
+                : ""}`,
+          })}
 
           ${reviewNotes.length ? h`
             <section class="card card-pad mt-16">
@@ -13770,9 +14136,9 @@
               </div>
             </section>` : ""}
 
-          <div class="orpt-layout">
+          <div class="srep-layout">
             ${orderEditor(selected, canEdit)}
-            <div class="orpt-preview">
+            <div class="srep-preview orpt-preview">
               ${orderDoc(selected)}
               <p class="orpt-scroll-hint">표는 손가락으로 옆으로 밀어서 볼 수 있어요.</p>
               <p class="pform-hint">${icon("info")}실제 엑셀 서식과 같은 A4 한 장입니다. 「인쇄 / PDF 저장」을 누르면 이 문서만 인쇄되고, CSV는 엑셀에서 그대로 열립니다.</p>
@@ -14540,7 +14906,7 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
         const doc = docMarkup(docFields(p));
 
         const form = locked ? "" : h`
-          <section class="card pform-editor">
+          <section class="card pform-editor srep-editor">
             <div class="sec-head"><div><h2>양식 작성</h2><div class="sec-sub">적는 대로 오른쪽 문서에 바로 반영됩니다.</div></div></div>
             <div class="field-row">
               <div class="field">
@@ -14587,11 +14953,7 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
               <input class="input" id="pfWritten" type="date" data-pf="written" value="${p.writtenAt ? U.ymd(p.writtenAt) : U.ymd(new Date())}">
             </div>
             <div class="row gap-8 mt-16" style="flex-wrap:wrap">
-              <button class="btn btn-secondary" data-action="proposal-save" data-arg="${p.id}">${icon("check")} 임시 저장</button>
-              <button class="btn btn-secondary" data-action="proposal-doc" data-arg="${p.id}">${icon("download")} 문서 내려받기 (.doc)</button>
-              <button class="btn btn-secondary" data-action="proposal-print">${icon("file")} 인쇄 / PDF 저장</button>
-              <span class="grow"></span>
-              <button class="btn" data-action="proposal-submit" data-arg="${p.id}">${icon("send")} 선생님께 제출</button>
+              <span class="helper">작성한 내용은 오른쪽 문서에 바로 반영됩니다. 저장·제출은 위쪽 문서 막대에서 해요.</span>
             </div>
           </section>`;
 
@@ -14599,11 +14961,20 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
           <div class="row gap-8 mb-12 pform-topbar" style="flex-wrap:wrap">
             <a class="sec-link" href="#/dept/planning/list">${icon("arrowLeft")} 기획서 목록</a>
             <span class="grow"></span>
-            ${statusBadge(p)}
-            <span class="faint" style="font-size:11px">${owner?.name} · ${U.relative(p.updatedAt)} 수정</span>
-            <button class="btn btn-secondary btn-sm" data-action="proposal-doc" data-arg="${p.id}">${icon("download")} 문서 내려받기 (.doc)</button>
-            <button class="btn btn-secondary btn-sm" data-action="proposal-print">${icon("file")} 인쇄 / PDF</button>
+            <span class="faint" style="font-size:11px">${owner?.name || ""}</span>
           </div>
+
+          ${UI.docBar({
+            badge: statusBadge(p),
+            hint: p.status === "revision" && p.feedback.length
+              ? h`<span class="doc-bar-hint">${icon("quote")}<span>${p.feedback[p.feedback.length - 1].text}</span></span>` : "",
+            actions: h`
+              <button class="btn btn-secondary btn-sm" data-action="proposal-doc" data-arg="${p.id}">${icon("download")} 파일 저장</button>
+              <button class="btn btn-secondary btn-sm" data-action="proposal-print" data-arg="${p.id}">${icon("file")} 인쇄 / PDF</button>
+              ${!locked && (p.status === "draft" || p.status === "revision")
+                ? h`<button class="btn btn-sm" data-action="proposal-submit" data-arg="${p.id}">${icon("send")} 선생님께 제출</button>`
+                : ""}`,
+          })}
 
           <div class="steps mb-16">
             ${STEPS.map((s2, i) => h`
@@ -14615,9 +14986,9 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
 
           ${locked ? h`<div class="readonly-bar">${icon("lock")}<div>${p.status === "approved" ? "승인된 기획서는 읽기 전용입니다. 수정이 필요하면 새 버전을 만들어 주세요." : "이 기획서를 수정할 권한이 없습니다."}</div></div>` : ""}
 
-          <div class="pform-layout ${locked ? "is-locked" : ""}">
+          <div class="srep-layout ${locked ? "is-locked" : ""}">
             ${form}
-            <div class="pform-preview">
+            <div class="srep-preview">
               ${doc}
               ${locked ? "" : h`<p class="pform-hint">${icon("info")}인쇄 / PDF 저장을 누르면 이 문서만 A4 한 장으로 인쇄됩니다.</p>`}
             </div>
@@ -14971,7 +15342,7 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
         <table class="srep-table">
           <thead><tr><th style="width:64px">시간</th><th>내용</th><th style="width:110px">장소</th><th style="width:90px">담당</th></tr></thead>
           <tbody>
-            ${(rep.order || []).length ? rep.order.map((o) => h`<tr><td>${o.time || "—"}</td><td>${o.title || ""}</td><td>${o.place || ""}</td><td>${o.owner || ""}</td></tr>`)
+            ${(rep.order || []).length ? rep.order.map((o, i) => h`<tr><td data-sro-out="${i}|time">${o.time || "—"}</td><td data-sro-out="${i}|title">${o.title || ""}</td><td data-sro-out="${i}|place">${o.place || ""}</td><td data-sro-out="${i}|owner">${o.owner || ""}</td></tr>`)
               : h`<tr><td colspan="4">진행 순서가 비어 있어요.</td></tr>`}
           </tbody>
         </table>
@@ -14979,7 +15350,7 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
         <table class="srep-table">
           <thead><tr><th style="width:80px">종목</th><th>운영 방식</th><th style="width:110px">장소</th><th style="width:110px">담당</th></tr></thead>
           <tbody>
-            ${(rep.events || []).length ? rep.events.map((e) => h`<tr><td>${e.name || ""}</td><td>${e.rule || ""}</td><td>${e.place || ""}</td><td>${e.staff || ""}</td></tr>`)
+            ${(rep.events || []).length ? rep.events.map((e, i) => h`<tr><td data-sre-out="${i}|name">${e.name || ""}</td><td data-sre-out="${i}|rule">${e.rule || ""}</td><td data-sre-out="${i}|place">${e.place || ""}</td><td data-sre-out="${i}|staff">${e.staff || ""}</td></tr>`)
               : h`<tr><td colspan="4">종목이 비어 있어요.</td></tr>`}
           </tbody>
         </table>
@@ -14992,6 +15363,9 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
         <div class="srep-doc-foot">서울미술고등학교 학생회 체육부 · ${U.dateLabel(new Date())}</div>
       </div>`;
   }
+
+  /* 결재함·다른 화면에서도 같은 보고서 한 장을 인쇄할 수 있게 내보낸다. */
+  S.sportsDocMarkup = reportDoc;
 
   function reportView(editable) {
     const reports = store.sportsReports();
@@ -15011,17 +15385,16 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
         <button class="btn btn-secondary btn-sm" data-action="sports-report-new" ${editable ? "" : "disabled"}>${icon("plus")} 새 보고서</button>
       </div>
 
-      <div class="srep-bar">
-        ${rStatus(rep)}
-        <span class="faint" style="font-size:11px">${U.relative(rep.updatedAt)} 수정</span>
-        ${lastFb ? h`<span class="srep-fb">${icon("quote")} ${lastFb.text}</span>` : ""}
-        <span class="grow"></span>
-        <button class="btn btn-secondary btn-sm" data-action="sports-report-html" data-arg="${rep.id}">${icon("download")} 파일(.html)</button>
-        <button class="btn btn-secondary btn-sm" data-action="sports-report-csv" data-arg="${rep.id}">CSV</button>
-        <button class="btn btn-secondary btn-sm" data-action="sports-report-print">${icon("file")} 인쇄 / PDF</button>
-        ${locked ? "" : h`<button class="btn btn-secondary btn-sm" data-action="sports-report-save" data-arg="${rep.id}">저장</button>
-        <button class="btn btn-sm" data-action="sports-report-submit" data-arg="${rep.id}">${icon("send")} 선생님께 제출</button>`}
-      </div>
+      ${UI.docBar({
+        badge: rStatus(rep),
+        hint: lastFb ? h`<span class="doc-bar-hint">${icon("quote")}<span>${lastFb.text}</span></span>` : "",
+        actions: h`
+          <button class="btn btn-secondary btn-sm" data-action="sports-report-html" data-arg="${rep.id}">${icon("download")} 파일 저장</button>
+          <button class="btn btn-secondary btn-sm" data-action="sports-report-print">${icon("file")} 인쇄 / PDF</button>
+          ${!locked && (rep.status === "draft" || rep.status === "revision")
+            ? h`<button class="btn btn-sm" data-action="sports-report-submit" data-arg="${rep.id}">${icon("send")} 선생님께 제출</button>`
+            : ""}`,
+      })}
 
       <div class="srep-layout ${locked ? "is-locked" : ""}">
         ${locked ? "" : h`
@@ -15077,7 +15450,7 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
         </section>`}
         <div class="srep-preview">
           ${reportDoc(rep)}
-          <p class="pform-hint">${icon("info")}인쇄 / PDF를 누르면 이 보고서만 A4로 인쇄됩니다. 파일(.html)은 바로 열어 볼 수 있는 문서로 내려받습니다.</p>
+          <p class="pform-hint">${icon("info")}인쇄 / PDF를 누르면 이 보고서만 A4로 인쇄됩니다. 「파일 저장」은 바로 열어 볼 수 있는 문서(.html)로 내려받아요.</p>
         </div>
       </div>`;
   }
@@ -15918,6 +16291,29 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
     queue.forEach((fn) => {
       try { fn(); } catch (e) { console.error(e); }
     });
+
+    maybeAutoUmbrellaReminders(route);
+  }
+
+  /* 선도부·회장단·관리자가 우산/선도 화면을 열면 — 오늘 아직 독촉을 안 보낸
+     반납일·연체 건이 있을 때 한 번만 자동 발송한다.
+     (같은 날 중복은 push.js가 lastRemindedYmd로 막고, 화면을 다시 그려도 하루 한 번) */
+  function maybeAutoUmbrellaReminders(route) {
+    if (!S.push || !S.push.autoUmbrellaReminders) return;
+    if (!route || !store.canManageUmbrella()) return;
+    const onUmbrellaScreen =
+      route.name === "umbrella" ||
+      route.name === "council" ||
+      (route.name === "dept" && route.param === "seondo");
+    if (!onUmbrellaScreen) return;
+    /* 승인 명단·구독 정보가 아직 안 들어왔으면 다음 그릴 때로 미룬다 */
+    if (S.db && S.db.settled === false) return;
+    if (!Array.isArray(store.state.users) || !store.state.users.length) return;
+    S.push.autoUmbrellaReminders()
+      .then((r) => {
+        if (r && r.sent > 0) S.app.refresh();
+      })
+      .catch(() => {});
   }
 
   S.app = {
@@ -16034,13 +16430,16 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
   A["sports-report-add-order"] = (arg) => {
     const rep = store.sportsReport(arg);
     if (!rep) return;
-    store.saveSportsReport(arg, { order: [...(rep.order || []), { time: "", title: "", place: "", owner: "" }] });
+    /* 저장 전에 적어 둔 값도 함께 살린다(자동 저장 전에 ＋를 눌러도 잃지 않게) */
+    const base = U.byId("srTitle") ? readReportForm() : rep;
+    store.saveSportsReport(arg, Object.assign({}, base, { order: [...(base.order || []), { time: "", title: "", place: "", owner: "" }] }));
     S.app.refresh();
   };
   A["sports-report-add-event"] = (arg) => {
     const rep = store.sportsReport(arg);
     if (!rep) return;
-    store.saveSportsReport(arg, { events: [...(rep.events || []), { name: "", rule: "", place: "", staff: "" }] });
+    const base = U.byId("srTitle") ? readReportForm() : rep;
+    store.saveSportsReport(arg, Object.assign({}, base, { events: [...(base.events || []), { name: "", rule: "", place: "", staff: "" }] }));
     S.app.refresh();
   };
   A["sports-report-print"] = () => {
@@ -17445,6 +17844,23 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
     S.ui.umbLookup = null;
     S.app.refresh();
   };
+  /* 반납 독촉 — 오늘 아직 안 보낸 대여일·연체 건에만 간다(하루 한 번). */
+  A["umb-remind"] = async () => {
+    if (!store.canManageUmbrella()) return UI.toast("선도부·회장단만 보낼 수 있어요", "warn");
+    if (!S.push || !S.push.sendUmbrellaReminders) return;
+    const targets = S.push.umbrellaReminderTargets();
+    if (!targets.length) return UI.toast("오늘 보낼 반납 독촉 대상이 없어요", "warn");
+    const res = await S.push.sendUmbrellaReminders();
+    S.app.refresh();
+    if (res.sent > 0) {
+      UI.toast(
+        `${res.targets}건 중 ${res.sent}대에 독촉 알림을 보냈어요${res.skipped ? ` · ${res.skipped}명은 알림 미등록` : ""}`,
+        "ok"
+      );
+    } else {
+      UI.toast(`보낼 대상 ${res.targets}명이 모두 알림을 켜 두지 않아 보내지 못했어요`, "warn");
+    }
+  };
   A["record-lookup"] = () => {
     const id = U.byId("recordId")?.value.trim();
     const res = store.penaltyOf(id);
@@ -17604,6 +18020,22 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
   };
   A["duty-day"] = (arg) => UI.toast(`${U.dateLabel(arg)} 근무는 선도부가 정합니다`);
 
+  /* ── 선도·벌점 당사자 알림 ─────────────────────────────
+     기록이 생기면 그 학번 학생의 기기로만 보낸다(다른 학생에게 가지 않는다).
+     발송이 늦어도 화면 기록을 막지 않도록 기다리지 않고 보낸다. */
+  function notifyStudentRecord(studentId, payload) {
+    if (!studentId || !S.push || !S.push.notifyStudentById) return;
+    S.push.notifyStudentById(studentId, payload)
+      .then((r) => {
+        if (r && r.sent > 0) console.info("[SGMS] 당사자 알림", studentId, r.sent, "대");
+        else console.info("[SGMS] 당사자 알림 건너뜀", studentId, (r && r.code) || "");
+      })
+      .catch((e) => console.info("[SGMS] 당사자 알림 실패", (e && e.message) || e));
+  }
+  function recordPushUrl() {
+    return S.push && S.push.appUrl ? S.push.appUrl("/my-record") : null;
+  }
+
   /* ── 아침선도 기록 (원본 SGMS morning.html 그대로) ────── */
   A["morning-add"] = () => {
     const id = (U.byId("mnId")?.value || "").trim();
@@ -17622,6 +18054,12 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
     }
     const res = store.morningAdd({ studentId: id, studentName: name, reason, score });
     if (!res.ok) return UI.toast(res.reason, "warn");
+    notifyStudentRecord(res.record.studentId, {
+      title: "아침선도 기록",
+      body: `아침선도 기록이 등록됐어요 · ${res.record.reason} (${res.record.score}점)`,
+      url: recordPushUrl(),
+      tag: "sgms-penalty",
+    });
     S.ui.morningReason = "정복미착용";
     S.app.refresh();
     UI.toast(`${res.record.studentName} · ${res.record.reason} ${res.record.score}점을 기록했어요`);
@@ -17665,6 +18103,14 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
     /* 기록 한 건에 바로 부여 — 확인 창·대기 단계 없음 */
     const res = store.morningGrantRecord(arg);
     S.app.refresh();
+    if (res.ok) {
+      notifyStudentRecord(res.record.studentId, {
+        title: "벌점 최종 부여",
+        body: `아침선도 벌점 ${res.points}점이 최종 부여됐어요.`,
+        url: recordPushUrl(),
+        tag: "sgms-penalty",
+      });
+    }
     UI.toast(
       res.ok ? `${res.name} · 벌점 ${res.points}점을 부여했어요` : res.reason,
       res.ok ? "ok" : "warn"
@@ -17704,6 +18150,12 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
     const name = (U.byId("luName")?.value || "").trim();
     const res = store.lunchRegister({ studentId: id, studentName: name });
     if (!res.ok) return UI.toast(res.reason, "warn");
+    notifyStudentRecord(res.entry.studentId, {
+      title: "급식선도 기록",
+      body: `급식선도 1회가 기록됐어요 (현재 누적 ${res.entry.count}회)`,
+      url: recordPushUrl(),
+      tag: "sgms-penalty",
+    });
     S.app.refresh();
     UI.toast(`${res.entry.studentName} · ${res.entry.count}회로 등록했어요`);
   };
@@ -17719,7 +18171,15 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
     const cur = store.lunchAdjust(arg, 1);
     if (!cur) S.ui.lunchSel = null;
     S.app.refresh();
-    if (cur) UI.toast(`${cur.studentName} · ${cur.count}회`);
+    if (cur) {
+      notifyStudentRecord(arg, {
+        title: "급식선도 기록",
+        body: `급식선도 1회가 기록됐어요 (현재 누적 ${cur.count}회)`,
+        url: recordPushUrl(),
+        tag: "sgms-penalty",
+      });
+      UI.toast(`${cur.studentName} · ${cur.count}회`);
+    }
   };
   A["lunch-minus"] = (arg) => {
     const cur = store.lunchAdjust(arg, -1);
@@ -17738,6 +18198,14 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
     if (!entry) return;
     const res = store.lunchGrant(arg);
     if (!res.ok) return UI.toast(res.reason, "warn");
+    if (res.record) {
+      notifyStudentRecord(res.record.studentId, {
+        title: "벌점 최종 부여",
+        body: `급식선도 벌점 ${res.penalty}점이 최종 부여됐어요.`,
+        url: recordPushUrl(),
+        tag: "sgms-penalty",
+      });
+    }
     if (res.remain === 0) S.ui.lunchSel = null;
     S.app.refresh();
     UI.toast(`${res.name} · 벌점 ${res.penalty}점을 부여했어요${res.remain ? ` (남은 ${res.remain}회)` : ""}`);
@@ -18092,9 +18560,27 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
     S.app.refresh();
     UI.toast("임시 저장했어요");
   };
-  A["proposal-print"] = () => {
+  /* 인쇄 / PDF — 화면 전체가 아니라 「프로젝트 기획안」 한 장만 A4로 인쇄한다.
+     체육대회 보고서·결재함과 같은 방식(is-print-doc + doc-print-sheet)을 쓴다.
+     작성 중이면 아직 저장하지 않은 입력값도 그대로 반영한다. */
+  A["proposal-print"] = (arg) => {
+    const route = S.router.parse();
+    const id = arg || (/^pl/.test(route.tab || "") ? route.tab : "");
+    if (!id) return UI.toast("인쇄할 기획서를 찾을 수 없어요", "warn");
+    const p = store.proposal(id);
+    if (!p) return UI.toast("기획서를 찾을 수 없어요", "warn");
+    /* 화면에 작성 중인 양식이 있으면 그 값을 먼저 저장해 문서에 넣는다 */
+    let form = null;
+    if (U.byId("pfTitle")) {
+      const typed = readProposalForm();
+      if (typed.title) {
+        form = typed;
+        store.saveProposal(id, typed);
+      }
+    }
+    openDocPrintSheet("proposal", id, form);
     UI.toast("인쇄 창에서 'PDF로 저장'을 고르면 파일로 받을 수 있어요");
-    setTimeout(() => window.print(), 150);
+    setTimeout(() => A["doc-print-run"](), 350);
   };
   /* 기획안 문서(.doc) 내려받기 — 승인 완료(잠금) 상태에서도 받을 수 있다. */
   A["proposal-doc"] = (arg) => {
@@ -18103,20 +18589,26 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
     S.exportProposalDoc(p);
     UI.toast("기획안 문서(.doc)를 내려받았어요");
   };
-  /* 문서 한 장 인쇄 — 결재함처럼 그 문서 화면이 아닌 곳에서도 같은 서식으로 인쇄한다. */
-  const openDocPrintSheet = (kind, id) => {
+  /* 문서 한 장 인쇄 — 결재함처럼 그 문서 화면이 아닌 곳에서도 같은 서식으로 인쇄한다.
+     form 을 넘기면 저장 전 입력값도 반영한다(기획안 작성 화면의 인쇄 / PDF). */
+  const openDocPrintSheet = (kind, id, form) => {
     let title = "";
     let doc = "";
     if (kind === "proposal") {
       const p = store.proposal(id);
       if (!p) return UI.toast("기획서를 찾을 수 없어요", "warn");
       title = p.title;
-      doc = S.proposalDocMarkup(S.proposalDocFields(p));
+      doc = S.proposalDocMarkup(S.proposalDocFields(form ? Object.assign({}, p, form) : p));
     } else if (kind === "order") {
       const rep = store.orderReport(id);
       if (!rep) return UI.toast("예산안을 찾을 수 없어요", "warn");
       title = store.orderTitle(rep);
       doc = S.orderDocMarkup(rep);
+    } else if (kind === "sports") {
+      const rep = store.sportsReport(id);
+      if (!rep) return UI.toast("보고서를 찾을 수 없어요", "warn");
+      title = rep.title || "체육대회 진행 보고서";
+      doc = S.sportsDocMarkup(rep);
     } else return;
     UI.modal({
       title,
@@ -19344,7 +19836,59 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
   const debouncedCommunity = U.debounce(() => S.app.refresh({ focus: "cmSearch" }), 280);
   const debouncedRoster = U.debounce(() => S.app.refresh({ focus: "rosterSearch" }), 280);
   const debouncedFaq = U.debounce(() => S.app.refresh({ focus: "faqSearch" }), 280);
-  const orderSave = U.debounce(() => store.save(), 500);
+  const orderSave = U.debounce(() => { store.save(); paintSaveState("saved"); }, 500);
+
+  /* ── 문서 자동 저장 ─────────────────────────────────────
+     기획안·체육대회 보고서는 「저장」 버튼 없이 입력이 멈추면 1.2초 뒤 저장한다.
+     예산안은 행이 바뀌는 즉시 상태에 들어가고 orderSave(0.5초)가 Firestore로 보낸다.
+     화면을 다시 그리지 않아 커서·포커스가 유지되고, 바에 「자동 저장됨」으로 상태를 보여 준다. */
+  function docKindNow() {
+    const r = S.router.parse();
+    if (r.name === "dept" && r.param === "planning" && /^pl/.test(r.tab || "")) return { kind: "proposal", id: r.tab };
+    if (r.name === "dept" && r.param === "sports" && r.tab === "report") {
+      const reps = store.sportsReports ? store.sportsReports() : [];
+      const id = S.ui.sportsReportId || (reps[0] && reps[0].id);
+      return id ? { kind: "sports", id } : null;
+    }
+    if (r.name === "dept" && r.param === "budget") {
+      const reps = store.orderReports ? store.orderReports() : [];
+      const id = S.ui.orderReportId || (reps[0] && reps[0].id);
+      return id ? { kind: "order", id } : null;
+    }
+    return null;
+  }
+  function paintSaveState(state) {
+    U.qsa(".doc-save-state").forEach((el) => {
+      el.classList.toggle("is-saving", state === "saving");
+      const dot = el.querySelector(".dot");
+      const text = state === "saving" ? "저장 중…" : "자동 저장됨";
+      el.textContent = text;
+      if (dot) el.prepend(dot);
+      if (dot) el.insertBefore(dot, el.firstChild);
+    });
+  }
+  function saveDocNow() {
+    const t = docKindNow();
+    if (!t) return false;
+    if (t.kind === "proposal") {
+      if (!U.byId("pfTitle")) return false;
+      const form = readProposalForm();
+      if (!form.title) return false;
+      store.saveProposal(t.id, form);
+    } else if (t.kind === "sports") {
+      if (!U.byId("srTitle")) return false;
+      store.saveSportsReport(t.id, readReportForm());
+    } else {
+      store.save();
+    }
+    paintSaveState("saved");
+    return true;
+  }
+  const autoSaveDoc = U.debounce(() => saveDocNow(), 1200);
+  function touchDocSave() {
+    paintSaveState("saving");
+    autoSaveDoc();
+  }
 
   document.addEventListener("input", (e) => {
     const el = e.target;
@@ -19481,6 +20025,29 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
       const out = document.querySelector(`[data-sr-out="${srKey}"]`);
       if (out) out.textContent = el.value;
     }
+    /* 진행 순서·종목별 운영 계획 — 표의 그 칸만 바로 바뀐다(화면을 다시 그리지 않음) */
+    const sroKey = el.getAttribute?.("data-sro");
+    if (sroKey) {
+      const cell = document.querySelector(`[data-sro-out="${sroKey}"]`);
+      if (cell) cell.textContent = el.value || (sroKey.endsWith("|time") ? "—" : "");
+    }
+    const sreKey = el.getAttribute?.("data-sre");
+    if (sreKey) {
+      const cell = document.querySelector(`[data-sre-out="${sreKey}"]`);
+      if (cell) cell.textContent = el.value;
+    }
+    /* 보고서 일시 — 시작·끝을 고치면 문서의 「일시」가 바로 바뀐다 */
+    if (el.id === "srDate" || el.id === "srEnd") {
+      const kd2 = (v) => {
+        if (!v) return "";
+        const [y, m, d] = String(v).split("-");
+        return `${y}년 ${m}월 ${d}일`;
+      };
+      const a = U.byId("srDate")?.value || "";
+      const b = U.byId("srEnd")?.value || a;
+      const out = document.querySelector('[data-sr-out="period"]');
+      if (out) out.textContent = b && b !== a ? `${kd2(a)} ~ ${kd2(b)}` : kd2(a);
+    }
     const pf = el.getAttribute?.("data-pf");
     if (pf) {
       const kd = (v) => {
@@ -19559,7 +20126,17 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
           if (sumEl) sumEl.textContent = U.won(store.orderReportTotal(rep));
         }
       }
+      paintSaveState("saving");
       orderSave();
+    }
+
+    /* 기획안 · 체육대회 보고서 — 입력이 멈추면 1.2초 뒤 자동 저장 */
+    if (
+      el.hasAttribute?.("data-pf") || el.hasAttribute?.("data-sr") ||
+      el.hasAttribute?.("data-sro") || el.hasAttribute?.("data-sre") ||
+      el.id === "srDate" || el.id === "srEnd"
+    ) {
+      touchDocSave();
     }
   });
 

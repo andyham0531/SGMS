@@ -242,7 +242,7 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
         const doc = docMarkup(docFields(p));
 
         const form = locked ? "" : h`
-          <section class="card pform-editor">
+          <section class="card pform-editor srep-editor">
             <div class="sec-head"><div><h2>양식 작성</h2><div class="sec-sub">적는 대로 오른쪽 문서에 바로 반영됩니다.</div></div></div>
             <div class="field-row">
               <div class="field">
@@ -289,11 +289,7 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
               <input class="input" id="pfWritten" type="date" data-pf="written" value="${p.writtenAt ? U.ymd(p.writtenAt) : U.ymd(new Date())}">
             </div>
             <div class="row gap-8 mt-16" style="flex-wrap:wrap">
-              <button class="btn btn-secondary" data-action="proposal-save" data-arg="${p.id}">${icon("check")} 임시 저장</button>
-              <button class="btn btn-secondary" data-action="proposal-doc" data-arg="${p.id}">${icon("download")} 문서 내려받기 (.doc)</button>
-              <button class="btn btn-secondary" data-action="proposal-print">${icon("file")} 인쇄 / PDF 저장</button>
-              <span class="grow"></span>
-              <button class="btn" data-action="proposal-submit" data-arg="${p.id}">${icon("send")} 선생님께 제출</button>
+              <span class="helper">작성한 내용은 오른쪽 문서에 바로 반영됩니다. 저장·제출은 위쪽 문서 막대에서 해요.</span>
             </div>
           </section>`;
 
@@ -301,11 +297,20 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
           <div class="row gap-8 mb-12 pform-topbar" style="flex-wrap:wrap">
             <a class="sec-link" href="#/dept/planning/list">${icon("arrowLeft")} 기획서 목록</a>
             <span class="grow"></span>
-            ${statusBadge(p)}
-            <span class="faint" style="font-size:11px">${owner?.name} · ${U.relative(p.updatedAt)} 수정</span>
-            <button class="btn btn-secondary btn-sm" data-action="proposal-doc" data-arg="${p.id}">${icon("download")} 문서 내려받기 (.doc)</button>
-            <button class="btn btn-secondary btn-sm" data-action="proposal-print">${icon("file")} 인쇄 / PDF</button>
+            <span class="faint" style="font-size:11px">${owner?.name || ""}</span>
           </div>
+
+          ${UI.docBar({
+            badge: statusBadge(p),
+            hint: p.status === "revision" && p.feedback.length
+              ? h`<span class="doc-bar-hint">${icon("quote")}<span>${p.feedback[p.feedback.length - 1].text}</span></span>` : "",
+            actions: h`
+              <button class="btn btn-secondary btn-sm" data-action="proposal-doc" data-arg="${p.id}">${icon("download")} 파일 저장</button>
+              <button class="btn btn-secondary btn-sm" data-action="proposal-print" data-arg="${p.id}">${icon("file")} 인쇄 / PDF</button>
+              ${!locked && (p.status === "draft" || p.status === "revision")
+                ? h`<button class="btn btn-sm" data-action="proposal-submit" data-arg="${p.id}">${icon("send")} 선생님께 제출</button>`
+                : ""}`,
+          })}
 
           <div class="steps mb-16">
             ${STEPS.map((s2, i) => h`
@@ -317,9 +322,9 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
 
           ${locked ? h`<div class="readonly-bar">${icon("lock")}<div>${p.status === "approved" ? "승인된 기획서는 읽기 전용입니다. 수정이 필요하면 새 버전을 만들어 주세요." : "이 기획서를 수정할 권한이 없습니다."}</div></div>` : ""}
 
-          <div class="pform-layout ${locked ? "is-locked" : ""}">
+          <div class="srep-layout ${locked ? "is-locked" : ""}">
             ${form}
-            <div class="pform-preview">
+            <div class="srep-preview">
               ${doc}
               ${locked ? "" : h`<p class="pform-hint">${icon("info")}인쇄 / PDF 저장을 누르면 이 문서만 A4 한 장으로 인쇄됩니다.</p>`}
             </div>

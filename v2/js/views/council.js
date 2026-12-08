@@ -373,8 +373,8 @@
         <div class="review-foot">
           <span class="faint" style="font-size:11px">${p.submittedAt ? U.relative(p.submittedAt) + " 제출" : "임시 저장"}</span>
           <span class="grow"></span>
-          <button class="btn btn-secondary btn-sm" data-action="proposal-doc" data-arg="${p.id}">${icon("download")} 내려받기 (.doc)</button>
-          <button class="btn btn-secondary btn-sm" data-action="doc-print-sheet" data-arg="proposal|${p.id}">${icon("file")} 인쇄</button>
+          <button class="btn btn-secondary btn-sm" data-action="proposal-doc" data-arg="${p.id}">${icon("download")} 파일 저장</button>
+          <button class="btn btn-secondary btn-sm" data-action="doc-print-sheet" data-arg="proposal|${p.id}">${icon("file")} 인쇄 / PDF</button>
           ${p.status === "submitted" ? h`
             <button class="btn btn-secondary btn-sm" data-action="proposal-review" data-arg="${p.id}|revision">수정 요청</button>
             <button class="btn btn-sm" data-action="proposal-review" data-arg="${p.id}|approved">승인</button>`
@@ -426,8 +426,8 @@
         <div class="review-foot">
           <span class="faint" style="font-size:11px">${rep.submittedAt ? U.relative(rep.submittedAt) + " 제출" : U.relative(rep.updatedAt) + " 수정"}</span>
           <span class="grow"></span>
-          <button class="btn btn-secondary btn-sm" data-action="order-csv" data-arg="${rep.id}">${icon("download")} 엑셀 CSV</button>
-          <button class="btn btn-secondary btn-sm" data-action="doc-print-sheet" data-arg="order|${rep.id}">${icon("file")} 인쇄</button>
+          <button class="btn btn-secondary btn-sm" data-action="order-csv" data-arg="${rep.id}">${icon("download")} 엑셀 (CSV)</button>
+          <button class="btn btn-secondary btn-sm" data-action="doc-print-sheet" data-arg="order|${rep.id}">${icon("file")} 인쇄 / PDF</button>
           ${st === "submitted" ? h`
             <button class="btn btn-secondary btn-sm" data-action="order-review" data-arg="${rep.id}|revision">수정 요청</button>
             <button class="btn btn-sm" data-action="order-review" data-arg="${rep.id}|approved">승인</button>`
@@ -468,7 +468,8 @@
         </div>
         <div class="end">
           ${waiting ? "" : h`<span class="badge ${ok ? "badge-ok" : "badge-warn"}">${ok ? "승인" : "수정 요청"}</span>`}
-          <button class="btn btn-secondary btn-sm" data-action="sports-report-html" data-arg="${r.id}">${icon("download")} 파일</button>
+          <button class="btn btn-secondary btn-sm" data-action="sports-report-html" data-arg="${r.id}">${icon("download")} 파일 저장</button>
+          <button class="btn btn-secondary btn-sm" data-action="doc-print-sheet" data-arg="sports|${r.id}">${icon("file")} 인쇄 / PDF</button>
           <button class="btn btn-secondary btn-sm" data-action="sports-report-open" data-arg="${r.id}">보고서 보기</button>
           ${waiting ? h`<button class="btn btn-sm" data-action="sports-report-review" data-arg="${r.id}">검토</button>` : ""}
         </div>

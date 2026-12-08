@@ -193,7 +193,7 @@
                   <td class="num">${Number(r.score) || 0}점</td><td>${timeLabel(r.createdAt)}</td>
                   <td>${r.settledAt ? "부여됨" : ""}</td>
                 </tr>`)
-                : `<tr><td colspan="6" class="tms-empty">기록이 없습니다.</td></tr>`}
+                : h`<tr><td colspan="6" class="tms-empty">기록이 없습니다.</td></tr>`}
             </tbody>
           </table>
         </div>`,

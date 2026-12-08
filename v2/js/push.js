@@ -26,6 +26,7 @@
 
   let panelEntry = null;         // 열려 있는 설정 모달
   let cloudState = null;         // 마지막 Firestore 저장 결과(null=모름)
+  let lastUmbrellaResult = null; // 마지막 우산 독촉 발송 결과(화면·디버깅용)
 
   /* ── 환경 판별 ─────────────────────────────────────────── */
   const isIos = () =>
@@ -307,6 +308,168 @@
       tag: "sgms-notice",
       ttl: 43200,
     });
+  }
+
+  /* ── 학번 한 명에게만 — 선도·벌점 당사자 알림 ────────────
+     v2_users 에서 studentId 가 같고 승인된 계정의 기기로 보낸다.
+     같은 학번 계정이 둘 이상이면(중복 가입) 모두에게 보낸다.
+     로그인하지 않은 학번·푸시를 안 켜 둔 학생은 조용히 건너뛴다. */
+  function studentsOf(studentId) {
+    const id = String(studentId || "").trim();
+    if (!id || !S.store || !S.store.state) return [];
+    return (S.store.state.users || []).filter(
+      (u) => u && String(u.studentId || "").trim() === id && u.status === "approved" && !u.transferred
+    );
+  }
+
+  function notifyStudentById(studentId, payload) {
+    const users = studentsOf(studentId);
+    if (!users.length) return Promise.resolve({ ok: false, code: "no_user", sent: 0, total: 0 });
+    /* includeMe — 내가 나에게 보내는 경우(선도부원 본인 기록)에도 울려야 한다 */
+    const subs = collect(users, null, { includeMe: true });
+    if (!subs.length) return Promise.resolve({ ok: false, code: "no_subscribers", sent: 0, total: 0 });
+    return fanout(subs, Object.assign({ ttl: 43200 }, payload));
+  }
+
+  /* ── 우산 반납 독촉 ─────────────────────────────────────
+     단계는 store.umbrellaDueInfo 가 정한다(반납일 · 연체1 · 연체2 · 연체3+).
+     문구는 단계마다 고정 — 급할수록 더 강하게 간다. */
+  function umbrellaStageMessage(u, info) {
+    const n = u && u.number;
+    if (!info || !info.stage) return null;
+    if (info.stage === "due") {
+      return {
+        stage: "due",
+        title: "☂️ [우산 반납 안내]",
+        body: `${n}번 우산 반납일입니다! 오늘 안에 꼭 반납해 주세요.`,
+      };
+    }
+    if (info.stage === "over1") {
+      return {
+        stage: "over1",
+        title: "⚠️ [우산 연체 1일]",
+        body: `${n}번 우산이 연체되었습니다! 즉시 반납하지 않으면 30일 대여 제한이 적용됩니다.`,
+      };
+    }
+    if (info.stage === "over2") {
+      return {
+        stage: "over2",
+        title: "🚨 [우산 연체 2일 경고]",
+        body: `${n}번 우산 미반납 중! 오늘 중 반납하지 않으면 선도부·학생부 확인 대상이 됩니다.`,
+      };
+    }
+    return {
+      stage: "over3",
+      title: `⛔ [최종 경고 · ${info.overdue}일 연체]`,
+      body: `${n}번 우산 장기 미반납! 지금 즉시 반납하세요. 지연 시 30일 이용 정지 및 선도 처리됩니다.`,
+    };
+  }
+
+  /* 대여 중이면서 오늘이 반납일이거나 연체인 우산 — 오늘 이미 독촉한 건은 뺀다.
+     (연체 중이면 날짜가 바뀌는 순간 다시 대상이 된다) */
+  function umbrellaReminderTargets() {
+    if (!S.store || !S.store.umbrellaList) return [];
+    const today = U.ymd(new Date());
+    const out = [];
+    S.store.umbrellaList().forEach((u) => {
+      if (!u || u.status !== "rent") return;
+      const info = S.store.umbrellaDueInfo(u);
+      const msg = umbrellaStageMessage(u, info);
+      if (!msg) return;
+      if (u.lastRemindedYmd === today) return;
+      out.push({
+        umbrella: u,
+        info,
+        message: Object.assign(msg, { text: `${msg.title} ${msg.body}` }),
+        student: studentsOf(u.studentId)[0] || null,
+        studentId: String(u.studentId || "").trim(),
+        name: u.name || "",
+      });
+    });
+    return out;
+  }
+
+  /* 한 건 — 그 학생 기기로 보내고 오늘 날짜를 남긴다(하루 한 번).
+     푸시를 안 켜 둔 학생은 보내지 못하지만 오늘 자체는 '시도함'으로 남겨,
+     버튼을 누를 때마다 같은 실패를 되풀이하지 않는다. 다음 날 다시 대상이 된다. */
+  async function notifyUmbrellaOverdue(umbrella, studentUser) {
+    if (!umbrella) return { ok: false, code: "no_umbrella", sent: 0 };
+    const info = S.store.umbrellaDueInfo(umbrella);
+    const msg = umbrellaStageMessage(umbrella, info);
+    if (!msg) return { ok: false, code: "not_due", sent: 0 };
+    const today = U.ymd(new Date());
+    const users = studentUser ? [studentUser] : studentsOf(umbrella.studentId);
+    const subs = users.length ? collect(users, null, { includeMe: true }) : [];
+    let res;
+    if (!users.length) res = { ok: false, code: "no_user", sent: 0 };
+    else if (!subs.length) res = { ok: false, code: "no_subscribers", sent: 0 };
+    else {
+      res = await fanout(subs, {
+        title: msg.title,
+        body: msg.body,
+        url: appUrl("/umbrella"),
+        tag: "sgms-umb-" + umbrella.number,
+        ttl: 43200,
+      });
+    }
+    if (res && (res.sent > 0 || res.code === "no_user" || res.code === "no_subscribers")) {
+      umbrella.lastRemindedYmd = today;
+      umbrella.lastRemindStatus = res.sent > 0 ? "sent" : res.code === "no_user" ? "no-user" : "no-subs";
+      if (S.store.save) S.store.save();
+    }
+    return Object.assign({ code: null, stage: msg.stage, text: `${msg.title} ${msg.body}` }, res || {});
+  }
+
+  /* 오늘 대상 전원에게 순서대로 — 한 명씩 보내 다음 사람에게 가지 않도록.
+     결과: 대상 수 · 발송(기기) 수 · 건너뜀(미가입·푸시 미등록) 수 */
+  async function sendUmbrellaReminders(opts = {}) {
+    if (!S.store) return { ok: false, code: "no_store", targets: 0, sent: 0, skipped: 0, results: [] };
+    if (S.store.syncUmbrellaOverdue) S.store.syncUmbrellaOverdue();
+    const targets = umbrellaReminderTargets();
+    const results = [];
+    let sent = 0;
+    let skipped = 0;
+    for (const t of targets) {
+      const r = await notifyUmbrellaOverdue(t.umbrella, t.student).catch((e) => ({
+        ok: false, code: "error", message: (e && e.message) || String(e), sent: 0,
+      }));
+      if (r && r.sent > 0) sent += r.sent;
+      else skipped += 1;
+      results.push({
+        studentId: t.studentId,
+        name: t.name,
+        number: t.umbrella.number,
+        stage: t.message.stage,
+        text: t.message.text,
+        ok: !!(r && r.sent > 0),
+        sent: (r && r.sent) || 0,
+        code: (r && r.code) || null,
+      });
+    }
+    const out = {
+      ok: sent > 0,
+      code: targets.length ? (sent > 0 ? null : "no_delivery") : "no_targets",
+      targets: targets.length,
+      sent,
+      skipped,
+      remindedAt: U.ymd(new Date()),
+      results,
+    };
+    lastUmbrellaResult = out;
+    if (opts.silent !== true) {
+      console.info("[SGMS] 우산 독촉 알림", out.targets, "건 · 발송", out.sent, "대 · 건너뜀", out.skipped);
+    }
+    return out;
+  }
+
+  /* 선도부·회장단이 우산/선도 화면을 열 때 — 오늘 아직 안 보낸 건이 있으면 한 번만.
+     같은 화면을 여러 번 다시 그려도 하루 한 번을 넘기지 않는다. */
+  let autoRanYmd = null;
+  async function autoUmbrellaReminders() {
+    const today = U.ymd(new Date());
+    if (autoRanYmd === today) return { ok: false, code: "already_ran", targets: 0, sent: 0, skipped: 0, results: [] };
+    autoRanYmd = today;
+    return sendUmbrellaReminders({ silent: true });
   }
 
   /* 이 기기로 테스트 — 구독만 있으면 Firestore 없이도 동작 */
@@ -674,6 +837,13 @@
     closeNudge,
     notifyChannel,
     notifyNotice,
+    notifyStudentById,
+    notifyUmbrellaOverdue,
+    sendUmbrellaReminders,
+    autoUmbrellaReminders,
+    umbrellaReminderTargets,
+    umbrellaStageMessage,
+    umbrellaResult() { return lastUmbrellaResult; },
     appUrl,
   };
 })();

@@ -220,7 +220,7 @@
         <table class="srep-table">
           <thead><tr><th style="width:64px">시간</th><th>내용</th><th style="width:110px">장소</th><th style="width:90px">담당</th></tr></thead>
           <tbody>
-            ${(rep.order || []).length ? rep.order.map((o) => h`<tr><td>${o.time || "—"}</td><td>${o.title || ""}</td><td>${o.place || ""}</td><td>${o.owner || ""}</td></tr>`)
+            ${(rep.order || []).length ? rep.order.map((o, i) => h`<tr><td data-sro-out="${i}|time">${o.time || "—"}</td><td data-sro-out="${i}|title">${o.title || ""}</td><td data-sro-out="${i}|place">${o.place || ""}</td><td data-sro-out="${i}|owner">${o.owner || ""}</td></tr>`)
               : h`<tr><td colspan="4">진행 순서가 비어 있어요.</td></tr>`}
           </tbody>
         </table>
@@ -228,7 +228,7 @@
         <table class="srep-table">
           <thead><tr><th style="width:80px">종목</th><th>운영 방식</th><th style="width:110px">장소</th><th style="width:110px">담당</th></tr></thead>
           <tbody>
-            ${(rep.events || []).length ? rep.events.map((e) => h`<tr><td>${e.name || ""}</td><td>${e.rule || ""}</td><td>${e.place || ""}</td><td>${e.staff || ""}</td></tr>`)
+            ${(rep.events || []).length ? rep.events.map((e, i) => h`<tr><td data-sre-out="${i}|name">${e.name || ""}</td><td data-sre-out="${i}|rule">${e.rule || ""}</td><td data-sre-out="${i}|place">${e.place || ""}</td><td data-sre-out="${i}|staff">${e.staff || ""}</td></tr>`)
               : h`<tr><td colspan="4">종목이 비어 있어요.</td></tr>`}
           </tbody>
         </table>
@@ -241,6 +241,9 @@
         <div class="srep-doc-foot">서울미술고등학교 학생회 체육부 · ${U.dateLabel(new Date())}</div>
       </div>`;
   }
+
+  /* 결재함·다른 화면에서도 같은 보고서 한 장을 인쇄할 수 있게 내보낸다. */
+  S.sportsDocMarkup = reportDoc;
 
   function reportView(editable) {
     const reports = store.sportsReports();
@@ -260,17 +263,16 @@
         <button class="btn btn-secondary btn-sm" data-action="sports-report-new" ${editable ? "" : "disabled"}>${icon("plus")} 새 보고서</button>
       </div>
 
-      <div class="srep-bar">
-        ${rStatus(rep)}
-        <span class="faint" style="font-size:11px">${U.relative(rep.updatedAt)} 수정</span>
-        ${lastFb ? h`<span class="srep-fb">${icon("quote")} ${lastFb.text}</span>` : ""}
-        <span class="grow"></span>
-        <button class="btn btn-secondary btn-sm" data-action="sports-report-html" data-arg="${rep.id}">${icon("download")} 파일(.html)</button>
-        <button class="btn btn-secondary btn-sm" data-action="sports-report-csv" data-arg="${rep.id}">CSV</button>
-        <button class="btn btn-secondary btn-sm" data-action="sports-report-print">${icon("file")} 인쇄 / PDF</button>
-        ${locked ? "" : h`<button class="btn btn-secondary btn-sm" data-action="sports-report-save" data-arg="${rep.id}">저장</button>
-        <button class="btn btn-sm" data-action="sports-report-submit" data-arg="${rep.id}">${icon("send")} 선생님께 제출</button>`}
-      </div>
+      ${UI.docBar({
+        badge: rStatus(rep),
+        hint: lastFb ? h`<span class="doc-bar-hint">${icon("quote")}<span>${lastFb.text}</span></span>` : "",
+        actions: h`
+          <button class="btn btn-secondary btn-sm" data-action="sports-report-html" data-arg="${rep.id}">${icon("download")} 파일 저장</button>
+          <button class="btn btn-secondary btn-sm" data-action="sports-report-print">${icon("file")} 인쇄 / PDF</button>
+          ${!locked && (rep.status === "draft" || rep.status === "revision")
+            ? h`<button class="btn btn-sm" data-action="sports-report-submit" data-arg="${rep.id}">${icon("send")} 선생님께 제출</button>`
+            : ""}`,
+      })}
 
       <div class="srep-layout ${locked ? "is-locked" : ""}">
         ${locked ? "" : h`
@@ -326,7 +328,7 @@
         </section>`}
         <div class="srep-preview">
           ${reportDoc(rep)}
-          <p class="pform-hint">${icon("info")}인쇄 / PDF를 누르면 이 보고서만 A4로 인쇄됩니다. 파일(.html)은 바로 열어 볼 수 있는 문서로 내려받습니다.</p>
+          <p class="pform-hint">${icon("info")}인쇄 / PDF를 누르면 이 보고서만 A4로 인쇄됩니다. 「파일 저장」은 바로 열어 볼 수 있는 문서(.html)로 내려받아요.</p>
         </div>
       </div>`;
   }

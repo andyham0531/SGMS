@@ -38,9 +38,11 @@
       }
 
       if (tab === "umbrella") {
+        store.syncUmbrellaOverdue();
         const umbrellaList = store.umbrellaList();
         const overdue = umbrellaList.filter((u) => u.overdue > 0);
         return h`
+          ${store.canManageUmbrella() && S.umbRemindCard ? S.umbRemindCard() : ""}
 
           <div class="split-main mt-16">
             <section class="card">
@@ -74,7 +76,7 @@
                     </div>`) : UI.empty("checkCircle", "연체가 없어요", "모두 기한 안에 반납했습니다.")}
                 </div>
               </section>
-              <div class="callout callout-warn">${icon("alert")}<div>연체 1일부터 <b>30일 대여 제한</b>이 적용됩니다. 반납 처리 후 학생에게 안내 문자를 보내 주세요.</div></div>
+              <div class="callout callout-warn">${icon("alert")}<div>연체 1일부터 <b>30일 대여 제한</b>이 적용됩니다. 위 「반납 독촉 알림」으로 학생 기기에 바로 알릴 수 있어요(문자 발송은 따로).</div></div>
             </div>
           </div>
 
@@ -88,7 +90,7 @@
                     <td class="t-strong">${u.number}번</td>
                     <td>${u.name}</td>
                     <td>${u.studentId}</td>
-                    <td>${U.dateLabel(U.day(0))}</td>
+                    <td>${U.dateLabel(store.umbrellaDueInfo(u).rentedAtYmd, true)}</td>
                     <td>${U.dateLabel(u.due)}</td>
                     <td>${u.overdue ? h`<span class="badge badge-danger">${u.overdue}일 연체</span>` : UI.badge("rent")}</td>
                   </tr>`)}
@@ -231,7 +233,7 @@
                     <td>${r.detail}</td>
                     <td class="num ${/벌점/.test(r.score) ? "penalty-cell" : ""}">${r.score}</td>
                     <td class="num faint nowrap">${r.at || "—"}</td>
-                  </tr>`) : `<tr><td colspan="6" class="muted" style="text-align:center;padding:22px">오늘 기록이 없습니다. 아침선도·급식선도 화면에서 기록해 주세요.</td></tr>`}
+                  </tr>`) : h`<tr><td colspan="6" class="muted" style="text-align:center;padding:22px">오늘 기록이 없습니다. 아침선도·급식선도 화면에서 기록해 주세요.</td></tr>`}
               </tbody>
             </table>
           </div>

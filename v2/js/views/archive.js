@@ -122,7 +122,7 @@
                 </article>`;
             })}
           </div>
-          ${filtered.length === 0 ? `<div class="card card-pad">${UI.empty("folder", "조건에 맞는 파일이 없어요", "필터를 바꾸거나 검색어를 지워 보세요.")}</div>` : ""}
+          ${filtered.length === 0 ? h`<div class="card card-pad">${UI.empty("folder", "조건에 맞는 파일이 없어요", "필터를 바꾸거나 검색어를 지워 보세요.")}</div>` : ""}
           <div class="callout">${icon("folder")}<div>파일은 <b>행사 → 연도 → 부서</b> 순서로 자동 정리됩니다. 학년도가 바뀌면 이전 기록은 읽기 전용으로 잠깁니다.</div></div>
         </div>
       </div>

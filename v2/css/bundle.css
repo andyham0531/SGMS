@@ -3262,6 +3262,51 @@ details.faq p { padding: 8px 0 4px 24px; font-size: 11.5px; color: var(--gray-70
 .record-score .l { display: block; font-size: 10.5px; color: rgba(255,255,255,.68); margin-top: 4px; }
 .record-score.has .n { color: #f2c9a0; }
 
+/* 「내 벌점」— 학생회 기록(부여 대기) 구역 */
+.rec-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.rec-table { min-width: 470px; }
+.rec-table td:first-child { white-space: nowrap; }
+/* 좁은 화면은 표 대신 한 줄 목록 — 「최종 부여 완료」 배지가 잘리지 않게 */
+.rec-list { display: none; }
+.rec-row {
+  display: flex; align-items: center; gap: 10px;
+  padding: 11px 0; border-bottom: 1px solid var(--line);
+}
+.rec-row:last-child { border-bottom: 0; }
+.rec-row .main { flex: 1; min-width: 0; }
+.rec-row .title { font-size: 13.5px; font-weight: 600; color: var(--ink); }
+.rec-row .sub { font-size: 11.5px; color: var(--gray-40); margin-top: 2px; }
+.rec-row .end { display: flex; flex-shrink: 0; }
+@media (max-width: 720px) {
+  .rec-list { display: block; }
+}
+@media (max-width: 520px) {
+  .rec-stats { gap: 8px; }
+  .rec-stats .stat { padding: 12px; }
+  .rec-stats .stat-value { font-size: 20px; }
+  .rec-stats .stat-sub { font-size: 10.5px; }
+}
+.rec-sub-head {
+  display: flex; align-items: center; gap: 7px; flex-wrap: wrap;
+  font-size: 12px; font-weight: 700; color: var(--ink-2);
+  padding: 4px 0 2px;
+}
+.rec-sub-head svg { width: 15px; height: 15px; color: var(--gray-40); }
+.rec-none {
+  display: flex; align-items: center; gap: 8px;
+  padding: 12px 14px;
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+  color: var(--gray-40);
+  font-size: 12px;
+}
+.rec-none svg { width: 15px; height: 15px; flex: none; color: var(--ok); }
+
+/* 우산 반납 독촉 — 선도부·회장단만 보는 관리 카드 */
+.umb-remind-card { border-color: var(--warn-soft); }
+.umb-remind-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.umb-remind-list { margin-top: 8px; }
+
 /* 소식 */
 .notice-card {
   padding: 18px;
@@ -4353,6 +4398,7 @@ button.dw-day:hover { border-color: var(--brand-300); background: var(--brand-50
 @media (max-width: 1180px) {
   .pform-layout { grid-template-columns: minmax(0, 1fr); }
 }
+.pform-editor { padding: 20px; }
 .pform-editor .field { margin-bottom: 12px; }
 .pform-editor .field:last-of-type { margin-bottom: 0; }
 .pform-editor .field-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
@@ -4433,7 +4479,7 @@ button.dw-day:hover { border-color: var(--brand-300); background: var(--brand-50
   html, body { background: #fff !important; }
   .sidebar, .topbar, .subbar, .site-footer, .bottom-nav, .crumbs, .scrim,
   .pform-editor, .pform-hint, .pform-topbar, .pform-extra, .steps,
-  .readonly-bar, .toast-root, .page-head,
+  .readonly-bar, .toast-root, .page-head, .doc-bar,
   .dept-hero, .dept-tabs, .dept-members, .tabs { display: none !important; }
   .app-shell, .main, .content, .page, .dept-body {
     display: block !important;
@@ -4459,7 +4505,7 @@ button.dw-day:hover { border-color: var(--brand-300); background: var(--brand-50
   .pform { page-break-inside: avoid; page-break-after: avoid; }
   .pform-table th, .pform-table td, .pform-meta th, .pform-meta td { border-color: #000 !important; }
   /* 체육부 진행 보고서 — 편집기와 안내는 숨기고 보고서만 */
-  .srep-editor, .srep-top, .srep-bar, .srep-preview .pform-hint { display: none !important; }
+  .srep-editor, .srep-top, .srep-bar, .doc-bar, .srep-preview .pform-hint { display: none !important; }
   .srep-layout { display: block !important; }
   .sreport {
     max-width: none; width: 100%; border: 0; border-radius: 0; box-shadow: none;
@@ -4475,6 +4521,37 @@ button.dw-day:hover { border-color: var(--brand-300); background: var(--brand-50
    ============================================================ */
 .srep-top { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
 .srep-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 10px 14px; margin-bottom: 14px; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--surface); }
+
+/* 문서 상단 액션 바 — 기획안 · 예산안 · 체육대회 보고서가 같은 위치·구성으로 쓴다.
+   [상태 배지] [자동 저장됨] ........ [파일 저장] [인쇄/PDF] [선생님께 제출]
+   바탕 틀은 체육대회 보고서의 `.srep-bar` 하나를 공유한다. */
+.doc-bar {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  padding: 10px 14px; margin-bottom: 14px;
+  border: 1px solid var(--line); border-radius: var(--r-lg);
+  background: var(--surface);
+}
+.doc-bar .badge { flex: none; }
+.doc-bar-meta { font-size: 11.5px; color: var(--gray-40); white-space: nowrap; }
+.doc-save-state {
+  display: inline-flex; align-items: center; gap: 5px;
+  font-size: 11px; color: var(--gray-40); white-space: nowrap;
+}
+.doc-save-state .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--ok); }
+.doc-save-state.is-saving { color: var(--gray-70); }
+.doc-save-state.is-saving .dot { background: var(--warn); }
+.doc-bar-hint {
+  display: inline-flex; align-items: center; gap: 6px; min-width: 0;
+  font-size: 11.5px; color: var(--gray-70);
+}
+.doc-bar-hint svg { width: 13px; height: 13px; flex: none; }
+.doc-bar-hint span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.doc-bar .btn { flex: none; }
+@media (max-width: 720px) {
+  .doc-bar { gap: 6px; padding: 10px 12px; }
+  .doc-bar .btn { height: 32px; padding: 0 10px; font-size: 12px; }
+  .doc-bar-hint span { white-space: normal; }
+}
 .srep-fb { display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; color: var(--gray-70); }
 .srep-fb svg { width: 12px; height: 12px; }
 .srep-layout { display: grid; grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.25fr); gap: 18px; align-items: start; }
@@ -4645,7 +4722,7 @@ button.dw-day:hover { border-color: var(--brand-300); background: var(--brand-50
 }
 
 @media print {
-  .orpt-toolbar, .orpt-editor { display: none !important; }
+  .orpt-toolbar, .orpt-editor, .doc-bar { display: none !important; }
   .orpt-layout { display: block !important; }
   .orpt-wrap { overflow: visible !important; }
   .orpt-tablescroll { overflow: visible !important; }
@@ -4953,6 +5030,9 @@ body.council-mode .switch[aria-checked="true"] { background: #4d5798; }
 body.council-mode .badge-info { background: #2a3169; color: #c8cff8; }
 body.council-mode .badge-neutral { background: #262c5c; color: #b7bfe5; }
 body.council-mode .badge-dept { background: #2a3169; color: #c8cff8; }
+/* 어두운 프레임 위 카드 밖 안내문(callout)은 바탕이 밝으므로 글자를 진하게 */
+body.council-mode .callout { color: #2f333f; }
+body.council-mode .callout b { color: #191c26; }
 
 /* 어두운 프레임 위 교표는 흰색으로 뒤집어 또렷하게 */
 body.council-mode .brand-mark img,
@@ -6105,6 +6185,14 @@ body.council-mode .ch-chip.is-role { background: #32387a; border-color: #32387a;
     max-width: none; width: 100%; margin: 0; padding: 0;
     border: 0; border-radius: 0; box-shadow: none; background: #fff;
   }
+  /* 체육대회 보고서도 같은 방법으로 한 장 인쇄 */
+  body.is-print-doc .sreport {
+    max-width: none; width: 100%; margin: 0; padding: 0;
+    border: 0; border-radius: 0; box-shadow: none; background: #fff;
+  }
+  body.is-print-doc .sreport .srep-table th { background: #fff !important; }
+  body.is-print-doc .sreport .srep-table th, body.is-print-doc .sreport .srep-table td,
+  body.is-print-doc .sreport .srep-meta th, body.is-print-doc .sreport .srep-meta td { border-color: #000 !important; }
   body.is-print-doc .pform-meta th, body.is-print-doc .pform-table th { background: #fff !important; }
   body.is-print-doc .pform-table th, body.is-print-doc .pform-table td,
   body.is-print-doc .pform-meta th, body.is-print-doc .pform-meta td { border-color: #000 !important; }

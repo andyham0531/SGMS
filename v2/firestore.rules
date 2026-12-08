@@ -185,7 +185,11 @@ service cloud.firestore {
       allow write: if isCouncil();
     }
     match /v2_lunch_counts/{id} {
-      allow read, write: if isCouncil();
+      /* 급식선도 누적 횟수 — 학생이 「내 벌점」에서 자기 대기 횟수를 보려면 읽을 수 있어야 한다.
+         (쓰기는 학생회만. 같은 성격의 v2_penalties 도 로그인 사용자가 읽는다)
+         2026-12-08 — 콘솔에 게시해야 실제로 적용된다. */
+      allow read: if signedIn();
+      allow write: if isCouncil();
     }
 
     /* ── 학생회 운영 데이터 (승인된 학생회만) ──────────────── */

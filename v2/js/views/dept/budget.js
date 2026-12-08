@@ -147,7 +147,7 @@
     const rows = rep.rows || [];
     const ro = editable ? "" : " disabled";
     return h`
-      <section class="card card-pad orpt-editor">
+      <section class="card card-pad orpt-editor srep-editor">
         <div class="sec-head">
           <div><h2 style="font-size:14px">보고서 작성</h2><div class="sec-sub">적는 대로 문서에 바로 반영됩니다.</div></div>
           <span class="badge badge-neutral">항목 ${rows.length}</span>
@@ -221,8 +221,7 @@
         <div class="helper mt-8">합계금액은 <b>수량 × 단가 + 배송비</b>로 자동 계산됩니다. 직접 고친 값이 있으면 그 값이 우선합니다.</div>
 
         <div class="row gap-8 mt-16" style="flex-wrap:wrap">
-          <button class="btn" type="button" data-action="order-csv" data-arg="${rep.id}">${icon("download")} 엑셀용 CSV 다운로드</button>
-          <button class="btn btn-secondary" type="button" data-action="order-print">${icon("file")} 인쇄 / PDF 저장</button>
+          <span class="helper">내려받기 · 인쇄 · 제출은 위쪽 문서 막대에서 해요.</span>
         </div>
         ${editable
           ? h`<div class="mt-12"><button class="btn btn-ghost btn-sm text-danger" type="button" data-action="order-del-report" data-arg="${rep.id}">${icon("trash")} 이 보고서 삭제</button></div>`
@@ -429,16 +428,19 @@
               <b>${store.orderTitle(selected)}</b>
               <span class="dot-sep">·</span><span>항목 ${selected.rows.length}개</span>
               <span class="dot-sep">·</span><span>총액 <b>${numText(sum)}원</b></span>
-              <span class="dot-sep">·</span><span>${U.relative(selected.updatedAt)} 수정</span>
-              <span class="dot-sep">·</span>${orderBadge(selected)}
-            </div>
-            <div class="orpt-review">
-              <span class="orpt-review-hint">${icon(st === "approved" ? "lock" : "info")}<span>${stHint}</span></span>
-              <span class="grow"></span>
-              ${canEdit && st !== "submitted" ? h`<button class="btn btn-sm" data-action="order-submit" data-arg="${selected.id}">${icon("send")} ${st === "revision" ? "다시 제출" : "선생님께 제출"}</button>` : ""}
-              ${st === "submitted" ? h`<span class="badge badge-info">${icon("clock")} 검토 대기</span>` : ""}
             </div>
           </div>
+
+          ${UI.docBar({
+            badge: orderBadge(selected),
+            hint: stHint ? h`<span class="doc-bar-hint">${icon(st === "approved" ? "lock" : "info")}<span>${stHint}</span></span>` : "",
+            actions: h`
+              <button class="btn btn-secondary btn-sm" data-action="order-csv" data-arg="${selected.id}">${icon("download")} 엑셀 (CSV)</button>
+              <button class="btn btn-secondary btn-sm" data-action="order-print">${icon("file")} 인쇄 / PDF</button>
+              ${canEdit && (st === "draft" || st === "revision")
+                ? h`<button class="btn btn-sm" data-action="order-submit" data-arg="${selected.id}">${icon("send")} ${st === "revision" ? "다시 제출" : "선생님께 제출"}</button>`
+                : ""}`,
+          })}
 
           ${reviewNotes.length ? h`
             <section class="card card-pad mt-16">
@@ -455,9 +457,9 @@
               </div>
             </section>` : ""}
 
-          <div class="orpt-layout">
+          <div class="srep-layout">
             ${orderEditor(selected, canEdit)}
-            <div class="orpt-preview">
+            <div class="srep-preview orpt-preview">
               ${orderDoc(selected)}
               <p class="orpt-scroll-hint">표는 손가락으로 옆으로 밀어서 볼 수 있어요.</p>
               <p class="pform-hint">${icon("info")}실제 엑셀 서식과 같은 A4 한 장입니다. 「인쇄 / PDF 저장」을 누르면 이 문서만 인쇄되고, CSV는 엑셀에서 그대로 열립니다.</p>

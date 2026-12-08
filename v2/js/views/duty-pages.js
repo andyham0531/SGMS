@@ -114,7 +114,7 @@
                         <td class="num nowrap">
                           ${editable ? h`<button class="btn-icon" style="width:26px;height:26px" data-action="morning-del" data-arg="${r.id}" aria-label="삭제">${icon("trash")}</button>` : ""}
                         </td>
-                      </tr>`) : `<tr><td colspan="6" class="muted" style="text-align:center;padding:22px">아직 아침선도 기록이 없습니다.</td></tr>`}
+                      </tr>`) : h`<tr><td colspan="6" class="muted" style="text-align:center;padding:22px">아직 아침선도 기록이 없습니다.</td></tr>`}
                   </tbody>
                 </table>
               </div>
@@ -210,7 +210,7 @@
                             : h`<span class="faint">-</span>`}
                         </td>
                       </tr>`;
-                  }) : `<tr><td colspan="6" class="muted" style="text-align:center;padding:22px">아직 등록된 학생이 없습니다.</td></tr>`}
+                  }) : h`<tr><td colspan="6" class="muted" style="text-align:center;padding:22px">아직 등록된 학생이 없습니다.</td></tr>`}
                 </tbody>
               </table>
             </div>

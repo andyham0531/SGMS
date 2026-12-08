@@ -245,6 +245,29 @@
     queue.forEach((fn) => {
       try { fn(); } catch (e) { console.error(e); }
     });
+
+    maybeAutoUmbrellaReminders(route);
+  }
+
+  /* 선도부·회장단·관리자가 우산/선도 화면을 열면 — 오늘 아직 독촉을 안 보낸
+     반납일·연체 건이 있을 때 한 번만 자동 발송한다.
+     (같은 날 중복은 push.js가 lastRemindedYmd로 막고, 화면을 다시 그려도 하루 한 번) */
+  function maybeAutoUmbrellaReminders(route) {
+    if (!S.push || !S.push.autoUmbrellaReminders) return;
+    if (!route || !store.canManageUmbrella()) return;
+    const onUmbrellaScreen =
+      route.name === "umbrella" ||
+      route.name === "council" ||
+      (route.name === "dept" && route.param === "seondo");
+    if (!onUmbrellaScreen) return;
+    /* 승인 명단·구독 정보가 아직 안 들어왔으면 다음 그릴 때로 미룬다 */
+    if (S.db && S.db.settled === false) return;
+    if (!Array.isArray(store.state.users) || !store.state.users.length) return;
+    S.push.autoUmbrellaReminders()
+      .then((r) => {
+        if (r && r.sent > 0) S.app.refresh();
+      })
+      .catch(() => {});
   }
 
   S.app = {
@@ -361,13 +384,16 @@
   A["sports-report-add-order"] = (arg) => {
     const rep = store.sportsReport(arg);
     if (!rep) return;
-    store.saveSportsReport(arg, { order: [...(rep.order || []), { time: "", title: "", place: "", owner: "" }] });
+    /* 저장 전에 적어 둔 값도 함께 살린다(자동 저장 전에 ＋를 눌러도 잃지 않게) */
+    const base = U.byId("srTitle") ? readReportForm() : rep;
+    store.saveSportsReport(arg, Object.assign({}, base, { order: [...(base.order || []), { time: "", title: "", place: "", owner: "" }] }));
     S.app.refresh();
   };
   A["sports-report-add-event"] = (arg) => {
     const rep = store.sportsReport(arg);
     if (!rep) return;
-    store.saveSportsReport(arg, { events: [...(rep.events || []), { name: "", rule: "", place: "", staff: "" }] });
+    const base = U.byId("srTitle") ? readReportForm() : rep;
+    store.saveSportsReport(arg, Object.assign({}, base, { events: [...(base.events || []), { name: "", rule: "", place: "", staff: "" }] }));
     S.app.refresh();
   };
   A["sports-report-print"] = () => {
@@ -1772,6 +1798,23 @@
     S.ui.umbLookup = null;
     S.app.refresh();
   };
+  /* 반납 독촉 — 오늘 아직 안 보낸 대여일·연체 건에만 간다(하루 한 번). */
+  A["umb-remind"] = async () => {
+    if (!store.canManageUmbrella()) return UI.toast("선도부·회장단만 보낼 수 있어요", "warn");
+    if (!S.push || !S.push.sendUmbrellaReminders) return;
+    const targets = S.push.umbrellaReminderTargets();
+    if (!targets.length) return UI.toast("오늘 보낼 반납 독촉 대상이 없어요", "warn");
+    const res = await S.push.sendUmbrellaReminders();
+    S.app.refresh();
+    if (res.sent > 0) {
+      UI.toast(
+        `${res.targets}건 중 ${res.sent}대에 독촉 알림을 보냈어요${res.skipped ? ` · ${res.skipped}명은 알림 미등록` : ""}`,
+        "ok"
+      );
+    } else {
+      UI.toast(`보낼 대상 ${res.targets}명이 모두 알림을 켜 두지 않아 보내지 못했어요`, "warn");
+    }
+  };
   A["record-lookup"] = () => {
     const id = U.byId("recordId")?.value.trim();
     const res = store.penaltyOf(id);
@@ -1931,6 +1974,22 @@
   };
   A["duty-day"] = (arg) => UI.toast(`${U.dateLabel(arg)} 근무는 선도부가 정합니다`);
 
+  /* ── 선도·벌점 당사자 알림 ─────────────────────────────
+     기록이 생기면 그 학번 학생의 기기로만 보낸다(다른 학생에게 가지 않는다).
+     발송이 늦어도 화면 기록을 막지 않도록 기다리지 않고 보낸다. */
+  function notifyStudentRecord(studentId, payload) {
+    if (!studentId || !S.push || !S.push.notifyStudentById) return;
+    S.push.notifyStudentById(studentId, payload)
+      .then((r) => {
+        if (r && r.sent > 0) console.info("[SGMS] 당사자 알림", studentId, r.sent, "대");
+        else console.info("[SGMS] 당사자 알림 건너뜀", studentId, (r && r.code) || "");
+      })
+      .catch((e) => console.info("[SGMS] 당사자 알림 실패", (e && e.message) || e));
+  }
+  function recordPushUrl() {
+    return S.push && S.push.appUrl ? S.push.appUrl("/my-record") : null;
+  }
+
   /* ── 아침선도 기록 (원본 SGMS morning.html 그대로) ────── */
   A["morning-add"] = () => {
     const id = (U.byId("mnId")?.value || "").trim();
@@ -1949,6 +2008,12 @@
     }
     const res = store.morningAdd({ studentId: id, studentName: name, reason, score });
     if (!res.ok) return UI.toast(res.reason, "warn");
+    notifyStudentRecord(res.record.studentId, {
+      title: "아침선도 기록",
+      body: `아침선도 기록이 등록됐어요 · ${res.record.reason} (${res.record.score}점)`,
+      url: recordPushUrl(),
+      tag: "sgms-penalty",
+    });
     S.ui.morningReason = "정복미착용";
     S.app.refresh();
     UI.toast(`${res.record.studentName} · ${res.record.reason} ${res.record.score}점을 기록했어요`);
@@ -1992,6 +2057,14 @@
     /* 기록 한 건에 바로 부여 — 확인 창·대기 단계 없음 */
     const res = store.morningGrantRecord(arg);
     S.app.refresh();
+    if (res.ok) {
+      notifyStudentRecord(res.record.studentId, {
+        title: "벌점 최종 부여",
+        body: `아침선도 벌점 ${res.points}점이 최종 부여됐어요.`,
+        url: recordPushUrl(),
+        tag: "sgms-penalty",
+      });
+    }
     UI.toast(
       res.ok ? `${res.name} · 벌점 ${res.points}점을 부여했어요` : res.reason,
       res.ok ? "ok" : "warn"
@@ -2031,6 +2104,12 @@
     const name = (U.byId("luName")?.value || "").trim();
     const res = store.lunchRegister({ studentId: id, studentName: name });
     if (!res.ok) return UI.toast(res.reason, "warn");
+    notifyStudentRecord(res.entry.studentId, {
+      title: "급식선도 기록",
+      body: `급식선도 1회가 기록됐어요 (현재 누적 ${res.entry.count}회)`,
+      url: recordPushUrl(),
+      tag: "sgms-penalty",
+    });
     S.app.refresh();
     UI.toast(`${res.entry.studentName} · ${res.entry.count}회로 등록했어요`);
   };
@@ -2046,7 +2125,15 @@
     const cur = store.lunchAdjust(arg, 1);
     if (!cur) S.ui.lunchSel = null;
     S.app.refresh();
-    if (cur) UI.toast(`${cur.studentName} · ${cur.count}회`);
+    if (cur) {
+      notifyStudentRecord(arg, {
+        title: "급식선도 기록",
+        body: `급식선도 1회가 기록됐어요 (현재 누적 ${cur.count}회)`,
+        url: recordPushUrl(),
+        tag: "sgms-penalty",
+      });
+      UI.toast(`${cur.studentName} · ${cur.count}회`);
+    }
   };
   A["lunch-minus"] = (arg) => {
     const cur = store.lunchAdjust(arg, -1);
@@ -2065,6 +2152,14 @@
     if (!entry) return;
     const res = store.lunchGrant(arg);
     if (!res.ok) return UI.toast(res.reason, "warn");
+    if (res.record) {
+      notifyStudentRecord(res.record.studentId, {
+        title: "벌점 최종 부여",
+        body: `급식선도 벌점 ${res.penalty}점이 최종 부여됐어요.`,
+        url: recordPushUrl(),
+        tag: "sgms-penalty",
+      });
+    }
     if (res.remain === 0) S.ui.lunchSel = null;
     S.app.refresh();
     UI.toast(`${res.name} · 벌점 ${res.penalty}점을 부여했어요${res.remain ? ` (남은 ${res.remain}회)` : ""}`);
@@ -2419,9 +2514,27 @@
     S.app.refresh();
     UI.toast("임시 저장했어요");
   };
-  A["proposal-print"] = () => {
+  /* 인쇄 / PDF — 화면 전체가 아니라 「프로젝트 기획안」 한 장만 A4로 인쇄한다.
+     체육대회 보고서·결재함과 같은 방식(is-print-doc + doc-print-sheet)을 쓴다.
+     작성 중이면 아직 저장하지 않은 입력값도 그대로 반영한다. */
+  A["proposal-print"] = (arg) => {
+    const route = S.router.parse();
+    const id = arg || (/^pl/.test(route.tab || "") ? route.tab : "");
+    if (!id) return UI.toast("인쇄할 기획서를 찾을 수 없어요", "warn");
+    const p = store.proposal(id);
+    if (!p) return UI.toast("기획서를 찾을 수 없어요", "warn");
+    /* 화면에 작성 중인 양식이 있으면 그 값을 먼저 저장해 문서에 넣는다 */
+    let form = null;
+    if (U.byId("pfTitle")) {
+      const typed = readProposalForm();
+      if (typed.title) {
+        form = typed;
+        store.saveProposal(id, typed);
+      }
+    }
+    openDocPrintSheet("proposal", id, form);
     UI.toast("인쇄 창에서 'PDF로 저장'을 고르면 파일로 받을 수 있어요");
-    setTimeout(() => window.print(), 150);
+    setTimeout(() => A["doc-print-run"](), 350);
   };
   /* 기획안 문서(.doc) 내려받기 — 승인 완료(잠금) 상태에서도 받을 수 있다. */
   A["proposal-doc"] = (arg) => {
@@ -2430,20 +2543,26 @@
     S.exportProposalDoc(p);
     UI.toast("기획안 문서(.doc)를 내려받았어요");
   };
-  /* 문서 한 장 인쇄 — 결재함처럼 그 문서 화면이 아닌 곳에서도 같은 서식으로 인쇄한다. */
-  const openDocPrintSheet = (kind, id) => {
+  /* 문서 한 장 인쇄 — 결재함처럼 그 문서 화면이 아닌 곳에서도 같은 서식으로 인쇄한다.
+     form 을 넘기면 저장 전 입력값도 반영한다(기획안 작성 화면의 인쇄 / PDF). */
+  const openDocPrintSheet = (kind, id, form) => {
     let title = "";
     let doc = "";
     if (kind === "proposal") {
       const p = store.proposal(id);
       if (!p) return UI.toast("기획서를 찾을 수 없어요", "warn");
       title = p.title;
-      doc = S.proposalDocMarkup(S.proposalDocFields(p));
+      doc = S.proposalDocMarkup(S.proposalDocFields(form ? Object.assign({}, p, form) : p));
     } else if (kind === "order") {
       const rep = store.orderReport(id);
       if (!rep) return UI.toast("예산안을 찾을 수 없어요", "warn");
       title = store.orderTitle(rep);
       doc = S.orderDocMarkup(rep);
+    } else if (kind === "sports") {
+      const rep = store.sportsReport(id);
+      if (!rep) return UI.toast("보고서를 찾을 수 없어요", "warn");
+      title = rep.title || "체육대회 진행 보고서";
+      doc = S.sportsDocMarkup(rep);
     } else return;
     UI.modal({
       title,
@@ -3671,7 +3790,59 @@
   const debouncedCommunity = U.debounce(() => S.app.refresh({ focus: "cmSearch" }), 280);
   const debouncedRoster = U.debounce(() => S.app.refresh({ focus: "rosterSearch" }), 280);
   const debouncedFaq = U.debounce(() => S.app.refresh({ focus: "faqSearch" }), 280);
-  const orderSave = U.debounce(() => store.save(), 500);
+  const orderSave = U.debounce(() => { store.save(); paintSaveState("saved"); }, 500);
+
+  /* ── 문서 자동 저장 ─────────────────────────────────────
+     기획안·체육대회 보고서는 「저장」 버튼 없이 입력이 멈추면 1.2초 뒤 저장한다.
+     예산안은 행이 바뀌는 즉시 상태에 들어가고 orderSave(0.5초)가 Firestore로 보낸다.
+     화면을 다시 그리지 않아 커서·포커스가 유지되고, 바에 「자동 저장됨」으로 상태를 보여 준다. */
+  function docKindNow() {
+    const r = S.router.parse();
+    if (r.name === "dept" && r.param === "planning" && /^pl/.test(r.tab || "")) return { kind: "proposal", id: r.tab };
+    if (r.name === "dept" && r.param === "sports" && r.tab === "report") {
+      const reps = store.sportsReports ? store.sportsReports() : [];
+      const id = S.ui.sportsReportId || (reps[0] && reps[0].id);
+      return id ? { kind: "sports", id } : null;
+    }
+    if (r.name === "dept" && r.param === "budget") {
+      const reps = store.orderReports ? store.orderReports() : [];
+      const id = S.ui.orderReportId || (reps[0] && reps[0].id);
+      return id ? { kind: "order", id } : null;
+    }
+    return null;
+  }
+  function paintSaveState(state) {
+    U.qsa(".doc-save-state").forEach((el) => {
+      el.classList.toggle("is-saving", state === "saving");
+      const dot = el.querySelector(".dot");
+      const text = state === "saving" ? "저장 중…" : "자동 저장됨";
+      el.textContent = text;
+      if (dot) el.prepend(dot);
+      if (dot) el.insertBefore(dot, el.firstChild);
+    });
+  }
+  function saveDocNow() {
+    const t = docKindNow();
+    if (!t) return false;
+    if (t.kind === "proposal") {
+      if (!U.byId("pfTitle")) return false;
+      const form = readProposalForm();
+      if (!form.title) return false;
+      store.saveProposal(t.id, form);
+    } else if (t.kind === "sports") {
+      if (!U.byId("srTitle")) return false;
+      store.saveSportsReport(t.id, readReportForm());
+    } else {
+      store.save();
+    }
+    paintSaveState("saved");
+    return true;
+  }
+  const autoSaveDoc = U.debounce(() => saveDocNow(), 1200);
+  function touchDocSave() {
+    paintSaveState("saving");
+    autoSaveDoc();
+  }
 
   document.addEventListener("input", (e) => {
     const el = e.target;
@@ -3808,6 +3979,29 @@
       const out = document.querySelector(`[data-sr-out="${srKey}"]`);
       if (out) out.textContent = el.value;
     }
+    /* 진행 순서·종목별 운영 계획 — 표의 그 칸만 바로 바뀐다(화면을 다시 그리지 않음) */
+    const sroKey = el.getAttribute?.("data-sro");
+    if (sroKey) {
+      const cell = document.querySelector(`[data-sro-out="${sroKey}"]`);
+      if (cell) cell.textContent = el.value || (sroKey.endsWith("|time") ? "—" : "");
+    }
+    const sreKey = el.getAttribute?.("data-sre");
+    if (sreKey) {
+      const cell = document.querySelector(`[data-sre-out="${sreKey}"]`);
+      if (cell) cell.textContent = el.value;
+    }
+    /* 보고서 일시 — 시작·끝을 고치면 문서의 「일시」가 바로 바뀐다 */
+    if (el.id === "srDate" || el.id === "srEnd") {
+      const kd2 = (v) => {
+        if (!v) return "";
+        const [y, m, d] = String(v).split("-");
+        return `${y}년 ${m}월 ${d}일`;
+      };
+      const a = U.byId("srDate")?.value || "";
+      const b = U.byId("srEnd")?.value || a;
+      const out = document.querySelector('[data-sr-out="period"]');
+      if (out) out.textContent = b && b !== a ? `${kd2(a)} ~ ${kd2(b)}` : kd2(a);
+    }
     const pf = el.getAttribute?.("data-pf");
     if (pf) {
       const kd = (v) => {
@@ -3886,7 +4080,17 @@
           if (sumEl) sumEl.textContent = U.won(store.orderReportTotal(rep));
         }
       }
+      paintSaveState("saving");
       orderSave();
+    }
+
+    /* 기획안 · 체육대회 보고서 — 입력이 멈추면 1.2초 뒤 자동 저장 */
+    if (
+      el.hasAttribute?.("data-pf") || el.hasAttribute?.("data-sr") ||
+      el.hasAttribute?.("data-sro") || el.hasAttribute?.("data-sre") ||
+      el.id === "srDate" || el.id === "srEnd"
+    ) {
+      touchDocSave();
     }
   });
 

@@ -344,6 +344,22 @@
       </button>`;
   };
 
+  /* ── 문서 상단 액션 바 ────────────────────────────────
+     기획안 · 예산안 · 체육대회 보고서가 같은 위치·구성·버튼 크기를 쓴다.
+     [상태 배지] [수정 시각] [안내] ........ [내려받기] [인쇄/PDF] [저장] [선생님께 제출]
+     actions 에는 버튼(h`…`)을 순서대로 넘긴다. */
+  UI.docBar = function ({ badge, meta, hint, actions } = {}) {
+    return h`
+      <div class="srep-bar doc-bar">
+        ${badge || ""}
+        <span class="doc-save-state" title="입력하면 1초 뒤 자동으로 저장됩니다"><span class="dot"></span>자동 저장됨</span>
+        ${meta ? h`<span class="doc-bar-meta">${meta}</span>` : ""}
+        ${hint || ""}
+        <span class="grow"></span>
+        ${actions || ""}
+      </div>`;
+  };
+
   /* ── 로고 ─────────────────────────────────────────────── */
   UI.emblem = function (cls = "") {
     const img = new String(

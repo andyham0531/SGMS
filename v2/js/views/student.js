@@ -577,7 +577,7 @@
                   <span class="dday-num ${U.ddayClass(Math.round((U.startOfDay(e.date) - U.startOfDay(new Date())) / U.DAY))}">${U.dday(e.date)}</span>
                   <span class="dday-body"><b>${e.title}</b><span>${e.type}${e.subject ? " · " + e.subject : ""}</span></span>
                   <button class="todo-check" data-action="dday-toggle" data-arg="${e.id}" aria-label="완료">${icon("check")}</button>
-                </div>`) : `<p class="faint" style="font-size:11.5px">개인 일정을 추가해 보세요.</p>`}
+                </div>`) : h`<p class="faint" style="font-size:11.5px">개인 일정을 추가해 보세요.</p>`}
             </div>
           </section>
           <section class="card">
@@ -602,6 +602,36 @@
   /* ============================================================
      우산 대여
      ============================================================ */
+  /* 반납 독촉 카드 — 선도부·회장단·관리자만 보인다.
+     우산 대여 화면과 선도부 우산 관리가 같은 카드를 쓴다(S.umbRemindCard). */
+  function umbRemindCard() {
+    const targets = S.push && S.push.umbrellaReminderTargets ? S.push.umbrellaReminderTargets() : [];
+    const last = S.push && S.push.umbrellaResult ? S.push.umbrellaResult() : null;
+    const todayResult = last && last.remindedAt === U.ymd(new Date()) ? last : null;
+    const dueCount = targets.filter((t) => t.message.stage === "due").length;
+    const overCount = targets.length - dueCount;
+    const detail = [
+      overCount ? "연체 " + overCount + "건" : "",
+      dueCount ? "반납일 " + dueCount + "건" : "",
+    ].filter(Boolean).join(" · ");
+    return h`
+      <section class="card card-pad umb-remind-card mt-16">
+        <div class="umb-remind-head">
+          <div>
+            <h2 class="section-title">반납 독촉 알림</h2>
+            <div class="sec-sub">오늘 아직 독촉을 보내지 않은 대여 건${targets.length ? " — " + detail : "이 없어요"}</div>
+          </div>
+          <span class="badge ${targets.length ? "badge-warn" : "badge-neutral"}"><span class="dot"></span>${targets.length ? "대상 " + targets.length + "명" : "보낼 대상 없음"}</span>
+        </div>
+        <button class="btn btn-block mt-12" data-action="umb-remind" ${targets.length ? "" : "disabled"}>
+          ${icon("send")} 반납 독촉 알림 보내기${targets.length ? " (" + targets.length + "명)" : ""}
+        </button>
+        <div class="helper mt-8">반납일에는 반납 안내, 연체 1·2일에는 경고, 3일부터는 최종 경고가 가요. 하루 한 번만 보내고, 알림을 안 켜 둔 학생은 건너뛰었다가 다음 날 다시 대상으로 잡아요.</div>
+        ${!targets.length && todayResult ? h`<div class="helper mt-8"><b>오늘 ${todayResult.targets}건 중 ${todayResult.sent}대에 보냈어요</b>${todayResult.skipped ? ` · ${todayResult.skipped}명은 알림 미등록` : ""}</div>` : ""}
+      </section>`;
+  }
+  S.umbRemindCard = umbRemindCard;
+
   S.views.umbrella = function () {
     const stats = store.umbrellaStats();
     const umbrellas = store.umbrellaList();
@@ -684,17 +714,22 @@
         </section>
       </div>
 
+      ${store.canManageUmbrella() ? umbRemindCard() : ""}
+
       <div class="sec-head mt-24">
         <div><h2>우산 보관함</h2><div class="sec-sub">번호를 눌러 상태를 확인하세요. 대여자 이름은 표시하지 않습니다.</div></div>
         <span class="badge badge-neutral">총 ${stats.total}개</span>
       </div>
       <div class="card card-pad">
         <div class="umbrella-grid">
-          ${umbrellas.map((u) => h`
-            <div class="umbrella ${u.status === "rent" ? (u.overdue ? "overdue" : "rented") : ""}">
+          ${umbrellas.map((u) => {
+            const info = store.umbrellaDueInfo(u);
+            return h`
+            <div class="umbrella ${u.status === "rent" ? (info.overdue ? "overdue" : "rented") : ""}">
               <div class="no"><span>${u.number}번</span><span class="dot"></span></div>
-              <div class="st">${u.status === "free" ? "대여 가능" : u.overdue ? "연체 " + u.overdue + "일" : "대여중"}</div>
-            </div>`)}
+              <div class="st">${u.status === "free" ? "대여 가능" : info.overdue ? "연체 " + info.overdue + "일" : "대여중"}</div>
+            </div>`;
+          })}
         </div>
         <div class="umb-legend">
           <span><i class="lg-free"></i>대여 가능</span>
@@ -816,6 +851,9 @@
 
   /* ============================================================
      내 벌점 조회
+     선도 기록은 두 갈래로 보인다.
+      ① 학생회 기록 (선생님 부여 대기) — 아직 settledAt 이 없는 아침선도 기록과 급식선도 누적 횟수
+      ② 선생님 최종 부여 완료 — seondo.records(v2_penalties)에 확정된 벌점
      ============================================================ */
   S.views["my-record"] = function () {
     /* 로그인한 학생이면 자기 기록을 바로 보여 준다(학번을 다시 치지 않아도 된다).
@@ -825,6 +863,12 @@
     const ownOnly = !S.ui.recordResult && !!own;
     const result = S.ui.recordResult || own;
     const student = store.state.student;
+    const umbrella = result ? (result.umbrella || store.umbrellaOf(result.studentId)) : null;
+    const granted = result && Array.isArray(result.records) ? result.records : [];
+    const waiting = result && Array.isArray(result.pending) ? result.pending : [];
+    const lunchNow = result ? Number(result.lunchNow) || 0 : 0;
+    const waitPoints = result ? Number(result.pendingPoints) || 0 : 0;
+    const waitCount = waiting.length + (lunchNow > 0 ? 1 : 0);
     return h`
       ${UI.pageHead({
         eyebrow: "학생 서비스",
@@ -856,30 +900,90 @@
               <div>
                 <div class="kicker">${result.studentId} · ${student.className}</div>
                 <div class="record-name">${result.name}</div>
-                <div class="record-sub">${result.points > 0 ? "벌점 " + result.points + "점" : "벌점 없음"} · 급식 ${result.lunch}회 · 아침 ${result.morning}회</div>
+                <div class="record-sub">${result.points > 0 ? "확정 벌점 " + result.points + "점" : "확정 벌점 없음"} · 대기 ${waitCount}건 · 급식 ${result.lunch}회 · 아침 ${result.morning}회</div>
               </div>
               <div class="record-score ${result.points > 0 ? "has" : ""}">
                 <span class="n">${result.points}</span><span class="l">벌점</span>
               </div>
             </section>
-            <div class="grid grid-3">
-              ${UI.stat({ label: "급식선도", value: result.lunch, unit: "회", sub: "이번 학기" })}
-              ${UI.stat({ label: "아침선도", value: result.morning, unit: "회", sub: "이번 학기" })}
-              ${UI.stat({ label: "우산", value: result.umbrella ? result.umbrella.number + "번" : "없음", sub: result.umbrella ? (result.umbrella.overdue ? "연체 " + result.umbrella.overdue + "일" : "대여중") : "대여 기록 없음", tone: result.umbrella ? "soft-warn" : "" , iconName: "umbrella"})}
+            <div class="grid rec-stats">
+              ${UI.stat({ label: "급식선도 부여", value: result.lunch, unit: "회", sub: "확정된 횟수" })}
+              ${UI.stat({ label: "아침선도 부여", value: result.morning, unit: "회", sub: "확정된 횟수" })}
+              ${UI.stat({ label: "우산", value: umbrella ? umbrella.number + "번" : "없음", sub: umbrella ? (store.umbrellaDueInfo(umbrella).overdue ? "연체 " + store.umbrellaDueInfo(umbrella).overdue + "일" : "대여중") : "대여 기록 없음", tone: umbrella ? "soft-warn" : "" , iconName: "umbrella"})}
             </div>
+
             <section class="card">
-              <div class="card-head"><h2 class="section-title">최근 기록</h2></div>
-              <div class="table-wrap">
-                <table class="table">
-                  <thead><tr><th>날짜</th><th>구분</th><th class="num">횟수</th><th class="num">벌점</th></tr></thead>
+              <div class="card-head">
+                <div>
+                  <h2 class="section-title">선생님 최종 부여 완료</h2>
+                  <div class="section-desc">선생님이 확인해 확정한 벌점입니다. 나이스에 입력되는 기록과 같아요.</div>
+                </div>
+                <span class="badge badge-ok"><span class="dot"></span>${granted.length}건 · ${result.points}점</span>
+              </div>
+              <div class="table-wrap only-wide">
+                <table class="table rec-table">
+                  <thead><tr><th>날짜</th><th>구분</th><th class="num">횟수</th><th class="num">부여 점수</th><th>상태</th></tr></thead>
                   <tbody>
-                    ${result.records.length ? result.records.map((r) => h`
-                      <tr><td>${U.dateLabel(r.date)}</td><td>${r.type}선도</td><td class="num">${r.count}</td><td class="num">${r.points}</td></tr>`)
-                      : h`<tr><td colspan="4" class="muted" style="text-align:center;padding:24px">기록이 없습니다.</td></tr>`}
+                    ${granted.length ? granted.map((r) => h`
+                      <tr>
+                        <td>${U.dateLabel(r.date, true)}</td>
+                        <td>${r.type}선도</td>
+                        <td class="num">${Number(r.count) || 0}</td>
+                        <td class="num t-strong">${Number(r.points) || 0}점</td>
+                        <td><span class="badge badge-ok">최종 부여 완료</span></td>
+                      </tr>`)
+                      : h`<tr><td colspan="5" class="muted" style="text-align:center;padding:24px">아직 선생님이 확정한 벌점이 없어요.</td></tr>`}
                   </tbody>
                 </table>
               </div>
+              <div class="rec-list">
+                ${granted.length ? granted.map((r) => h`
+                  <div class="rec-row">
+                    <div class="main">
+                      <div class="title">${r.type}선도 · ${Number(r.points) || 0}점</div>
+                      <div class="sub">${U.dateLabel(r.date, true)} · ${Number(r.count) || 0}회</div>
+                    </div>
+                    <span class="end"><span class="badge badge-ok">최종 부여 완료</span></span>
+                  </div>`)
+                  : h`<div class="rec-none">${icon("info")}<span>아직 선생님이 확정한 벌점이 없어요.</span></div>`}
+              </div>
             </section>
+
+            <section class="card">
+              <div class="card-head">
+                <div>
+                  <h2 class="section-title">학생회 선도 기록</h2>
+                  <div class="section-desc">선도부가 잡은 기록입니다. 선생님이 확인해 벌점을 부여하기 전까지는 위 「최종 부여 완료」에 들어가지 않아요.</div>
+                </div>
+                <span class="badge badge-warn"><span class="dot"></span>${waitCount ? "부여 대기 " + waitCount + "건" : "대기 없음"}</span>
+              </div>
+              <div class="card-body" style="padding-top:6px">
+                <div class="rec-sub-head">${icon("sun")}아침선도${waiting.length ? h`<span class="badge badge-warn">${waiting.length}건 · 예정 ${waitPoints}점</span>` : ""}</div>
+                ${waiting.length ? waiting.map((r) => h`
+                  <div class="list-row" style="padding:10px 0">
+                    <div class="main">
+                      <div class="title">${r.reason || "아침선도 기록"}</div>
+                      <div class="sub">${U.dateLabel(r.createdAt, true)} · 예정 ${Number(r.score) || 0}점</div>
+                    </div>
+                    <span class="end"><span class="badge badge-warn">선생님 부여 대기</span></span>
+                  </div>`)
+                  : h`<div class="rec-none">${icon("checkCircle")}<span>선생님 부여를 기다리는 아침선도 기록이 없어요.</span></div>`}
+
+                <div class="rec-sub-head mt-16">${icon("meal")}급식선도${lunchNow > 0 ? h`<span class="badge badge-warn">${lunchNow}회 누적</span>` : ""}</div>
+                ${lunchNow > 0 ? h`
+                  <div class="list-row" style="padding:10px 0">
+                    <div class="main">
+                      <div class="title">현재 누적 ${lunchNow}회 · 2회당 1점</div>
+                      <div class="sub">${Math.floor(lunchNow / 2)}점 부여 대상${lunchNow % 2 ? ` · ${lunchNow % 2}회는 남아 다음 기록과 합쳐져요` : ""}</div>
+                    </div>
+                    <span class="end"><span class="badge badge-warn">선생님 부여 대기</span></span>
+                  </div>`
+                  : h`<div class="rec-none">${icon("checkCircle")}<span>선생님 부여를 기다리는 급식선도 누적이 없어요.</span></div>`}
+
+                ${!waitCount ? h`<div class="callout mt-16">${icon("info")}<div>지금은 대기 중인 기록이 없어요. 선도부가 새 기록을 남기면 이 자리에 「선생님 부여 대기」로 보입니다.</div></div>` : ""}
+              </div>
+            </section>
+
             <div class="callout">${icon("info")}<div>기록에 이의가 있으면 선도부(2학년 3반 함석민) 또는 담임 선생님께 알려주세요.</div></div>`}
         </div>
       </div>

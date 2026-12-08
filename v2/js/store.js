@@ -433,18 +433,67 @@
       return [...(state.seondo.umbrellas || [])].sort((a, b) => num(a) - num(b));
     },
     umbrellaStats() {
-      const list = state.seondo.umbrellas;
+      const list = state.seondo.umbrellas || [];
       return {
         total: list.length,
         free: list.filter((u) => u.status === "free").length,
         rented: list.filter((u) => u.status === "rent").length,
-        overdue: list.filter((u) => u.overdue > 0).length,
+        /* 연체는 저장값이 아니라 오늘 날짜로 계산한다(예전에 0으로 남은 값 무시) */
+        overdue: list.filter((u) => u.status === "rent" && this.umbrellaDueInfo(u).overdue > 0).length,
       };
     },
     umbrellaOf(studentId) {
       return state.seondo.umbrellas.find(
         (u) => u.status === "rent" && u.studentId === String(studentId)
       ) || null;
+    },
+    /* 우산 반납 기한 정보 — 오늘 기준 경과일·연체일과 독촉 단계.
+       대여하면 기한은 다음 날(due)이고, 그날까지는 연체 0일이다.
+       · stage "due"   : 빌린 다음 날 — 오늘이 반납일
+       · stage "over1" : 1일 연체 / "over2" : 2일 연체 / "over3" : 3일 이상 연체
+       rentedAt 이 없는 예전 기록은 기한 하루 전을 대여일로 본다(대여=due-1). */
+    umbrellaDueInfo(u) {
+      const blank = { rentedDays: 0, overdue: 0, stage: null, dueAt: null, rentedAtYmd: null };
+      if (!u || u.status !== "rent") return blank;
+      const today = U.startOfDay(new Date());
+      const parse = (ymd, fallback) => {
+        const d = new Date(String(ymd || "") + "T00:00:00");
+        return Number.isFinite(d.getTime()) ? d : fallback;
+      };
+      const dueAt = parse(u.due, U.addDays(today, 1));
+      const overdue = Math.max(0, Math.round((today - dueAt) / U.DAY));
+      const rentedAt = parse(u.rentedAt, U.addDays(dueAt, -1));
+      const rentedDays = Math.max(0, Math.round((today - rentedAt) / U.DAY));
+      let stage = null;
+      if (overdue >= 3) stage = "over3";
+      else if (overdue === 2) stage = "over2";
+      else if (overdue === 1) stage = "over1";
+      else if (rentedDays >= 1) stage = "due";
+      return { rentedDays, overdue, stage, dueAt: U.ymd(dueAt), rentedAtYmd: U.ymd(rentedAt) };
+    },
+    /* 저장된 overdue 값을 오늘 기준으로 다시 계산해 맞춘다.
+       (지금까지는 대여할 때 0으로만 두고 다시 계산하지 않아, 기한이 지나도
+        화면·통계가 계속 「대여중」으로 보였다.) 값이 바뀔 때만 저장한다. */
+    syncUmbrellaOverdue() {
+      let changed = false;
+      (state.seondo.umbrellas || []).forEach((u) => {
+        const info = this.umbrellaDueInfo(u);
+        const next = u.status === "rent" ? info.overdue : 0;
+        if ((Number(u.overdue) || 0) !== next) {
+          u.overdue = next;
+          changed = true;
+        }
+      });
+      if (changed) this.save();
+      return changed;
+    },
+    /* 반납 독촉을 보낼 수 있는 사람 — 선도부·회장단·관리자(선생님 포함).
+       우산 대여 화면의 관리 카드와 선도부 우산 관리가 같은 기준을 쓴다. */
+    canManageUmbrella(user) {
+      const u = user || this.me();
+      if (!u || u.status !== "approved" || u.transferred) return false;
+      if (["admin", "president", "vice"].includes(u.role)) return true;
+      return u.deptId === "seondo";
     },
     /* 우산 대여 — 로그인한 본인의 학번으로만. 다른 학번으로 대신 빌릴 수 없다.
        (화면에서 입력칸을 잠그는 것과 별개로 저장 직전에 한 번 더 확인한다) */
@@ -465,8 +514,10 @@
         status: "rent",
         studentId: id,
         name: this.nameOf(id) || me.name || name || "",
+        rentedAt: U.ymd(new Date()),
         due: U.ymd(due),
         overdue: 0,
+        lastRemindedYmd: null,
       });
       this.save();
       return { ok: true, umbrella: free };
@@ -482,22 +533,39 @@
       }
       const u = this.umbrellaOf(id);
       if (!u) return { ok: false, reason: "대여 중인 우산이 없습니다." };
-      const overdue = Math.max(0, Math.round((U.startOfDay(new Date()) - U.startOfDay(u.due)) / U.DAY));
+      const overdue = this.umbrellaDueInfo(u).overdue;
       this.returnUmbrella(u.number);
       return { ok: true, umbrella: u, overdue };
     },
+    /* 학생 한 명의 벌점 요약 — 「내 벌점」 화면이 쓰는 한 곳.
+       · records(최종 부여 완료) : seondo.records(v2_penalties)에 확정된 벌점
+       · pending(선생님 부여 대기) : 아침선도 기록 중 아직 settledAt 이 없는 것
+       · lunchNow : 급식선도 누적 횟수(2회당 1점) — 아직 부여 전인 대기분
+       같은 학번으로 여러 번 조회해도 항상 같은 기준을 쓰도록 여기서만 계산한다. */
     penaltyOf(studentId) {
       const id = String(studentId || "").trim();
       const name = this.nameOf(id);
       if (!name) return null;
-      const records = state.seondo.records.filter((r) => r.studentId === id);
+      const records = (state.seondo.records || [])
+        .filter((r) => String(r.studentId || "").trim() === id)
+        .sort((a, b) => String(b.date || "").localeCompare(String(a.date || ""))
+          || String(b.createdAt || "").localeCompare(String(a.createdAt || "")));
+      const pending = (state.seondo.morningRecords || [])
+        .filter((r) => String(r.studentId || "").trim() === id && !r.settledAt)
+        .sort((a, b) => String(b.createdAt || "").localeCompare(String(a.createdAt || "")));
+      const lunchNow = this.lunchEntry(id);
+      const lunchNowCount = lunchNow ? Number(lunchNow.count) || 0 : 0;
       return {
         name,
         studentId: id,
         lunch: U.sum(records.filter((r) => r.type === "급식"), (r) => r.count),
         morning: U.sum(records.filter((r) => r.type === "아침"), (r) => r.count),
         points: U.sum(records, (r) => r.points),
-        records: records.slice(0, 6),
+        records,
+        pending,
+        pendingPoints: U.sum(pending, (r) => r.score),
+        lunchNow: lunchNowCount,
+        lunchNowAt: lunchNow ? lunchNow.lastAt || null : null,
       };
     },
     addAsk({ category, question, grade }) {
@@ -994,7 +1062,10 @@
     returnUmbrella(number) {
       const u = state.seondo.umbrellas.find((x) => x.number === number);
       if (!u) return;
-      Object.assign(u, { status: "free", studentId: null, name: null, due: null, overdue: 0 });
+      Object.assign(u, {
+        status: "free", studentId: null, name: null, due: null, rentedAt: null,
+        overdue: 0, lastRemindedYmd: null, lastRemindStatus: null,
+      });
       this.save();
     },
 

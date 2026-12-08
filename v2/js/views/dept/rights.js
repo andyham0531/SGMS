@@ -43,7 +43,7 @@
                         <span class="cm-nick">${icon("user")} ${p.nick}</span>
                         <span class="badge badge-neutral">${p.category}</span>
                         <span class="badge badge-danger">신고 ${p.reports}회</span>
-                        ${p.hidden ? `<span class="badge badge-warn">숨김</span>` : ""}
+                        ${p.hidden ? h`<span class="badge badge-warn">숨김</span>` : ""}
                         <span class="cm-time">${U.relative(p.at)}</span>
                       </div>
                       <p class="mod-body">${p.body}</p>
@@ -52,7 +52,7 @@
                         ${editable ? h`
                           <button class="btn btn-secondary btn-sm" data-action="moderate" data-arg="${p.id}|dismiss">신고 반려</button>
                           <button class="btn btn-secondary btn-sm" data-action="moderate" data-arg="${p.id}|${p.hidden ? "show" : "hide"}">${p.hidden ? "다시 표시" : "숨김"}</button>
-                          <button class="btn btn-danger btn-sm" data-action="moderate" data-arg="${p.id}|delete">삭제</button>` : `<span class="faint" style="font-size:11px">읽기 전용</span>`}
+                          <button class="btn btn-danger btn-sm" data-action="moderate" data-arg="${p.id}|delete">삭제</button>` : h`<span class="faint" style="font-size:11px">읽기 전용</span>`}
                       </div>
                     </div>`) : UI.empty("checkCircle", "신고된 글이 없어요", "신고가 접수되면 이곳에 표시됩니다.")}
                 </div>
