@@ -113,6 +113,10 @@
        다른 화면으로 넘어갔을 때 이전 화면의 창이 그대로 덮여 있던 문제. */
     if (!sameRoute && lastRouteRaw !== null && UI.isModalOpen()) UI.closeAll();
 
+    /* 가입이 거부된(rejected) 계정 — 앱 전체를 막지는 않는다. 홈·급식·시간표·학사일정·공지 같은
+       공개 화면은 그대로 쓰고, 우산·인권 Ask·커뮤니티처럼 승인된 재학생만 쓰는 기능만
+       각 화면에서 rejectedScreen 으로 막는다(views/community.js·views/student.js). */
+
     /* 선생님은 앱을 열자마자 학생 홈이 아니라 선생님 홈에서 시작한다. */
     if (route.name === "home" && store.isTeacher() && me && me.status === "approved") {
       S.router.go("teacher-home", { replace: true });
@@ -1259,6 +1263,63 @@
     S.ui.signupVerification = null;
     S.app.refresh();
   };
+  /* ── 거부된 계정의 재신청 ─────────────────────────────── */
+  A["reapply-open"] = () => {
+    S.ui.reapplyPhoto = null;
+    S.ui.reapplyFill = null;
+    S.views.reapplyModal();
+  };
+  A["reapply-photo-remove"] = () => {
+    S.ui.reapplyPhoto = null;
+    S.views.reapplyModal();
+  };
+  A["reapply-submit"] = async () => {
+    const me = store.me();
+    if (!me || me.status !== "rejected") {
+      UI.closeAll();
+      return;
+    }
+    const name = (U.byId("reapplyName")?.value || "").trim();
+    const note = (U.byId("reapplyNote")?.value || "").trim();
+    const deptSel = U.byId("reapplyDept");
+    const photo = S.ui.reapplyPhoto;
+    const errBox = U.byId("reapplyError");
+    const fail = (msg) => { if (errBox) errBox.textContent = msg; };
+    const isTeacher = me.signupRole === "teacher";
+    fail("");
+    if (!name) return fail("이름을 입력해 주세요.");
+    if (!isTeacher && !photo && !me.verification?.photo) {
+      return fail("학생증(리로스쿨) 사진을 다시 등록해 주세요.");
+    }
+    const btn = document.querySelector('[data-action="reapply-submit"]');
+    if (btn) { btn.disabled = true; btn.textContent = "보내는 중…"; }
+    try {
+      await store.reapply({
+        name,
+        note,
+        requestedDept: deptSel ? (deptSel.value || null) : null,
+        verification: photo ? {
+          type: "idcard",
+          photo: photo.dataUrl,
+          uploadedAt: new Date().toISOString(),
+          purged: false,
+          fileName: photo.name || "camera.jpg",
+          size: photo.bytes,
+        } : null,
+      });
+      S.ui.reapplyPhoto = null;
+      S.ui.reapplyFill = null;
+      UI.closeAll();
+      UI.toast("재신청을 접수했어요 · 학생회 승인을 기다려 주세요");
+      S.app.refresh();
+    } catch (err) {
+      const code = err && (err.code || "");
+      fail(/permission/i.test(code) || /permission/i.test((err && err.message) || "")
+        ? "재신청을 저장하지 못했어요. 잠시 후 다시 시도하거나 학생회에 알려 주세요."
+        : (S.db && S.db.errorMessage ? S.db.errorMessage(err) : "재신청을 보내지 못했어요."));
+      if (btn) { btn.disabled = false; btn.textContent = "재신청 보내기"; }
+    }
+  };
   A["terms-open"] = (arg) => S.views.termsModal(arg);
   A["agree-toggle"] = (arg, el) => {
     captureSignupDraft();
@@ -1387,6 +1448,7 @@
 
   function goAfterLogin() {
     const me = store.me();
+    /* 거부된 계정도 홈은 열린다 — 우산·인권 Ask·커뮤니티만 각 화면에서 막는다. */
     if (me && me.status === "pending") S.router.go("pending");
     /* 선생님은 학생 홈·학생회 홈 대신 선생님 전용 홈으로 바로 들어간다. */
     else if (me && store.isTeacher()) S.router.go(S.ui.nextRoute || "teacher-home");
@@ -1503,21 +1565,87 @@
 
     const btn = document.querySelector('[data-form="signup"] button[type="submit"]');
     if (btn) { btn.disabled = true; btn.textContent = "신청 중…"; }
+    const clearDraft = () => {
+      S.ui.signupDraft = null;
+      S.ui.signupVerification = null;
+      S.ui.signupAgree = {};
+      S.ui.signupCouncil = false;
+      S.ui.signupType = "student";
+    };
+    const verification = isTeacher ? null : {
+      type: "idcard",
+      photo: v.dataUrl,
+      uploadedAt: new Date().toISOString(),
+      purged: false,
+      fileName: v.name || "camera.jpg",
+      size: v.bytes,
+    };
     try {
       /* 1) Firebase Auth 계정 생성 (재학생: 학번 → 내부 이메일 / 선생님: 실제 이메일)
-            이전에 계정만 만들고 신청서를 못 남긴 경우에는 같은 비밀번호로 로그인해 이어서 진행한다. */
+            이 학번·이메일로 이미 Auth 계정이 있으면(예전에 거부됐거나 계정만 남은 경우)
+            그 계정으로 로그인해 신청서만 다시 낸다.
+            → 같은 학번이면 정말 그 사람이 다시 가입 신청할 수 있어야 한다. */
       const loginKey = isTeacher ? email : d.studentId;
+      let existing = null;
       try {
         await withTimeout(S.db.signUp(loginKey, d.pw), 20000, "auth/timeout");
       } catch (e) {
         if (e && e.code === "auth/email-already-in-use") {
-          await withTimeout(S.db.signIn(loginKey, d.pw), 20000, "auth/timeout");
+          try {
+            await withTimeout(S.db.signIn(loginKey, d.pw), 20000, "auth/timeout");
+          } catch (e2) {
+            /* 계정은 있는데 비밀번호가 다르다 — 클라이언트 SDK로는 남의 Auth 계정을 지울 수 없다.
+               그때 쓴 비밀번호를 알아야 이어갈 수 있으므로 아래에서 그대로 알린다. */
+            throw Object.assign(new Error("signup/id-taken"), { code: "auth/id-taken" });
+          }
           await withTimeout(S.db.afterAuth ? S.db.afterAuth() : Promise.resolve(), 8000, "auth/data-timeout").catch(() => {});
+          existing = store.me();
+          /* 로그인은 됐는데 명단이 아직 안 들어온 경우 — 한 번 더 읽어 보고 판단한다. */
+          if (!existing && S.db.reload) {
+            await S.db.reload().catch(() => {});
+            existing = store.me();
+          }
         } else {
           throw e;
         }
       }
-      /* 2) 가입 신청서(v2_users) 저장 — 학생회면 승인 대기 큐로, 선생님도 승인 대기로 */
+
+      /* 2) 이미 신청서가 남아 있는 학번 — 거부된 계정이면 ‘재신청’으로 받는다.
+            status 는 본인이 바꿀 수 없으므로(보안 규칙) 신청서 내용과 신청 시각만 새로 쓰고,
+            승인·거부는 학생회·선생님이 다시 본다. */
+      if (existing && existing.status === "rejected") {
+        await withTimeout(store.reapply({
+          name: d.name,
+          note: "",
+          requestedDept: isTeacher ? null : (council ? d.deptId : null),
+          verification,
+        }), 15000, "auth/signup-timeout");
+        clearDraft();
+        pushApproval({
+          title: "🔁 [재신청]",
+          body: `${d.name} 님이 거부 후 다시 가입 신청했어요.`,
+          tag: "sgms-signup",
+        });
+        S.router.go("home");
+        UI.toast(`${d.name}님, 재신청을 접수했어요 · 승인되면 우산·인권 Ask·커뮤니티가 열려요`);
+        S.app.refresh();
+        return;
+      }
+      /* 이미 승인됐거나 승인을 기다리는 계정 — 새로 신청할 것이 없다. */
+      if (existing) {
+        clearDraft();
+        if (existing.status === "approved") {
+          goAfterLogin();
+          UI.toast("이미 가입된 계정이에요 · 그대로 로그인됐어요");
+        } else {
+          S.router.go("pending");
+          UI.toast("이미 가입 신청한 학번이에요 · 승인을 기다리는 중이에요");
+        }
+        S.app.refresh();
+        return;
+      }
+
+      /* 3) 신청서가 없는 학번 — 정상 접수 (학생회면 승인 대기 큐로, 선생님도 승인 대기로) */
       await withTimeout(store.apply({
         name: d.name,
         studentId: isTeacher ? "" : d.studentId,
@@ -1527,22 +1655,11 @@
            학교 소속 부서(학생부·교무부 등)를 글자 그대로 남겨 승인 때 확인한다. */
         deptId: isTeacher ? null : (council ? d.deptId : null),
         schoolDept: isTeacher ? teacherDept : "",
-        verification: isTeacher ? null : {
-          type: "idcard",
-          photo: v.dataUrl,
-          uploadedAt: new Date().toISOString(),
-          purged: false,
-          fileName: v.name || "camera.jpg",
-          size: v.bytes,
-        },
+        verification,
         note: "",
       }), 15000, "auth/signup-timeout");
       const applied = store.me();
-      S.ui.signupDraft = null;
-      S.ui.signupVerification = null;
-      S.ui.signupAgree = {};
-      S.ui.signupCouncil = false;
-      S.ui.signupType = "student";
+      clearDraft();
       if (applied && applied.status !== "approved") {
         pushApproval({
           title: "👤 [가입 신청]",
@@ -1561,11 +1678,17 @@
       }
       S.app.refresh();
     } catch (err) {
-      const msg = S.db.errorMessage(err);
-      setFormError("signupError", msg);
-      /* 이미 Auth 계정만 남은 경우 안내 */
-      if (err && err.code === "auth/email-already-in-use") {
-        setFormError("signupError", msg + (isTeacher ? " 비밀번호를 잊었다면 로그인 화면의 ‘비밀번호를 잊었어요’에서 재설정할 수 있어요." : " 비밀번호를 잊었다면 담당 선생님께 알려 주세요."));
+      const code = err && err.code;
+      if (code === "auth/id-taken") {
+        setFormError("signupError", isTeacher
+          ? "이 이메일로 이미 가입한 계정이 있어요. 그때 쓴 비밀번호를 넣으면 이어서 다시 신청됩니다. 비밀번호를 잊었다면 로그인 화면의 ‘비밀번호를 잊었어요’로 재설정해 주세요."
+          : "이 학번으로 이미 신청한 계정이 있어요. 그때 쓴 비밀번호와 같아야 이어서 다시 신청할 수 있습니다. 비밀번호를 모르면 학생회에 알려 주세요 — 거부된 계정을 정리한 뒤 다시 가입할 수 있어요.");
+      } else {
+        const msg = S.db.errorMessage(err);
+        setFormError("signupError", msg);
+        if (code === "auth/email-already-in-use") {
+          setFormError("signupError", msg + (isTeacher ? " 비밀번호를 잊었다면 로그인 화면의 ‘비밀번호를 잊었어요’에서 재설정할 수 있어요." : " 비밀번호를 잊었다면 담당 선생님께 알려 주세요."));
+        }
       }
     } finally {
       const b = document.querySelector('[data-form="signup"] button[type="submit"]');
@@ -4684,6 +4807,36 @@
         .then((v) => {
           S.ui.signupVerification = v;
           S.app.refresh();
+          UI.toast(`학생증 사진을 ${U.bytesLabel(v.bytes)}로 준비했어요`);
+        })
+        .catch((err) => UI.toast(err.message, "warn"));
+      el.value = "";
+      return;
+    }
+    if (el.id === "reapplyPhotoCam" || el.id === "reapplyPhotoFile") {
+      const file = el.files?.[0];
+      if (!file) return;
+      const nameInput = U.byId("reapplyName");
+      const noteInput = U.byId("reapplyNote");
+      const deptInput = U.byId("reapplyDept");
+      /* 모달을 다시 그리기 전에 지금 적은 값을 기억해 둔다. */
+      S.ui.reapplyFill = {
+        name: nameInput ? nameInput.value : undefined,
+        note: noteInput ? noteInput.value : undefined,
+        dept: deptInput ? deptInput.value : undefined,
+      };
+      UI.toast("사진을 준비하는 중이에요…");
+      U.compressImage(file, { max: 1000, quality: 0.62 })
+        .then((v) => {
+          if (v.bytes > 350 * 1024) {
+            return U.shrinkDataUrl(v.dataUrl, { max: 900, targetBytes: 340 * 1024 }).then((small) => ({ ...v, ...small }));
+          }
+          return v;
+        })
+        .then((v) => {
+          S.ui.reapplyPhoto = v;
+          UI.closeAll();
+          S.views.reapplyModal();
           UI.toast(`학생증 사진을 ${U.bytesLabel(v.bytes)}로 준비했어요`);
         })
         .catch((err) => UI.toast(err.message, "warn"));

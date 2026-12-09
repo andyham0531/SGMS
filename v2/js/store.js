@@ -196,6 +196,54 @@
     isRejected() {
       return this.me()?.status === "rejected";
     },
+    /* 거부된 계정이 다시 신청했는지 — 거부 시각보다 신청 시각이 뒤면 재신청으로 본다.
+       본인은 status 를 바꿀 수 없으므로(보안 규칙) status 는 rejected 그대로 두고,
+       신청서 내용과 appliedAt 만 새로 쓰는 방식이다. */
+    isReapplied(user) {
+      const u = user || this.me();
+      if (!u || u.status !== "rejected" || !u.appliedAt || !u.rejectedAt) return false;
+      const applied = Date.parse(u.appliedAt);
+      const rejected = Date.parse(u.rejectedAt);
+      return Number.isFinite(applied) && Number.isFinite(rejected) && applied > rejected;
+    },
+    /* 거부된 뒤 다시 신청한 계정 — 승인 화면의 검토 큐에 다시 올린다. */
+    reapplyQueue() {
+      return state.users.filter((u) => u.status === "rejected" && !u.transferred && this.isReapplied(u));
+    },
+    /* 가입이 거부된 본인의 재신청 — 거부 사유를 확인한 뒤 신청서(사진·부서·이름)를 새로 낸다.
+       승인·거부는 그대로 학생회·선생님이 하고, 승인되면 바로 들어올 수 있다. */
+    async reapply(payload = {}) {
+      const me = this.me();
+      if (!me || me.status !== "rejected") return null;
+      const isTeacher = me.signupRole === "teacher";
+      const patch = {
+        name: String(payload.name || me.name || "").trim(),
+        appliedAt: new Date().toISOString(),
+        note: String(payload.note || "").trim(),
+      };
+      if (!isTeacher) {
+        /* 사진은 두 모양으로 들어온다 — 신청 폼은 압축 결과({dataUrl,bytes,name}),
+           저장된 문서는 {photo,size,fileName}. 둘 다 받아 문서 모양으로 맞춘다. */
+        const src = payload.verification || me.verification;
+        patch.verification = src ? {
+          type: src.type || "idcard",
+          photo: src.photo || src.dataUrl || null,
+          fileName: src.fileName || src.name || "camera.jpg",
+          size: src.size != null ? src.size : src.bytes,
+          uploadedAt: new Date().toISOString(),
+          purged: false,
+        } : null;
+        patch.requestedDept = payload.requestedDept || null;
+        patch.signupRole = me.signupRole || "student";
+      }
+      if (S.db && S.db.reapplyMyApplication) {
+        await S.db.reapplyMyApplication(patch);
+      }
+      Object.assign(me, patch);
+      state.users = state.users.map((u) => (u.id === me.id ? Object.assign({}, u, patch) : u));
+      this.rememberMe(this.me());
+      return this.me();
+    },
     /* 승인 권한 — 전교회장 · 7개 부서장(부장단) · 선생님.
        차장·임원·일반 학생은 승인할 수 없다. */
     canApprove() {

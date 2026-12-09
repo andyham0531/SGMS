@@ -635,6 +635,8 @@
     const umbrellas = store.umbrellaList();
     /* 대여는 로그인한 본인 학번으로만 — 입력칸을 미리 채우고 고칠 수 없게 둔다. */
     const me = store.me();
+    /* 가입이 거부된 계정은 우산 대여를 쓸 수 없다 — 거부 안내와 재신청만 보여 준다. */
+    if (me && me.status === "rejected") return S.views.rejectedScreen();
     const mine = me && me.status === "approved" ? String(me.studentId || "").trim() : "";
     const myName = mine ? (store.nameOf(mine) || me.name || "") : "";
     const canReturnOthers = !!mine && store.roleKind(me) === "council";
@@ -743,6 +745,8 @@
      ============================================================ */
   S.views.ask = function () {
     const me = store.me();
+    /* 가입이 거부된 계정은 인권 Ask 를 쓸 수 없다 — 거부 안내와 재신청만 보여 준다. */
+    if (me && me.status === "rejected") return S.views.rejectedScreen();
     const asks = store.state.rights.asks || [];
     /* 답변이 달린 질문은 상태값과 상관없이 보여 준다 — 학생과 선생님 화면의 건수가 달라지지 않게. */
     const answered = asks.filter((a) => String(a.answer || "").trim());

@@ -57,6 +57,10 @@
      목록
      ============================================================ */
   S.views.community = function () {
+    /* 가입이 거부된 계정은 커뮤니티(목록·글쓰기·댓글·좋아요)를 쓸 수 없다.
+       승인된 재학생만 쓰는 공간이라, 거부 안내와 재신청만 보여 준다. */
+    const meC = store.me();
+    if (meC && meC.status === "rejected") return S.views.rejectedScreen();
     const cat = S.ui.communityCat || "전체";
     const q = (S.ui.communityQuery || "").trim().toLowerCase();
     const all = store.visiblePosts();
@@ -99,6 +103,9 @@
      상세
      ============================================================ */
   S.views.communityPost = function (id) {
+    /* 거부된 계정은 글 상세(댓글·좋아요·신고)도 열리지 않는다. */
+    const meC = store.me();
+    if (meC && meC.status === "rejected") return S.views.rejectedScreen();
     const p = store.post(id);
     if (!p) {
       return h`${UI.pageHead({ title: "글을 찾을 수 없어요" })}

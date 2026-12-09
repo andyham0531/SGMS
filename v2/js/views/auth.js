@@ -395,21 +395,149 @@
 
   S.views.rejectedScreen = function () {
     const me = store.me();
+    if (!me) return "";
+    /* 승인된 계정이 이 화면을 직접 열었다면 거부 화면을 보여 줄 이유가 없다. */
+    if (me.status === "approved") return "";
     const isTeacher = me?.signupRole === "teacher";
+    const reapplied = store.isReapplied(me);
+    const dept = store.dept(me.requestedDept || me.deptId);
+    const v = me.verification;
+    const reason = me?.rejectReason || (isTeacher
+      ? "이메일과 이름을 다시 확인해 주세요. 학교 이메일로 다시 신청하거나 학생회에 문의해 주세요."
+      : "촬영한 학생증 사진과 학번을 다시 확인해 주세요.");
+    /* 앱 안 화면(커뮤니티·인권 Ask·우산)에서 부를 때는 셸 안에 들어가는 카드로,
+       #/login 주소로 들어왔을 때는 로그인 페이지 모양(authShell)으로 그린다. */
+    const route = S.router.parse();
+    const inApp = !["login", "welcome", "pending"].includes(route.name);
+    if (inApp) {
+      return h`
+        ${UI.pageHead({ eyebrow: "가입", title: "가입이 승인되지 않았어요", sub: "재학생 인증이 거부된 계정이에요." })}
+        <div class="card card-pad">
+          ${UI.empty("lock", isTeacher ? "선생님 가입이 승인되지 않았어요" : "재학생 인증이 승인되지 않았어요",
+            `${reason} · 우산 대여·인권 Ask·커뮤니티는 승인된 재학생만 쓸 수 있어요.`,
+            h`<div class="row gap-8" style="justify-content:center;flex-wrap:wrap">
+              <button class="btn" data-action="reapply-open">${reapplied ? "재신청 내용 고치기" : "다시 신청하기"}</button>
+              <a class="btn btn-secondary" href="#/home">학생 홈으로</a>
+            </div>`)}
+        </div>
+        ${reapplied ? h`<div class="callout mt-12">${icon("clock")}<div>${me.appliedAt ? U.relative(me.appliedAt) : ""} 다시 신청했어요 · 학생회 승인을 기다리는 중이에요.</div></div>` : ""}`;
+    }
     return authShell(h`
       ${steps(1, isTeacher ? "teacher" : "student")}
       <div class="pending-card">
         <div class="pending-icon" style="background:var(--danger-soft);color:var(--danger)">${icon("alert")}</div>
         <div class="pending-title">${isTeacher ? "선생님 가입이 승인되지 않았어요" : "재학생 인증이 승인되지 않았어요"}</div>
-        <p class="pending-desc">${me?.rejectReason || (isTeacher
-          ? "이메일과 이름을 다시 확인해 주세요. 학교 이메일로 다시 신청하거나 학생회에 문의해 주세요."
-          : "촬영한 학생증 사진과 학번을 다시 확인해 주세요.")}</p>
+        <p class="pending-desc">${reason}</p>
+
+        ${reapplied ? h`
+          <div class="pending-note" style="display:flex;gap:6px;justify-content:center;align-items:center">
+            ${icon("clock")} ${me.appliedAt ? U.relative(me.appliedAt) : ""} 다시 신청했어요 · 학생회 승인을 기다리는 중이에요.
+          </div>` : ""}
+
+        <div class="pending-info">
+          <dl>
+            <dt>이름</dt><dd>${me.name || "—"}</dd>
+            ${isTeacher
+              ? h`<dt>이메일</dt><dd>${me.email || me.authEmail || "—"}</dd>`
+              : h`<dt>학번</dt><dd>${me.studentId || "—"}</dd>
+                <dt>학생회</dt><dd>${me.signupRole === "council" && dept ? dept.name : "해당 없음 (일반 학생)"}</dd>`}
+            <dt>거부 시각</dt><dd>${me.rejectedAt ? U.dateLabel(me.rejectedAt) + " " + U.timeLabel(me.rejectedAt) : "—"}</dd>
+            ${me.reviewedBy ? h`<dt>처리</dt><dd>${me.reviewedBy}</dd>` : ""}
+            ${isTeacher ? "" : h`<dt>인증 사진</dt><dd>${v?.photo ? (reapplied ? "다시 제출함 (검토 중)" : "제출된 사진 있음") : "없음 · 재신청하려면 다시 등록"}</dd>`}
+          </dl>
+        </div>
+
+        ${(!isTeacher && v?.photo) ? h`
+          <div class="pending-photo">
+            <img src="${v.photo}" alt="제출한 학생증 사진">
+            <span class="badge badge-warn">${reapplied ? "재검토 중" : "거부됨"}</span>
+          </div>` : ""}
+
+        <div class="pending-note">${reapplied
+          ? "학생회가 다시 확인하면 바로 들어올 수 있어요. 그 전까지 우산·인권 Ask·커뮤니티는 쓸 수 없어요."
+          : "사진이나 이름을 고쳐 다시 신청하거나, 학생회에 문의해 주세요. 우산·인권 Ask·커뮤니티는 승인된 재학생만 쓸 수 있어요."}</div>
+
         <div class="auth-form-actions">
-          <a class="btn btn-secondary" href="#/home">학생 홈</a>
-          <button class="btn" data-action="logout">다른 계정으로 로그인</button>
+          <button class="btn" data-action="reapply-open">${reapplied ? "재신청 내용 고치기" : "다시 신청하기"}</button>
+          <a class="btn btn-secondary" href="#/home">학생 홈으로</a>
+          <button class="btn btn-ghost" data-action="logout">다른 계정으로 로그인</button>
         </div>
       </div>
     `);
+  };
+
+  /* ── 재신청 ───────────────────────────────────────────────
+     거부된 계정은 status 를 스스로 바꿀 수 없다(보안 규칙). 그래서 신청서 내용과
+     신청 시각만 새로 내고, 승인·거부는 학생회·선생님이 그대로 본다. */
+  S.views.reapplyModal = function () {
+    const me = store.me();
+    if (!me || me.status !== "rejected") return;
+    const isTeacher = me.signupRole === "teacher";
+    const depts = (store.state.departments || []).slice();
+    const photo = S.ui.reapplyPhoto || null;
+    /* 사진을 올리며 모달을 다시 그릴 때 적어 둔 값이 날아가지 않게 채워 둔다. */
+    const fill = S.ui.reapplyFill || {};
+    const nameVal = fill.name != null ? fill.name : (me.name || "");
+    const noteVal = fill.note != null ? fill.note : (me.note || "");
+    const picked = fill.dept != null ? fill.dept : (me.requestedDept || "");
+    const canPhoto = !isTeacher;
+    UI.modal({
+      title: "다시 신청하기",
+      desc: isTeacher
+        ? "이름과 메모를 새로 적어 다시 신청하면 회장단·선생님이 확인합니다."
+        : "학생증 사진과 이름을 다시 확인해 올려 주세요. 학생회가 확인하면 바로 들어올 수 있어요.",
+      size: "modal-lg",
+      body: h`
+        ${me.rejectReason ? h`<div class="callout">${icon("alert")}<div>이전 신청이 거부된 사유 — <b>${me.rejectReason}</b></div></div>` : ""}
+        <div class="field">
+          <label class="label" for="reapplyName">이름</label>
+          <input class="input" id="reapplyName" autocomplete="name" value="${nameVal}" placeholder="이름">
+        </div>
+        ${isTeacher
+          ? h`<div class="field"><label class="label">이메일</label><div class="class-readout">${me.email || me.authEmail || "—"}</div></div>`
+          : h`<div class="field"><label class="label">학번</label><div class="class-readout">${me.studentId || "—"}</div></div>`}
+        ${canPhoto ? h`
+          <div class="verify-box">
+            ${photo ? h`
+              <div class="verify-preview">
+                <img src="${photo.dataUrl}" alt="학생증 사진">
+                <div class="vp-meta">
+                  <div class="strong" style="font-size:12.5px">학생증 · 리로스쿨</div>
+                  <div class="faint" style="font-size:11px">${photo.width}×${photo.height} · ${U.bytesLabel(photo.bytes)}</div>
+                  <span class="badge badge-ok mt-4">등록 완료</span>
+                </div>
+                <button type="button" class="icon-btn" data-action="reapply-photo-remove" aria-label="사진 다시 등록">${icon("x")}</button>
+              </div>` : h`
+              <div class="verify-drop">
+                <span class="t">📸 학생증(리로스쿨) 사진 다시 등록</span>
+                <span class="s">거부 사유를 확인하고, 이름·학번이 잘 보이는 사진으로 올려 주세요</span>
+                <div class="row gap-8 mt-12" style="justify-content:center;flex-wrap:wrap">
+                  <label class="btn btn-secondary btn-sm" for="reapplyPhotoCam">${icon("camera")} 카메라로 촬영</label>
+                  <label class="btn btn-secondary btn-sm" for="reapplyPhotoFile">${icon("image")} 사진 첨부</label>
+                </div>
+                <input type="file" id="reapplyPhotoCam" accept="image/*" capture="environment" hidden data-action="reapply-photo">
+                <input type="file" id="reapplyPhotoFile" accept="image/*" hidden data-action="reapply-photo">
+              </div>`}
+            ${(me.verification?.photo && !photo) ? h`
+              <div class="helper mt-8">이전에 낸 사진이 있어요. 사진을 새로 올리지 않으면 그 사진으로 다시 심사해요.</div>` : ""}
+          </div>` : ""}
+        ${isTeacher ? "" : h`
+          <div class="field mt-8">
+            <label class="label" for="reapplyDept">학생회 소속 (선택)</label>
+            <select class="select" id="reapplyDept">
+              <option value="">해당 없음 (일반 학생)</option>
+              ${depts.map((d) => h`<option value="${d.id}" ${picked === d.id ? "selected" : ""}>${d.name}</option>`)}
+            </select>
+          </div>`}
+        <div class="field">
+          <label class="label" for="reapplyNote">하고 싶은 말 (선택)</label>
+          <textarea class="textarea" id="reapplyNote" style="min-height:72px" placeholder="예: 학생증 사진이 흐려서 다시 올렸어요.">${noteVal}</textarea>
+        </div>
+        <div class="login-error" id="reapplyError" role="alert"></div>`,
+      footer: h`
+        <button class="btn btn-secondary" data-modal-close="1">취소</button>
+        <button class="btn" data-action="reapply-submit">재신청 보내기</button>`,
+    });
   };
 
   /* ============================================================

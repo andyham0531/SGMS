@@ -873,6 +873,28 @@
     return (appState.users || []).find((u) => u.id === user.uid) || rec;
   }
 
+  /* ── 가입 거부된 본인의 재신청 ────────────────────────────
+     · status·role 은 본인이 바꿀 수 없다(승인은 학생회·선생님 몫). 그래서 재신청은
+       ‘거부된 신청서를 새 내용으로 다시 내는’ 것으로 처리한다 — 신청 시각(appliedAt)이
+       거부 시각(rejectedAt)보다 뒤면 재신청으로 보고, 승인 화면이 다시 검토 큐에 올린다.
+     · Firestore 보안 규칙(v2_users self-update)이 본인에게 열어 둔 항목만 merge 로 쓴다.
+       목록에 없는 키를 넣으면 쓰기 전체가 거부되므로 여기서 한 번 더 걸러 낸다. */
+  const SELF_APPLY_KEYS = ["name", "studentId", "appliedAt", "verification", "requestedDept", "signupRole", "note"];
+  async function reapplyMyApplication(patch) {
+    if (!FB.fs || !user) return { ok: false, code: "no-auth" };
+    const body = {};
+    SELF_APPLY_KEYS.forEach((k) => { if (patch && patch[k] !== undefined) body[k] = patch[k]; });
+    if (!Object.keys(body).length) return { ok: false, code: "empty" };
+    const ref = FB.api.doc(FB.fs, "v2_users", user.uid);
+    await FB.api.setDoc(ref, clean(body), { merge: true });
+    const row = (appState.users || []).find((u) => u.id === user.uid);
+    if (row) Object.assign(row, body);
+    /* 방금 쓴 값은 이미 Firestore에 있으니, 다음 저장(flush)이 같은 문서를 다시 쓰지 않게 맞춰 둔다. */
+    if (mirror.users !== undefined) mirror.users = jstr(appState.users);
+    raws.users = clone(appState.users);
+    return { ok: true };
+  }
+
   /* ── 푸시 구독 (v2_users/{uid}.pushSubs) ────────────────
      · 본인 문서에서 'pushSubs' 필드만 바꾼다(보안 규칙 self-update 허용 키).
        merge 쓰기라 이름·권한 등 다른 필드는 건드리지 않는다.
@@ -963,6 +985,7 @@
 
     signIn, signUp, sendPasswordReset,
     savePushSub, removePushSub,
+    reapplyMyApplication,
     signInWithFallback,
     resolveAuthEmail,
     saveLoginAliases,

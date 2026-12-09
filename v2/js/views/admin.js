@@ -68,6 +68,7 @@
           : UI.avatar(u, "avatar-lg")}
         <div class="approval-main">
           <div class="approval-name">${u.name}
+            ${store.isReapplied(u) ? h`<span class="badge badge-danger">재신청</span>` : ""}
             ${isTeacher
               ? h`<span class="badge badge-info">교사 신청</span>`
               : h`<span class="faint" style="font-weight:400;font-size:11px">${[u.studentId, cls].filter(Boolean).join(" · ")}</span>${v?.type ? h`<span class="badge badge-neutral">${v.type === "idcard" ? "학생증" : "리로스쿨"}</span>` : ""}`}
@@ -79,6 +80,7 @@
               : h`${u.signupRole === "council" ? h`학생회 <b>${dept?.name || "미지정"}</b>` : "일반 학생"}`}</span><span class="dot-sep">·</span>
             <span>${U.relative(u.appliedAt)} 신청</span>
           </div>
+          ${store.isReapplied(u) ? h`<div class="approval-note">이전에 거부된 신청을 고쳐 다시 냈어요${u.rejectReason ? ` · 거부 사유: ${u.rejectReason}` : ""}</div>` : ""}
           ${u.note ? h`<div class="approval-note">“${u.note}”</div>` : ""}
           ${rosterCheckBlock(u)}
           <div class="verify-line">${isTeacher
@@ -103,9 +105,12 @@
     const me = store.me();
     const st = store.state;
     const pending = store.pendingUsers();
+    /* 거부 뒤 다시 신청한 계정도 다시 검토 큐에 올린다(본인은 status 를 바꿀 수 없어 rejected 그대로). */
+    const reaffirmed = store.reapplyQueue().filter((u) => !pending.some((p) => p.id === u.id));
+    const reviewQueue = [...reaffirmed, ...pending];
     const members = store.directory();
     const tabs = [
-      { id: "approvals", label: "승인 대기", count: pending.length, show: store.canApprove() },
+      { id: "approvals", label: "승인 대기", count: reviewQueue.length, show: store.canApprove() },
       { id: "members", label: "구성원", count: members.length, show: true },
       { id: "years", label: "학년도 · 명렬표", count: null, show: store.canApprove() },
       { id: "submissions", label: "전 부서 제출물", count: store.isExecOfficer() ? store.submissions().length : null, show: store.isExecOfficer() },
@@ -127,7 +132,7 @@
         eyebrow: "학생회 워크스페이스",
         title: "관리자 콘솔",
         sub: "가입 승인과 부서 배정, 학년도 전환, 명렬표를 웹에서 관리합니다.",
-        actions: h`${pending.length ? h`<span class="badge badge-warn">가입 승인 ${pending.length}명</span>` : ""}${store.canReviewPoster() && store.pendingPosters().length ? h`<span class="badge badge-info">선생님 승인 · 포스터 ${store.pendingPosters().length}건</span>` : ""}`,
+        actions: h`${reviewQueue.length ? h`<span class="badge badge-warn">가입 승인 ${reviewQueue.length}명</span>` : ""}${store.canReviewPoster() && store.pendingPosters().length ? h`<span class="badge badge-info">선생님 승인 · 포스터 ${store.pendingPosters().length}건</span>` : ""}`,
       })}
       <div class="tabs mb-20">
         ${tabs.map((t) => h`
@@ -136,7 +141,7 @@
           </a>`)}
       </div>
 
-      ${active === "approvals" ? renderApprovals(pending) : ""}
+      ${active === "approvals" ? renderApprovals(reviewQueue) : ""}
       ${active === "members" ? renderMembers(members) : ""}
       ${active === "years" ? renderYears() : ""}
       ${active === "submissions" && store.isExecOfficer() ? S.views.execSubmissionsPanel({ compact: true }) : ""}

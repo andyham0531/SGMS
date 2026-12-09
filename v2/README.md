@@ -45,6 +45,23 @@ python3 build.py --check   # 번들만 만들고 지문은 그대로
   Firestore `v2_meta/duty` 에 예전 값이 남아 있어도 `store.fixDutyConfig()` 가 불러올 때 맞추고,
   `db.js` 의 `upgradeDutyDoc()` 이 학생회 권한으로 접속할 때 그 항목만 merge 로 고친다(조원 편성은 유지).
 
+## 가입 거부(rejected) 계정 (2026-12-10)
+
+- 거부되어도 **로그인과 앱 사용은 그대로** 합니다. 홈·급식·시간표·학사일정·공지·가정통신문은 열리고,
+  **우산 대여(`#/umbrella`) · 인권 Ask(`#/ask`) · 커뮤니티(`#/community`, 글 상세 포함)** 만
+  `S.views.rejectedScreen()` 으로 막습니다(`views/student.js`·`views/community.js` 의 `me.status === "rejected"` 검사).
+- 거부 안내 화면에서 바로 **재신청**할 수 있습니다(`S.views.reapplyModal`, `store.reapply`).
+  본인은 `status` 를 바꿀 수 없으므로(보안 규칙) 이름·학생증 사진·부서·신청 시각(`appliedAt`)만 merge 로 새로 쓰고,
+  `appliedAt > rejectedAt` 이면 재신청으로 봅니다(`store.isReapplied`).
+  승인 화면(`#/admin/approvals`)의 검토 큐에 `재신청` 배지로 다시 올라옵니다.
+- 같은 학번으로 **회원가입을 다시 시도**해도 막히지 않습니다 — 이미 Auth 계정이 있으면 그 계정으로 로그인해
+  재신청으로 접수합니다(`app.js doSignup`). 승인·대기 중인 계정이면 새로 쓰지 않고 그대로 안내합니다.
+- **한계**: 그 학번의 Firebase Auth 비밀번호를 모르면 본인 확인이 불가능합니다(클라이언트 SDK로는 남의 Auth 계정을
+  지울 수 없고, Spark 요금제에는 Admin SDK·Cloud Functions 가 없습니다). 이때는 Firebase 콘솔 → Authentication 에서
+  그 계정을 지운 뒤 다시 가입하게 합니다. 선생님(실제 이메일)은 로그인 화면의 ‘비밀번호를 잊었어요’로 재설정할 수 있습니다.
+- 서버(보안 규칙)는 아직 `v2_posts` 쓰기를 `signedIn()` 만 봅니다 — 화면 차단은 앱 안에서만 적용되므로,
+  규칙까지 막으려면 `approved()` 로 바꿔 콘솔에 게시해야 합니다(이번 수정에는 규칙 변경 없음).
+
 ## 주의
 
 - `v2_channels`·`v2_meta` 같은 Firestore `v2_*` 데이터는 지우거나 덮어쓰지 않습니다.
