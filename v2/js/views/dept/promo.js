@@ -9,6 +9,21 @@
   const h = U.html;
   const icon = S.icon;
 
+  /* 공식 채널 — 2026-12-09에 학생회가 알려 준 실제 주소.
+     팔로워·구독자·영상 수는 앱이 알 수 없으므로 숫자를 적지 않고 주소만 둔다. */
+  const PROMO_CH = {
+    instagram: {
+      handle: "@seoul.art.high",
+      url: "https://www.instagram.com/seoul.art.high",
+      host: "instagram.com",
+    },
+    youtube: {
+      name: "유튜브 공식 채널",
+      url: "https://youtube.com/channel/UC9siqwm_MpthRpB6rgQdb2w",
+      host: "youtube.com",
+    },
+  };
+
   const DOW = ["일", "월", "화", "수", "목", "금", "토"];
   const STAGES = [
     { id: "plan", label: "기획" },
@@ -226,16 +241,16 @@
       if (tab === "youtube") {
         return h`
           <div class="grid grid-2">
-            <div class="channel-card">
+            <a class="channel-card" href="${PROMO_CH.instagram.url}" target="_blank" rel="noopener noreferrer" title="${PROMO_CH.instagram.url}">
               <span class="channel-ic ig">${icon("instagram")}</span>
-              <div class="m"><div class="n">@sahs.council</div><div class="s">인스타그램 · 팔로워 2,104</div></div>
-              <span class="badge badge-ok">운영 중</span>
-            </div>
-            <div class="channel-card">
+              <div class="m"><div class="n">${PROMO_CH.instagram.handle}</div><div class="s">인스타그램 · ${PROMO_CH.instagram.host}</div></div>
+              <span class="channel-go">열기${icon("external")}</span>
+            </a>
+            <a class="channel-card" href="${PROMO_CH.youtube.url}" target="_blank" rel="noopener noreferrer" title="${PROMO_CH.youtube.url}">
               <span class="channel-ic yt">${icon("youtube")}</span>
-              <div class="m"><div class="n">서울미고 학생회</div><div class="s">유튜브 · 구독자 1,248 · 영상 48개</div></div>
-              <span class="badge badge-ok">운영 중</span>
-            </div>
+              <div class="m"><div class="n">${PROMO_CH.youtube.name}</div><div class="s">유튜브 · ${PROMO_CH.youtube.host}</div></div>
+              <span class="channel-go">열기${icon("external")}</span>
+            </a>
           </div>
 
           <div class="sec-head mt-24">
@@ -271,7 +286,7 @@
 
           <div class="grid grid-2 mt-16">
             <div class="card card-pad">
-              <div class="sec-head"><h2>이번 달 업로드</h2><span class="badge badge-info">12월</span></div>
+              <div class="sec-head"><h2>이번 달 업로드</h2><span class="badge badge-info">${now.getMonth() + 1}월</span></div>
               <div class="stack-16">
                 ${posts.filter((p) => p.channel === "yt").slice(0, 4).map((p) => h`
                   <div class="row gap-10" style="justify-content:space-between">
@@ -355,10 +370,19 @@
 
             <section class="card card-pad">
               <div class="kicker">채널 현황</div>
-              <div class="stack-16 mt-8">
-                ${UI.kv("인스타그램", "팔로워 2,104 · 이번 달 6건")}
-                ${UI.kv("유튜브", "구독자 1,248 · 영상 48개")}
-                ${UI.kv("이번 주 게시", posts.filter((p) => p.status === "published").length + "건 완료")}
+              <div class="mt-8">
+                <a class="ch-link" href="${PROMO_CH.instagram.url}" target="_blank" rel="noopener noreferrer" title="${PROMO_CH.instagram.url}">
+                  <span class="ch-ic ig">${icon("instagram")}</span>
+                  <div class="ch-m"><div class="ch-n">${PROMO_CH.instagram.handle}</div><div class="ch-s">인스타그램</div></div>
+                  ${icon("external")}
+                </a>
+                <a class="ch-link" href="${PROMO_CH.youtube.url}" target="_blank" rel="noopener noreferrer" title="${PROMO_CH.youtube.url}">
+                  <span class="ch-ic yt">${icon("youtube")}</span>
+                  <div class="ch-m"><div class="ch-n">${PROMO_CH.youtube.name}</div><div class="ch-s">${PROMO_CH.youtube.host}</div></div>
+                  ${icon("external")}
+                </a>
+                <div class="ch-div"></div>
+                ${UI.kv("이번 주 게시", weekPosts.length ? weekPosts.length + "건 예정" : "예정 없음")}
               </div>
               <a class="btn btn-secondary btn-sm btn-block mt-12" href="#/dept/promo/channels">유튜브 제작 보기</a>
             </section>
