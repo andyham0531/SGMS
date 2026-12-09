@@ -7457,10 +7457,6 @@
           </span>
           ${icon("chevronUp")}
         </button>
-        <div class="mode-chip">
-          <span class="left"><span class="mode-dot"></span>Firebase 실시간</span>
-          <button type="button" data-action="mode-info">상태</button>
-        </div>
       </div>`;
   }
 
