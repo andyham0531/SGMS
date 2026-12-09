@@ -3341,9 +3341,11 @@ body.council-mode .switch[aria-checked="true"] { background: #4d5798; }
 body.council-mode .badge-info { background: #2a3169; color: #c8cff8; }
 body.council-mode .badge-neutral { background: #262c5c; color: #b7bfe5; }
 body.council-mode .badge-dept { background: #2a3169; color: #c8cff8; }
-/* 어두운 프레임 위 카드 밖 안내문(callout)은 바탕이 밝으므로 글자를 진하게 */
-body.council-mode .callout { color: #2f333f; }
-body.council-mode .callout b { color: #191c26; }
+/* 어두운 프레임 위 카드 밖 안내문(callout) — 바탕이 어두우므로 토큰 글자색을 따른다.
+   카드 안에서는 카드가 밝은 토큰으로 되돌리므로 그대로 진한 글자가 된다. */
+body.council-mode .callout { color: var(--ink-2); }
+body.council-mode .callout b { color: var(--ink); }
+body.council-mode .callout svg { color: var(--brand-700); }
 
 /* 어두운 프레임 위 교표는 흰색으로 뒤집어 또렷하게 */
 body.council-mode .brand-mark img,
