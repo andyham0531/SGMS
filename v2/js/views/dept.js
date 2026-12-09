@@ -41,6 +41,7 @@
     budget: [
       { id: "workspace", label: "물품 주문 보고서 · 예산 작성", desc: "기획안에 연결해 주문서와 예산을 한 화면에서", icon: "wallet" },
       { id: "summary", label: "예산 합산 · 집행 현황", desc: "모든 행사 예산을 합쳐 총 예산과 잔액 보기", icon: "chart" },
+      { id: "expenses", label: "집행 내역", desc: "예산안에 담긴 품목별 지출 기록을 보고 CSV로 내보내기", icon: "list" },
     ],
     arts: [
       { id: "posters", label: "포스터 업로드 · 승인 요청", desc: "시안을 올리고 부장단·선생님께 승인 요청", icon: "palette" },
@@ -68,7 +69,7 @@
     seondo: { duty: "duty", morning: "morning", records: "today", umbrella: "umbrella" },
     rights: { ask: "board", community: "moderation", faq: "faq" },
     promo: { compose: "compose", posters: "posters", channels: "youtube", calendar: "calendar" },
-    budget: { workspace: "workspace", summary: "summary" },
+    budget: { workspace: "workspace", summary: "summary", expenses: "expenses" },
     arts: { posters: "posters", minutes: "minutes" },
     planning: { write: "write", list: "list" },
     sports: { report: "report", bracket: "master", schedule: "timeline" },

@@ -342,6 +342,110 @@
   S.summaryRows = summaryRows;
   S.summaryCsv = summaryCsv;
 
+  /* 예산 합산표 — 앱 화면을 통째로 인쇄하지 않고, 이 표 한 장만 A4 문서로 인쇄한다. */
+  function summaryDocMarkup() {
+    const total = store.budgetTotal();
+    const rows = summaryRows();
+    const spent = rows.reduce((n, x) => n + x.sum, 0);
+    const items = rows.reduce((n, x) => n + x.items, 0);
+    const year = store.state.budget?.year || new Date().getFullYear();
+    const pct = total > 0 ? Math.round((spent / total) * 100) : 0;
+    return h`
+      <div class="bud-doc" id="budgetSummaryDoc">
+        <div class="bud-doc-head">
+          <div class="bud-doc-school">서울미술고등학교 학생회 · 총무부</div>
+          <h1 class="bud-doc-title">${year}학년도 학생회 예산 합산표</h1>
+          <div class="bud-doc-sub">물품 주문 보고서 ${rows.length}건 · 품목 ${items}개 · ${U.dateLabel(new Date(), true)} 기준</div>
+        </div>
+        <table class="bud-doc-sum">
+          <thead><tr><th>총 예산</th><th>누적 사용액</th><th>남은 잔액</th><th>집행률</th></tr></thead>
+          <tbody><tr>
+            <td>${numText(total)}원</td>
+            <td>${numText(spent)}원</td>
+            <td>${numText(total - spent)}원</td>
+            <td>${pct}%</td>
+          </tr></tbody>
+        </table>
+        <table class="bud-doc-table">
+          <thead><tr><th class="c" style="width:34px">no.</th><th>행사 · 보고서</th><th>연결 기획안</th><th class="num" style="width:46px">품목</th><th class="num" style="width:96px">총액(원)</th><th class="c" style="width:66px">상태</th></tr></thead>
+          <tbody>
+            ${rows.length
+              ? rows.map((x, i) => {
+                  const [label] = orderStatusOf(x.rep);
+                  return h`<tr>
+                    <td class="c">${i + 1}</td>
+                    <td>${store.orderTitle(x.rep)}</td>
+                    <td>${x.proposal ? x.proposal.title : "미연결"}</td>
+                    <td class="num">${x.items}</td>
+                    <td class="num">${numText(x.sum)}</td>
+                    <td class="c">${label}</td>
+                  </tr>`;
+                })
+              : h`<tr><td colspan="6" class="c">아직 작성한 예산안이 없습니다.</td></tr>`}
+          </tbody>
+          <tfoot>
+            <tr>
+              <td colspan="3" class="c">합계</td>
+              <td class="num">${items}</td>
+              <td class="num">${numText(spent)}</td>
+              <td></td>
+            </tr>
+          </tfoot>
+        </table>
+        <div class="bud-doc-foot">서울미술고등학교 학생회 총무부</div>
+      </div>`;
+  }
+  S.summaryDocMarkup = summaryDocMarkup;
+
+  /* 집행 내역 — 실제로 남은 두 갈래를 한 목록으로 모은다.
+     ① 따로 남긴 지출 기록(budget.expenses) ② 예산안(물품 주문 보고서)에 담긴 품목 */
+  function expenseRows() {
+    const out = [];
+    (store.state.budget?.expenses || []).forEach((e) => {
+      const ev = store.budgetEvent(e.eventId);
+      out.push({
+        date: e.date || "",
+        event: ev?.name || "행사 미지정",
+        label: e.label || "-",
+        kind: e.receipt === false ? "지출 · 영수증 없음" : "지출 기록",
+        by: store.user(e.byId)?.name || "-",
+        amount: Number(e.amount) || 0,
+      });
+    });
+    store.orderReports().forEach((rep) => {
+      const stLabel = store.submissionStatus("order", store.orderStatus(rep))[0];
+      const date = rep.submittedAt || rep.updatedAt || rep.createdAt || "";
+      (rep.rows || []).forEach((r) => {
+        out.push({
+          date,
+          event: store.orderTitle(rep),
+          label: [r.name, r.option].filter(Boolean).join(" · ") || "-",
+          kind: `예산안 · ${stLabel}`,
+          by: store.user(rep.ownerId)?.name || "총무부",
+          amount: store.orderRowTotal(r),
+        });
+      });
+    });
+    return out.sort((a, b) => String(b.date).localeCompare(String(a.date)));
+  }
+  S.budgetExpenseRows = expenseRows;
+
+  /* 집행 내역 CSV — 엑셀에서 바로 열리도록 UTF-8 BOM · 쉼표 구분 · 숫자는 서식 없이. */
+  function expenseCsv(rows) {
+    const list = rows || expenseRows();
+    const cell = (v) => {
+      const t = v == null ? "" : String(v);
+      return /[",\r\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t;
+    };
+    const year = store.state.budget?.year || new Date().getFullYear();
+    const lines = [`${year}학년도 학생회 집행 내역`];
+    lines.push(["날짜", "행사", "내용", "구분", "담당", "금액(원)"].map(cell).join(","));
+    list.forEach((r) => lines.push([r.date ? U.ymd(r.date) : "", r.event, r.label, r.kind, r.by, r.amount].map(cell).join(",")));
+    lines.push(["합계", "", "", "", "", list.reduce((n, r) => n + r.amount, 0)].map(cell).join(","));
+    return "\uFEFF" + lines.join("\r\n") + "\r\n";
+  }
+  S.budgetExpenseCsv = expenseCsv;
+
   /* 행사 목록이 아직 없는(빈 DB) 상태에서도 화면이 열리도록 항상 배열로 다룬다. */
   const eventsOf = () => (Array.isArray(store.state.budget?.events) ? store.state.budget.events : []);
 
@@ -474,7 +578,7 @@
             hint: stHint ? h`<span class="doc-bar-hint">${icon(st === "approved" ? "lock" : "info")}<span>${stHint}</span></span>` : "",
             actions: h`
               <button class="btn btn-secondary btn-sm" data-action="order-csv" data-arg="${selected.id}">${icon("download")} 엑셀 (CSV)</button>
-              <button class="btn btn-secondary btn-sm" data-action="order-print">${icon("file")} 인쇄 / PDF</button>
+              <button class="btn btn-secondary btn-sm" data-action="order-print" data-arg="${selected.id}">${icon("file")} 인쇄 / PDF</button>
               ${canEdit && (st === "draft" || st === "revision")
                 ? h`<button class="btn btn-sm" data-action="order-submit" data-arg="${selected.id}">${icon("send")} ${st === "revision" ? "다시 제출" : "선생님께 제출"}</button>`
                 : ""}`,
@@ -532,27 +636,41 @@
       }
 
       if (tab === "expenses") {
+        const rows = expenseRows();
+        const sum = rows.reduce((n, r) => n + r.amount, 0);
         return h`
-          <div class="sec-head"><div><h2>집행 내역</h2><div class="sec-sub">영수증과 함께 남는 예산 사용 기록</div></div><button class="btn btn-secondary btn-sm" data-action="budget-export">${icon("download")} 내보내기</button></div>
+          <div class="bud-sum-head">
+            <div>
+              <span class="badge badge-info">집행 내역</span>
+              <div class="bud-sum-sub">예산안에 담긴 품목 ${rows.length}건 · 합계 ${U.won(sum)}원</div>
+            </div>
+            <div class="row gap-6" style="flex-wrap:wrap">
+              <button class="btn btn-secondary btn-sm" data-action="budget-export" ${rows.length ? "" : "disabled"}>${icon("download")} 내보내기</button>
+              <a class="btn btn-sm" href="#/dept/budget/summary">${icon("chart")} 예산 합산</a>
+            </div>
+          </div>
           <div class="card table-wrap">
             <table class="table">
-              <thead><tr><th>날짜</th><th>행사</th><th>내용</th><th>담당</th><th class="num">금액</th><th></th></tr></thead>
+              <thead><tr><th>날짜</th><th>행사</th><th>내용</th><th>구분</th><th class="num">금액</th></tr></thead>
               <tbody>
-                ${[...(store.state.budget.expenses || [])].sort((a, b) => new Date(b.date) - new Date(a.date)).map((e) => {
-                  const ev = store.budgetEvent(e.eventId);
-                  return h`
+                ${rows.length
+                  ? rows.map((r) => h`
                     <tr>
-                      <td>${U.dateLabel(e.date)}</td>
-                      <td class="t-strong">${ev?.name || "—"}</td>
-                      <td>${e.label}</td>
-                      <td>${store.user(e.byId)?.name || "—"}</td>
-                      <td class="num">${UI.money(e.amount)}</td>
-                      <td class="num"><span class="badge badge-ok">영수증</span></td>
-                    </tr>`;
-                })}
+                      <td>${U.dateLabel(r.date)}</td>
+                      <td class="t-strong">${r.event}</td>
+                      <td>${r.label}</td>
+                      <td><span class="badge badge-neutral">${r.kind}</span></td>
+                      <td class="num">${UI.money(r.amount)}</td>
+                    </tr>`)
+                  : h`<tr><td colspan="5" style="padding:18px"><span class="faint">아직 남긴 집행 기록이 없어요. 예산안에 품목을 담으면 날짜·행사·금액별로 여기에 모입니다.</span></td></tr>`}
               </tbody>
+              ${rows.length ? h`<tfoot><tr>
+                <td class="t-strong" colspan="4">합계</td>
+                <td class="num t-strong">${UI.money(sum)}</td>
+              </tr></tfoot>` : ""}
             </table>
           </div>
+          <div class="callout mt-16">${icon("info")}<div>예산안(물품 주문 보고서)의 품목과 따로 남긴 지출 기록을 날짜순으로 모은 목록입니다. 인쇄가 필요하면 <a class="sec-link" href="#/dept/budget/summary">예산 합산</a>에서 인쇄 / PDF를 쓰세요.</div></div>
         `;
       }
 

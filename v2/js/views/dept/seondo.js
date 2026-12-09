@@ -127,7 +127,6 @@
             <section class="card">
               <div class="card-head">
                 <div><h2 class="section-title">이번 주 근무표</h2><div class="section-desc">${S.duty.weekLabel(week)}</div></div>
-                <button class="btn btn-secondary btn-sm" data-action="duty-export">내려받기</button>
               </div>
               <div class="table-wrap duty-table-wrap">
               <table class="table duty-table">

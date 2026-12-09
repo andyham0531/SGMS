@@ -438,13 +438,13 @@
       </article>`;
   }
 
-  /* ③ 포스터 — 처리 완료된 포스터 한 줄 */
+  /* ③ 포스터 — 처리 완료된 포스터 한 줄. 문예부·홍보부 화면처럼 실제 포스터 썸네일을 함께 보여 준다. */
   function posterReviewRow(p) {
     const author = store.user(p.requestedBy || p.designerId);
     const ok = p.status === "approved" || p.status === "final";
     return h`
       <div class="list-row review-row">
-        <span class="mini-dept-ic" style="width:30px;height:30px" data-dept="arts">${icon("palette")}</span>
+        <span class="review-poster-thumb">${p.image ? h`<img src="${p.image}" alt="${p.title || "포스터"} 썸네일">` : (S.posterArt ? S.posterArt(p) : h`<span class="review-poster-none">${icon("palette")}</span>`)}</span>
         <div class="main">
           <div class="title">${p.title || "이름 없는 포스터"}</div>
           <div class="sub">${[p.event || "행사 미지정", author?.name || "—", p.reviewedAt ? U.relative(p.reviewedAt) + " 결재" : ""].filter(Boolean).join(" · ")}</div>

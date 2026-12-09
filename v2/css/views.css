@@ -1416,6 +1416,16 @@
 }
 .mini-dept-ic svg { width: 17px; height: 17px; }
 
+/* 결재함 포스터 한 줄 — 문예부·홍보부 화면과 같은 실제 포스터 썸네일 */
+.review-poster-thumb {
+  width: 34px; height: 44px; flex: none; border-radius: 6px; overflow: hidden;
+  background: var(--surface-3); display: grid; place-items: center;
+}
+.review-poster-thumb img,
+.review-poster-thumb svg { width: 100%; height: 100%; object-fit: cover; display: block; }
+.review-poster-none { display: grid; place-items: center; color: var(--gray-40); }
+.review-poster-none svg { width: 16px; height: 16px; }
+
 .council-cta {
   display: flex; align-items: center; gap: 16px;
   padding: 18px 20px;
@@ -3755,6 +3765,24 @@ body.council-mode .ch-chip.is-role { background: #32387a; border-color: #32387a;
 .bud-sum-table td, .bud-sum-table th { vertical-align: middle; }
 .bud-sum-table tbody tr:hover { background: var(--surface-2); }
 
+/* 예산 합산표 인쇄 문서 — A4 한 장 */
+.bud-doc { background: #fff; color: #14161f; padding: 2px 0; }
+.bud-doc-head { text-align: center; padding-bottom: 10px; margin-bottom: 14px; border-bottom: 1.5px solid #14161f; }
+.bud-doc-school { font-size: 10.5px; letter-spacing: 0.18em; color: #4a4f63; }
+.bud-doc-title { margin: 5px 0 3px; font-size: 19px; font-weight: 800; letter-spacing: -0.02em; color: #14161f; }
+.bud-doc-sub { font-size: 11px; color: #5a5f70; }
+.bud-doc-sum, .bud-doc-table { width: 100%; border-collapse: collapse; font-size: 11.5px; }
+.bud-doc-sum { margin-bottom: 14px; }
+.bud-doc-sum th, .bud-doc-sum td { border: 1px solid #9aa0b0; padding: 6px 8px; text-align: center; }
+.bud-doc-sum th { background: #f1f3f9; font-size: 10.5px; color: #3a3f52; font-weight: 700; }
+.bud-doc-sum td { font-size: 13px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.bud-doc-table th, .bud-doc-table td { border: 1px solid #9aa0b0; padding: 6px 8px; vertical-align: middle; }
+.bud-doc-table th { background: #f1f3f9; font-size: 10.5px; font-weight: 700; color: #3a3f52; }
+.bud-doc-table .c { text-align: center; }
+.bud-doc-table .num { text-align: right; font-variant-numeric: tabular-nums; }
+.bud-doc-table tfoot td { background: #f7f8fc; font-weight: 700; }
+.bud-doc-foot { margin-top: 16px; text-align: center; font-size: 11px; letter-spacing: 0.08em; color: #4a4f63; }
+
 @media (max-width: 640px) {
   .bud-sum-stats { grid-template-columns: minmax(0, 1fr); }
   .bud-sum-stat b { font-size: 17px; }
@@ -4466,6 +4494,11 @@ body.council-mode .ch-chip.is-role { background: #32387a; border-color: #32387a;
   body.is-print-poster #app { display: none !important; }
   body.is-print-poster .sidebar, body.is-print-poster .topbar, body.is-print-poster .subbar { display: none !important; }
   body.is-print-poster .modal-scrim { display: none !important; }
+  /* 모달 등장 애니메이션(pop-in: opacity 0 → 1)이 인쇄할 때 시작 상태로 잡혀
+     종이에 아무것도 안 찍히던 문제 — 인쇄에서는 애니메이션·변형을 끈다. */
+  body.is-print-poster .modal-root, body.is-print-poster .modal {
+    animation: none !important; transform: none !important;
+  }
   body.is-print-poster .modal-root { position: static !important; }
   body.is-print-poster .modal { box-shadow: none !important; border: 0 !important; max-width: 190mm; margin: 0 auto; }
   body.is-print-poster .modal-head, body.is-print-poster .modal-foot { display: none !important; }
@@ -4478,6 +4511,11 @@ body.council-mode .ch-chip.is-role { background: #32387a; border-color: #32387a;
   html, body { background: #fff !important; }
   body.is-print-doc #app, body.is-print-doc .site-footer, body.is-print-doc .bottom-nav, body.is-print-doc .toast-root { display: none !important; }
   body.is-print-doc .modal-scrim { display: none !important; }
+  /* 인쇄 스냅샷이 모달 등장 애니메이션의 시작 상태(opacity 0)를 잡아
+     흰 종이만 나오던 문제 — 인쇄에서는 애니메이션·변형을 끈다. */
+  body.is-print-doc .modal-root, body.is-print-doc .modal {
+    animation: none !important; transform: none !important;
+  }
   body.is-print-doc .modal-root { position: static !important; }
   body.is-print-doc .modal {
     box-shadow: none !important; border: 0 !important; border-radius: 0 !important;
@@ -4505,6 +4543,12 @@ body.council-mode .ch-chip.is-role { background: #32387a; border-color: #32387a;
   body.is-print-doc .orpt-tablescroll { overflow: visible !important; }
   body.is-print-doc .orpt { box-shadow: none !important; border: 0 !important; padding: 0 !important; }
   body.is-print-doc .orpt-table { min-width: 0 !important; }
+  /* 예산 합산표 — 화면 장식 없이 검은 테두리 표만 */
+  body.is-print-doc .bud-doc { padding: 0; }
+  body.is-print-doc .bud-doc-sum th, body.is-print-doc .bud-doc-table th { background: #fff !important; }
+  body.is-print-doc .bud-doc-sum th, body.is-print-doc .bud-doc-sum td,
+  body.is-print-doc .bud-doc-table th, body.is-print-doc .bud-doc-table td,
+  body.is-print-doc .bud-doc-table tfoot td { border-color: #000 !important; background: #fff !important; }
 }
 
 /* ── 가입 약관 동의 · 부팅 스플래시 (2026-12-07 실서비스) ───────── */

@@ -114,7 +114,7 @@
                     <div class="doc-meta">
                       <span>${d.size}</span><span class="dot-sep">·</span><span>${store.user(d.ownerId)?.name || ""}</span>
                       <span class="doc-actions">
-                        <button class="btn-icon" style="width:26px;height:26px" data-action="archive-download" data-arg="${d.id}" aria-label="내려받기">${icon("download")}</button>
+                        ${S.archiveHasDownload && S.archiveHasDownload(d) ? h`<button class="btn-icon" style="width:26px;height:26px" data-action="archive-download" data-arg="${d.id}" aria-label="내려받기">${icon("download")}</button>` : h`<span class="faint" style="font-size:10px">파일 없음</span>`}
                         <button class="btn-icon" style="width:26px;height:26px" data-action="archive-info" data-arg="${d.id}" aria-label="정보">${icon("more")}</button>
                       </span>
                     </div>
@@ -143,10 +143,11 @@
             <div class="mt-4">${UI.kv("유형", TYPE[d.type]?.label)}${UI.kv("부서", dept?.name || "공통")}${UI.kv("크기", d.size)}${UI.kv("올린 사람", store.user(d.ownerId)?.name || "—")}${UI.kv("학년도", d.year + "학년도")}</div>
           </div>
         </div>
-        <div class="callout mt-16">${icon("lock")}<div>다운로드 기록은 학생회 운영 로그에 남습니다.</div></div>`,
+        <div class="callout mt-16">${icon("lock")}<div>다운로드 기록은 학생회 운영 로그에 남습니다.</div></div>
+        ${S.archiveHasDownload && S.archiveHasDownload(d) ? "" : h`<div class="callout mt-12">${icon("info")}<div>이 기록에는 내려받을 파일이 없어요. 자료 정보만 아카이브에 남아 있습니다.</div></div>`}`,
       footer: h`
         ${store.canRemoveArchive(d) ? h`<button class="btn btn-ghost btn-sm text-danger" data-action="archive-del" data-arg="${id}">${icon("trash")} 삭제</button>` : ""}
-        <button class="btn btn-secondary" data-modal-close="1">닫기</button><button class="btn" data-action="archive-download" data-arg="${id}">${icon("download")} 내려받기</button>`,
+        <button class="btn btn-secondary" data-modal-close="1">닫기</button>${S.archiveHasDownload && S.archiveHasDownload(d) ? h`<button class="btn" data-action="archive-download" data-arg="${id}">${icon("download")} 내려받기</button>` : ""}`,
     });
   };
 })();

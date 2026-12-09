@@ -39,11 +39,13 @@
   function docFields(p) {
     const owner = store.user(p.ownerId);
     const dept = store.dept(p.deptId) || store.dept("planning");
+    /* 문서에 찍히는 부서명은 그 기획안을 실제로 올린 부서 — 푸터도 같은 이름을 쓴다. */
+    const deptName = dept?.name || "기획부";
     const start = p.eventDate;
     const end = p.endDate || p.eventDate;
     const content = p.sections.content || [p.sections.overview, p.sections.program].filter(Boolean).join("\n\n");
     return {
-      deptName: dept?.id === "planning" ? "기획부" : dept?.name || "기획부",
+      deptName,
       writer: owner?.position || "기획부장",
       teacher: p.teacher || "",
       title: p.title || "",
@@ -54,7 +56,7 @@
       effect: p.sections.effect || "",
       requests: p.sections.requests || "",
       written: kd(p.writtenAt ? U.ymd(p.writtenAt) : U.ymd(new Date())),
-      foot: "서울미술고등학교 기획부",
+      foot: `서울미술고등학교 ${deptName}`,
     };
   }
   S.proposalDocFields = docFields;

@@ -10319,13 +10319,13 @@
       </article>`;
   }
 
-  /* ③ 포스터 — 처리 완료된 포스터 한 줄 */
+  /* ③ 포스터 — 처리 완료된 포스터 한 줄. 문예부·홍보부 화면처럼 실제 포스터 썸네일을 함께 보여 준다. */
   function posterReviewRow(p) {
     const author = store.user(p.requestedBy || p.designerId);
     const ok = p.status === "approved" || p.status === "final";
     return h`
       <div class="list-row review-row">
-        <span class="mini-dept-ic" style="width:30px;height:30px" data-dept="arts">${icon("palette")}</span>
+        <span class="review-poster-thumb">${p.image ? h`<img src="${p.image}" alt="${p.title || "포스터"} 썸네일">` : (S.posterArt ? S.posterArt(p) : h`<span class="review-poster-none">${icon("palette")}</span>`)}</span>
         <div class="main">
           <div class="title">${p.title || "이름 없는 포스터"}</div>
           <div class="sub">${[p.event || "행사 미지정", author?.name || "—", p.reviewedAt ? U.relative(p.reviewedAt) + " 결재" : ""].filter(Boolean).join(" · ")}</div>
@@ -11584,7 +11584,7 @@
                     <div class="doc-meta">
                       <span>${d.size}</span><span class="dot-sep">·</span><span>${store.user(d.ownerId)?.name || ""}</span>
                       <span class="doc-actions">
-                        <button class="btn-icon" style="width:26px;height:26px" data-action="archive-download" data-arg="${d.id}" aria-label="내려받기">${icon("download")}</button>
+                        ${S.archiveHasDownload && S.archiveHasDownload(d) ? h`<button class="btn-icon" style="width:26px;height:26px" data-action="archive-download" data-arg="${d.id}" aria-label="내려받기">${icon("download")}</button>` : h`<span class="faint" style="font-size:10px">파일 없음</span>`}
                         <button class="btn-icon" style="width:26px;height:26px" data-action="archive-info" data-arg="${d.id}" aria-label="정보">${icon("more")}</button>
                       </span>
                     </div>
@@ -11613,10 +11613,11 @@
             <div class="mt-4">${UI.kv("유형", TYPE[d.type]?.label)}${UI.kv("부서", dept?.name || "공통")}${UI.kv("크기", d.size)}${UI.kv("올린 사람", store.user(d.ownerId)?.name || "—")}${UI.kv("학년도", d.year + "학년도")}</div>
           </div>
         </div>
-        <div class="callout mt-16">${icon("lock")}<div>다운로드 기록은 학생회 운영 로그에 남습니다.</div></div>`,
+        <div class="callout mt-16">${icon("lock")}<div>다운로드 기록은 학생회 운영 로그에 남습니다.</div></div>
+        ${S.archiveHasDownload && S.archiveHasDownload(d) ? "" : h`<div class="callout mt-12">${icon("info")}<div>이 기록에는 내려받을 파일이 없어요. 자료 정보만 아카이브에 남아 있습니다.</div></div>`}`,
       footer: h`
         ${store.canRemoveArchive(d) ? h`<button class="btn btn-ghost btn-sm text-danger" data-action="archive-del" data-arg="${id}">${icon("trash")} 삭제</button>` : ""}
-        <button class="btn btn-secondary" data-modal-close="1">닫기</button><button class="btn" data-action="archive-download" data-arg="${id}">${icon("download")} 내려받기</button>`,
+        <button class="btn btn-secondary" data-modal-close="1">닫기</button>${S.archiveHasDownload && S.archiveHasDownload(d) ? h`<button class="btn" data-action="archive-download" data-arg="${id}">${icon("download")} 내려받기</button>` : ""}`,
     });
   };
 })();
@@ -12507,6 +12508,7 @@
     budget: [
       { id: "workspace", label: "물품 주문 보고서 · 예산 작성", desc: "기획안에 연결해 주문서와 예산을 한 화면에서", icon: "wallet" },
       { id: "summary", label: "예산 합산 · 집행 현황", desc: "모든 행사 예산을 합쳐 총 예산과 잔액 보기", icon: "chart" },
+      { id: "expenses", label: "집행 내역", desc: "예산안에 담긴 품목별 지출 기록을 보고 CSV로 내보내기", icon: "list" },
     ],
     arts: [
       { id: "posters", label: "포스터 업로드 · 승인 요청", desc: "시안을 올리고 부장단·선생님께 승인 요청", icon: "palette" },
@@ -12534,7 +12536,7 @@
     seondo: { duty: "duty", morning: "morning", records: "today", umbrella: "umbrella" },
     rights: { ask: "board", community: "moderation", faq: "faq" },
     promo: { compose: "compose", posters: "posters", channels: "youtube", calendar: "calendar" },
-    budget: { workspace: "workspace", summary: "summary" },
+    budget: { workspace: "workspace", summary: "summary", expenses: "expenses" },
     arts: { posters: "posters", minutes: "minutes" },
     planning: { write: "write", list: "list" },
     sports: { report: "report", bracket: "master", schedule: "timeline" },
@@ -12887,7 +12889,6 @@
             <section class="card">
               <div class="card-head">
                 <div><h2 class="section-title">이번 주 근무표</h2><div class="section-desc">${S.duty.weekLabel(week)}</div></div>
-                <button class="btn btn-secondary btn-sm" data-action="duty-export">내려받기</button>
               </div>
               <div class="table-wrap duty-table-wrap">
               <table class="table duty-table">
@@ -14292,6 +14293,110 @@
   S.summaryRows = summaryRows;
   S.summaryCsv = summaryCsv;
 
+  /* 예산 합산표 — 앱 화면을 통째로 인쇄하지 않고, 이 표 한 장만 A4 문서로 인쇄한다. */
+  function summaryDocMarkup() {
+    const total = store.budgetTotal();
+    const rows = summaryRows();
+    const spent = rows.reduce((n, x) => n + x.sum, 0);
+    const items = rows.reduce((n, x) => n + x.items, 0);
+    const year = store.state.budget?.year || new Date().getFullYear();
+    const pct = total > 0 ? Math.round((spent / total) * 100) : 0;
+    return h`
+      <div class="bud-doc" id="budgetSummaryDoc">
+        <div class="bud-doc-head">
+          <div class="bud-doc-school">서울미술고등학교 학생회 · 총무부</div>
+          <h1 class="bud-doc-title">${year}학년도 학생회 예산 합산표</h1>
+          <div class="bud-doc-sub">물품 주문 보고서 ${rows.length}건 · 품목 ${items}개 · ${U.dateLabel(new Date(), true)} 기준</div>
+        </div>
+        <table class="bud-doc-sum">
+          <thead><tr><th>총 예산</th><th>누적 사용액</th><th>남은 잔액</th><th>집행률</th></tr></thead>
+          <tbody><tr>
+            <td>${numText(total)}원</td>
+            <td>${numText(spent)}원</td>
+            <td>${numText(total - spent)}원</td>
+            <td>${pct}%</td>
+          </tr></tbody>
+        </table>
+        <table class="bud-doc-table">
+          <thead><tr><th class="c" style="width:34px">no.</th><th>행사 · 보고서</th><th>연결 기획안</th><th class="num" style="width:46px">품목</th><th class="num" style="width:96px">총액(원)</th><th class="c" style="width:66px">상태</th></tr></thead>
+          <tbody>
+            ${rows.length
+              ? rows.map((x, i) => {
+                  const [label] = orderStatusOf(x.rep);
+                  return h`<tr>
+                    <td class="c">${i + 1}</td>
+                    <td>${store.orderTitle(x.rep)}</td>
+                    <td>${x.proposal ? x.proposal.title : "미연결"}</td>
+                    <td class="num">${x.items}</td>
+                    <td class="num">${numText(x.sum)}</td>
+                    <td class="c">${label}</td>
+                  </tr>`;
+                })
+              : h`<tr><td colspan="6" class="c">아직 작성한 예산안이 없습니다.</td></tr>`}
+          </tbody>
+          <tfoot>
+            <tr>
+              <td colspan="3" class="c">합계</td>
+              <td class="num">${items}</td>
+              <td class="num">${numText(spent)}</td>
+              <td></td>
+            </tr>
+          </tfoot>
+        </table>
+        <div class="bud-doc-foot">서울미술고등학교 학생회 총무부</div>
+      </div>`;
+  }
+  S.summaryDocMarkup = summaryDocMarkup;
+
+  /* 집행 내역 — 실제로 남은 두 갈래를 한 목록으로 모은다.
+     ① 따로 남긴 지출 기록(budget.expenses) ② 예산안(물품 주문 보고서)에 담긴 품목 */
+  function expenseRows() {
+    const out = [];
+    (store.state.budget?.expenses || []).forEach((e) => {
+      const ev = store.budgetEvent(e.eventId);
+      out.push({
+        date: e.date || "",
+        event: ev?.name || "행사 미지정",
+        label: e.label || "-",
+        kind: e.receipt === false ? "지출 · 영수증 없음" : "지출 기록",
+        by: store.user(e.byId)?.name || "-",
+        amount: Number(e.amount) || 0,
+      });
+    });
+    store.orderReports().forEach((rep) => {
+      const stLabel = store.submissionStatus("order", store.orderStatus(rep))[0];
+      const date = rep.submittedAt || rep.updatedAt || rep.createdAt || "";
+      (rep.rows || []).forEach((r) => {
+        out.push({
+          date,
+          event: store.orderTitle(rep),
+          label: [r.name, r.option].filter(Boolean).join(" · ") || "-",
+          kind: `예산안 · ${stLabel}`,
+          by: store.user(rep.ownerId)?.name || "총무부",
+          amount: store.orderRowTotal(r),
+        });
+      });
+    });
+    return out.sort((a, b) => String(b.date).localeCompare(String(a.date)));
+  }
+  S.budgetExpenseRows = expenseRows;
+
+  /* 집행 내역 CSV — 엑셀에서 바로 열리도록 UTF-8 BOM · 쉼표 구분 · 숫자는 서식 없이. */
+  function expenseCsv(rows) {
+    const list = rows || expenseRows();
+    const cell = (v) => {
+      const t = v == null ? "" : String(v);
+      return /[",\r\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t;
+    };
+    const year = store.state.budget?.year || new Date().getFullYear();
+    const lines = [`${year}학년도 학생회 집행 내역`];
+    lines.push(["날짜", "행사", "내용", "구분", "담당", "금액(원)"].map(cell).join(","));
+    list.forEach((r) => lines.push([r.date ? U.ymd(r.date) : "", r.event, r.label, r.kind, r.by, r.amount].map(cell).join(",")));
+    lines.push(["합계", "", "", "", "", list.reduce((n, r) => n + r.amount, 0)].map(cell).join(","));
+    return "\uFEFF" + lines.join("\r\n") + "\r\n";
+  }
+  S.budgetExpenseCsv = expenseCsv;
+
   /* 행사 목록이 아직 없는(빈 DB) 상태에서도 화면이 열리도록 항상 배열로 다룬다. */
   const eventsOf = () => (Array.isArray(store.state.budget?.events) ? store.state.budget.events : []);
 
@@ -14424,7 +14529,7 @@
             hint: stHint ? h`<span class="doc-bar-hint">${icon(st === "approved" ? "lock" : "info")}<span>${stHint}</span></span>` : "",
             actions: h`
               <button class="btn btn-secondary btn-sm" data-action="order-csv" data-arg="${selected.id}">${icon("download")} 엑셀 (CSV)</button>
-              <button class="btn btn-secondary btn-sm" data-action="order-print">${icon("file")} 인쇄 / PDF</button>
+              <button class="btn btn-secondary btn-sm" data-action="order-print" data-arg="${selected.id}">${icon("file")} 인쇄 / PDF</button>
               ${canEdit && (st === "draft" || st === "revision")
                 ? h`<button class="btn btn-sm" data-action="order-submit" data-arg="${selected.id}">${icon("send")} ${st === "revision" ? "다시 제출" : "선생님께 제출"}</button>`
                 : ""}`,
@@ -14482,27 +14587,41 @@
       }
 
       if (tab === "expenses") {
+        const rows = expenseRows();
+        const sum = rows.reduce((n, r) => n + r.amount, 0);
         return h`
-          <div class="sec-head"><div><h2>집행 내역</h2><div class="sec-sub">영수증과 함께 남는 예산 사용 기록</div></div><button class="btn btn-secondary btn-sm" data-action="budget-export">${icon("download")} 내보내기</button></div>
+          <div class="bud-sum-head">
+            <div>
+              <span class="badge badge-info">집행 내역</span>
+              <div class="bud-sum-sub">예산안에 담긴 품목 ${rows.length}건 · 합계 ${U.won(sum)}원</div>
+            </div>
+            <div class="row gap-6" style="flex-wrap:wrap">
+              <button class="btn btn-secondary btn-sm" data-action="budget-export" ${rows.length ? "" : "disabled"}>${icon("download")} 내보내기</button>
+              <a class="btn btn-sm" href="#/dept/budget/summary">${icon("chart")} 예산 합산</a>
+            </div>
+          </div>
           <div class="card table-wrap">
             <table class="table">
-              <thead><tr><th>날짜</th><th>행사</th><th>내용</th><th>담당</th><th class="num">금액</th><th></th></tr></thead>
+              <thead><tr><th>날짜</th><th>행사</th><th>내용</th><th>구분</th><th class="num">금액</th></tr></thead>
               <tbody>
-                ${[...(store.state.budget.expenses || [])].sort((a, b) => new Date(b.date) - new Date(a.date)).map((e) => {
-                  const ev = store.budgetEvent(e.eventId);
-                  return h`
+                ${rows.length
+                  ? rows.map((r) => h`
                     <tr>
-                      <td>${U.dateLabel(e.date)}</td>
-                      <td class="t-strong">${ev?.name || "—"}</td>
-                      <td>${e.label}</td>
-                      <td>${store.user(e.byId)?.name || "—"}</td>
-                      <td class="num">${UI.money(e.amount)}</td>
-                      <td class="num"><span class="badge badge-ok">영수증</span></td>
-                    </tr>`;
-                })}
+                      <td>${U.dateLabel(r.date)}</td>
+                      <td class="t-strong">${r.event}</td>
+                      <td>${r.label}</td>
+                      <td><span class="badge badge-neutral">${r.kind}</span></td>
+                      <td class="num">${UI.money(r.amount)}</td>
+                    </tr>`)
+                  : h`<tr><td colspan="5" style="padding:18px"><span class="faint">아직 남긴 집행 기록이 없어요. 예산안에 품목을 담으면 날짜·행사·금액별로 여기에 모입니다.</span></td></tr>`}
               </tbody>
+              ${rows.length ? h`<tfoot><tr>
+                <td class="t-strong" colspan="4">합계</td>
+                <td class="num t-strong">${UI.money(sum)}</td>
+              </tr></tfoot>` : ""}
             </table>
           </div>
+          <div class="callout mt-16">${icon("info")}<div>예산안(물품 주문 보고서)의 품목과 따로 남긴 지출 기록을 날짜순으로 모은 목록입니다. 인쇄가 필요하면 <a class="sec-link" href="#/dept/budget/summary">예산 합산</a>에서 인쇄 / PDF를 쓰세요.</div></div>
         `;
       }
 
@@ -15012,11 +15131,13 @@
   function docFields(p) {
     const owner = store.user(p.ownerId);
     const dept = store.dept(p.deptId) || store.dept("planning");
+    /* 문서에 찍히는 부서명은 그 기획안을 실제로 올린 부서 — 푸터도 같은 이름을 쓴다. */
+    const deptName = dept?.name || "기획부";
     const start = p.eventDate;
     const end = p.endDate || p.eventDate;
     const content = p.sections.content || [p.sections.overview, p.sections.program].filter(Boolean).join("\n\n");
     return {
-      deptName: dept?.id === "planning" ? "기획부" : dept?.name || "기획부",
+      deptName,
       writer: owner?.position || "기획부장",
       teacher: p.teacher || "",
       title: p.title || "",
@@ -15027,7 +15148,7 @@
       effect: p.sections.effect || "",
       requests: p.sections.requests || "",
       written: kd(p.writtenAt ? U.ymd(p.writtenAt) : U.ymd(new Date())),
-      foot: "서울미술고등학교 기획부",
+      foot: `서울미술고등학교 ${deptName}`,
     };
   }
   S.proposalDocFields = docFields;
@@ -15660,7 +15781,7 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
         hint: lastFb ? h`<span class="doc-bar-hint">${icon("quote")}<span>${lastFb.text}</span></span>` : "",
         actions: h`
           <button class="btn btn-secondary btn-sm" data-action="sports-report-html" data-arg="${rep.id}">${icon("download")} 파일 저장</button>
-          <button class="btn btn-secondary btn-sm" data-action="sports-report-print">${icon("file")} 인쇄 / PDF</button>
+          <button class="btn btn-secondary btn-sm" data-action="sports-report-print" data-arg="${rep.id}">${icon("file")} 인쇄 / PDF</button>
           ${!locked && (rep.status === "draft" || rep.status === "revision")
             ? h`<button class="btn btn-sm" data-action="sports-report-submit" data-arg="${rep.id}">${icon("send")} 선생님께 제출</button>`
             : ""}
@@ -16432,6 +16553,10 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
        “눌러도 안 들어가진다”고 느낀다(새로고침해야 들어가던 원인). */
     if (S.ui.drawerOpen && !sameRoute) S.ui.drawerOpen = false;
 
+    /* 화면(라우트)이 바뀌면 열려 있던 모달은 함께 닫는다 — 공지 상세·편집 창을 열어 둔 채
+       다른 화면으로 넘어갔을 때 이전 화면의 창이 그대로 덮여 있던 문제. */
+    if (!sameRoute && lastRouteRaw !== null && UI.isModalOpen()) UI.closeAll();
+
     /* 선생님은 앱을 열자마자 학생 홈이 아니라 선생님 홈에서 시작한다. */
     if (route.name === "home" && store.isTeacher() && me && me.status === "approved") {
       S.router.go("teacher-home", { replace: true });
@@ -16768,9 +16893,17 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
       },
     });
   };
-  A["sports-report-print"] = () => {
+  /* 인쇄 / PDF — 화면 전체가 아니라 “체육대회 진행 보고서” 한 장만 A4로 인쇄한다.
+     기획안·결재함과 같은 방식(is-print-doc + doc-print-sheet)을 쓴다.
+     작성 중이면 아직 저장하지 않은 입력값도 그대로 반영한다. */
+  A["sports-report-print"] = (arg) => {
+    const id = arg || S.ui.sportsReportId;
+    const rep = id ? store.sportsReport(id) : null;
+    if (!rep) return UI.toast("인쇄할 보고서를 찾을 수 없어요", "warn");
+    if (U.byId("srTitle")) store.saveSportsReport(id, readReportForm());
+    openDocPrintSheet("sports", id);
     UI.toast("인쇄 창에서 'PDF로 저장'을 고르면 파일로 받을 수 있어요");
-    setTimeout(() => window.print(), 150);
+    setTimeout(() => A["doc-print-run"](), 350);
   };
   A["sports-report-html"] = (arg) => {
     const rep = store.sportsReport(arg);
@@ -18317,7 +18450,6 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
     S.app.refresh();
     UI.toast(`${arg}번 우산을 반납 처리했어요`);
   };
-  A["duty-export"] = () => UI.toast("근무표 내려받기는 실제 배포에서 동작합니다.");
 
   /* ── 선도 근무 조 편성 (A~H조 고정) ─────────────────── */
   function dutyRosterModal(team, opts = {}) {
@@ -18758,7 +18890,15 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
     store.toggleSpent(eventId, itemId);
     S.app.refresh();
   };
-  A["budget-export"] = () => UI.toast("예산표 내려받기는 실제 배포에서 동작합니다.");
+  /* 집행 내역 내보내기 — 예산안 품목과 지출 기록을 그대로 CSV로.
+     실제 데이터(날짜·행사·내용·구분·담당·금액)만 적고, 없으면 없다고 알린다. */
+  A["budget-export"] = () => {
+    const rows = S.budgetExpenseRows ? S.budgetExpenseRows() : [];
+    if (!rows.length) return UI.toast("아직 내보낼 집행 내역이 없어요", "warn");
+    const year = store.state.budget?.year || new Date().getFullYear();
+    S.downloadFile(`${year}학년도 학생회 집행 내역.csv`, S.budgetExpenseCsv(rows), "text/csv;charset=utf-8");
+    UI.toast(`집행 내역 ${rows.length}건을 CSV로 내보냈어요`);
+  };
   A["budget-add-event"] = () => UI.toast("새 행사 예산은 총무부장이 추가합니다.");
   /* 예산 합산 — 연간 총 예산 수정 · 합산표 CSV/인쇄 · 예산안으로 이동 */
   A["budget-edit-total"] = () => {
@@ -18793,9 +18933,11 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
     S.downloadFile(`${store.state.budget?.year || new Date().getFullYear()}학년도 학생회 예산 합산.csv`, S.summaryCsv(rows, store.budgetTotal()), "text/csv;charset=utf-8");
     UI.toast("합산표를 CSV로 내려받았어요");
   };
+  /* 인쇄 / PDF — 예산 합산표도 앱 화면이 아니라 문서 한 장(A4)으로 인쇄한다. */
   A["budget-summary-print"] = () => {
+    openDocPrintSheet("budget-summary");
     UI.toast("인쇄 창에서 'PDF로 저장'을 고르면 파일로 받을 수 있어요");
-    setTimeout(() => window.print(), 150);
+    setTimeout(() => A["doc-print-run"](), 350);
   };
 
   /* ── 총무부 · 물품 주문 보고서 ─────────────────────────── */
@@ -18870,9 +19012,14 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
     S.exportOrderCsv(rep);
     UI.toast("엑셀용 CSV를 만들었어요");
   };
-  A["order-print"] = () => {
+  /* 인쇄 / PDF — 화면 전체가 아니라 “물품 주문 보고서” 한 장만 A4로 인쇄한다. */
+  A["order-print"] = (arg) => {
+    const id = arg || S.ui.orderReportId;
+    const rep = id ? store.orderReport(id) : null;
+    if (!rep) return UI.toast("인쇄할 예산안을 찾을 수 없어요", "warn");
+    openDocPrintSheet("order", id);
     UI.toast("인쇄 창에서 'PDF로 저장'을 고르면 파일로 받을 수 있어요");
-    setTimeout(() => window.print(), 150);
+    setTimeout(() => A["doc-print-run"](), 350);
   };
   /* 예산안을 선생님 결재함으로 — 제출하면 결재함 “검토 대기”에 바로 뜬다. */
   A["order-submit"] = (arg) => {
@@ -19104,6 +19251,9 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
       if (!rep) return UI.toast("보고서를 찾을 수 없어요", "warn");
       title = rep.title || "체육대회 진행 보고서";
       doc = S.sportsDocMarkup(rep);
+    } else if (kind === "budget-summary") {
+      title = `${store.state.budget?.year || new Date().getFullYear()}학년도 학생회 예산 합산표`;
+      doc = S.summaryDocMarkup();
     } else return;
     UI.modal({
       title,
@@ -19401,7 +19551,53 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
   };
 
   /* ── 아카이브 ────────────────────────────────────────── */
-  A["archive-download"] = () => UI.toast("파일 다운로드는 실제 Storage 연결 후 동작합니다.");
+  /* 내려받을 파일(주소·첨부 데이터)이 있는 자료인지 — 없으면 화면에서 내려받기 버튼을 숨긴다. */
+  function archiveFileSrc(d) {
+    if (!d) return "";
+    const f = d.file || {};
+    return String(d.url || d.fileUrl || d.dataUrl || f.url || f.dataUrl || "").trim();
+  }
+  S.archiveFileSrc = archiveFileSrc;
+  S.archiveHasDownload = (d) => !!(archiveFileSrc(d) || String(d?.text || d?.body || d?.summary || d?.note || d?.description || "").trim());
+
+  /* 개별 내려받기 — 첨부 파일이 있으면 그 파일을, 없고 글이 남아 있으면 읽을 수 있는 .txt로 받는다. */
+  A["archive-download"] = (arg) => {
+    const d = store.archiveDoc(arg);
+    if (!d) return UI.toast("자료를 찾을 수 없어요", "warn");
+    const nameBase = String(d.title || "아카이브 자료").replace(/[\\/:*?"<>|]/g, "-").trim() || "아카이브 자료";
+    const src = archiveFileSrc(d);
+    if (src) {
+      const a = document.createElement("a");
+      a.href = src;
+      a.download = d.fileName || d.fileNameText || nameBase;
+      a.rel = "noreferrer noopener";
+      a.style.display = "none";
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(() => a.remove(), 800);
+      UI.toast(`‘${d.title}’ 파일을 내려받았어요`);
+      return;
+    }
+    const text = String(d.text || d.body || d.summary || d.note || d.description || "").trim();
+    if (!text) return UI.toast("이 자료에는 내려받을 파일이 없어요", "warn");
+    const dept = store.dept(d.deptId);
+    const head = [
+      "서울미술고등학교 학생회 아카이브",
+      "",
+      `자료명: ${d.title || "-"}`,
+      `행사: ${d.event || "-"}`,
+      `부서: ${dept?.name || "공통"}`,
+      `날짜: ${U.dateLabel(d.date, true)}`,
+      `학년도: ${d.year || "-"}학년도`,
+      `올린 사람: ${store.user(d.ownerId)?.name || "-"}`,
+      `유형: ${d.type || "doc"}`,
+      "",
+      "─ 내용 ─",
+      "",
+    ].join("\r\n");
+    S.downloadFile(`${nameBase}.txt`, "\uFEFF" + head + text + "\r\n", "text/plain;charset=utf-8");
+    UI.toast(`‘${d.title}’ 기록을 문서로 내려받았어요`);
+  };
   A["archive-info"] = (arg) => S.views.archiveInfoModal(arg);
   A["archive-del"] = (arg) => {
     const d = store.archiveDoc(arg);

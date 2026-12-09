@@ -305,7 +305,7 @@
         hint: lastFb ? h`<span class="doc-bar-hint">${icon("quote")}<span>${lastFb.text}</span></span>` : "",
         actions: h`
           <button class="btn btn-secondary btn-sm" data-action="sports-report-html" data-arg="${rep.id}">${icon("download")} 파일 저장</button>
-          <button class="btn btn-secondary btn-sm" data-action="sports-report-print">${icon("file")} 인쇄 / PDF</button>
+          <button class="btn btn-secondary btn-sm" data-action="sports-report-print" data-arg="${rep.id}">${icon("file")} 인쇄 / PDF</button>
           ${!locked && (rep.status === "draft" || rep.status === "revision")
             ? h`<button class="btn btn-sm" data-action="sports-report-submit" data-arg="${rep.id}">${icon("send")} 선생님께 제출</button>`
             : ""}

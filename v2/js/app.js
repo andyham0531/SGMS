@@ -109,6 +109,10 @@
        “눌러도 안 들어가진다”고 느낀다(새로고침해야 들어가던 원인). */
     if (S.ui.drawerOpen && !sameRoute) S.ui.drawerOpen = false;
 
+    /* 화면(라우트)이 바뀌면 열려 있던 모달은 함께 닫는다 — 공지 상세·편집 창을 열어 둔 채
+       다른 화면으로 넘어갔을 때 이전 화면의 창이 그대로 덮여 있던 문제. */
+    if (!sameRoute && lastRouteRaw !== null && UI.isModalOpen()) UI.closeAll();
+
     /* 선생님은 앱을 열자마자 학생 홈이 아니라 선생님 홈에서 시작한다. */
     if (route.name === "home" && store.isTeacher() && me && me.status === "approved") {
       S.router.go("teacher-home", { replace: true });
@@ -445,9 +449,17 @@
       },
     });
   };
-  A["sports-report-print"] = () => {
+  /* 인쇄 / PDF — 화면 전체가 아니라 “체육대회 진행 보고서” 한 장만 A4로 인쇄한다.
+     기획안·결재함과 같은 방식(is-print-doc + doc-print-sheet)을 쓴다.
+     작성 중이면 아직 저장하지 않은 입력값도 그대로 반영한다. */
+  A["sports-report-print"] = (arg) => {
+    const id = arg || S.ui.sportsReportId;
+    const rep = id ? store.sportsReport(id) : null;
+    if (!rep) return UI.toast("인쇄할 보고서를 찾을 수 없어요", "warn");
+    if (U.byId("srTitle")) store.saveSportsReport(id, readReportForm());
+    openDocPrintSheet("sports", id);
     UI.toast("인쇄 창에서 'PDF로 저장'을 고르면 파일로 받을 수 있어요");
-    setTimeout(() => window.print(), 150);
+    setTimeout(() => A["doc-print-run"](), 350);
   };
   A["sports-report-html"] = (arg) => {
     const rep = store.sportsReport(arg);
@@ -1994,7 +2006,6 @@
     S.app.refresh();
     UI.toast(`${arg}번 우산을 반납 처리했어요`);
   };
-  A["duty-export"] = () => UI.toast("근무표 내려받기는 실제 배포에서 동작합니다.");
 
   /* ── 선도 근무 조 편성 (A~H조 고정) ─────────────────── */
   function dutyRosterModal(team, opts = {}) {
@@ -2435,7 +2446,15 @@
     store.toggleSpent(eventId, itemId);
     S.app.refresh();
   };
-  A["budget-export"] = () => UI.toast("예산표 내려받기는 실제 배포에서 동작합니다.");
+  /* 집행 내역 내보내기 — 예산안 품목과 지출 기록을 그대로 CSV로.
+     실제 데이터(날짜·행사·내용·구분·담당·금액)만 적고, 없으면 없다고 알린다. */
+  A["budget-export"] = () => {
+    const rows = S.budgetExpenseRows ? S.budgetExpenseRows() : [];
+    if (!rows.length) return UI.toast("아직 내보낼 집행 내역이 없어요", "warn");
+    const year = store.state.budget?.year || new Date().getFullYear();
+    S.downloadFile(`${year}학년도 학생회 집행 내역.csv`, S.budgetExpenseCsv(rows), "text/csv;charset=utf-8");
+    UI.toast(`집행 내역 ${rows.length}건을 CSV로 내보냈어요`);
+  };
   A["budget-add-event"] = () => UI.toast("새 행사 예산은 총무부장이 추가합니다.");
   /* 예산 합산 — 연간 총 예산 수정 · 합산표 CSV/인쇄 · 예산안으로 이동 */
   A["budget-edit-total"] = () => {
@@ -2470,9 +2489,11 @@
     S.downloadFile(`${store.state.budget?.year || new Date().getFullYear()}학년도 학생회 예산 합산.csv`, S.summaryCsv(rows, store.budgetTotal()), "text/csv;charset=utf-8");
     UI.toast("합산표를 CSV로 내려받았어요");
   };
+  /* 인쇄 / PDF — 예산 합산표도 앱 화면이 아니라 문서 한 장(A4)으로 인쇄한다. */
   A["budget-summary-print"] = () => {
+    openDocPrintSheet("budget-summary");
     UI.toast("인쇄 창에서 'PDF로 저장'을 고르면 파일로 받을 수 있어요");
-    setTimeout(() => window.print(), 150);
+    setTimeout(() => A["doc-print-run"](), 350);
   };
 
   /* ── 총무부 · 물품 주문 보고서 ─────────────────────────── */
@@ -2547,9 +2568,14 @@
     S.exportOrderCsv(rep);
     UI.toast("엑셀용 CSV를 만들었어요");
   };
-  A["order-print"] = () => {
+  /* 인쇄 / PDF — 화면 전체가 아니라 “물품 주문 보고서” 한 장만 A4로 인쇄한다. */
+  A["order-print"] = (arg) => {
+    const id = arg || S.ui.orderReportId;
+    const rep = id ? store.orderReport(id) : null;
+    if (!rep) return UI.toast("인쇄할 예산안을 찾을 수 없어요", "warn");
+    openDocPrintSheet("order", id);
     UI.toast("인쇄 창에서 'PDF로 저장'을 고르면 파일로 받을 수 있어요");
-    setTimeout(() => window.print(), 150);
+    setTimeout(() => A["doc-print-run"](), 350);
   };
   /* 예산안을 선생님 결재함으로 — 제출하면 결재함 “검토 대기”에 바로 뜬다. */
   A["order-submit"] = (arg) => {
@@ -2781,6 +2807,9 @@
       if (!rep) return UI.toast("보고서를 찾을 수 없어요", "warn");
       title = rep.title || "체육대회 진행 보고서";
       doc = S.sportsDocMarkup(rep);
+    } else if (kind === "budget-summary") {
+      title = `${store.state.budget?.year || new Date().getFullYear()}학년도 학생회 예산 합산표`;
+      doc = S.summaryDocMarkup();
     } else return;
     UI.modal({
       title,
@@ -3078,7 +3107,53 @@
   };
 
   /* ── 아카이브 ────────────────────────────────────────── */
-  A["archive-download"] = () => UI.toast("파일 다운로드는 실제 Storage 연결 후 동작합니다.");
+  /* 내려받을 파일(주소·첨부 데이터)이 있는 자료인지 — 없으면 화면에서 내려받기 버튼을 숨긴다. */
+  function archiveFileSrc(d) {
+    if (!d) return "";
+    const f = d.file || {};
+    return String(d.url || d.fileUrl || d.dataUrl || f.url || f.dataUrl || "").trim();
+  }
+  S.archiveFileSrc = archiveFileSrc;
+  S.archiveHasDownload = (d) => !!(archiveFileSrc(d) || String(d?.text || d?.body || d?.summary || d?.note || d?.description || "").trim());
+
+  /* 개별 내려받기 — 첨부 파일이 있으면 그 파일을, 없고 글이 남아 있으면 읽을 수 있는 .txt로 받는다. */
+  A["archive-download"] = (arg) => {
+    const d = store.archiveDoc(arg);
+    if (!d) return UI.toast("자료를 찾을 수 없어요", "warn");
+    const nameBase = String(d.title || "아카이브 자료").replace(/[\\/:*?"<>|]/g, "-").trim() || "아카이브 자료";
+    const src = archiveFileSrc(d);
+    if (src) {
+      const a = document.createElement("a");
+      a.href = src;
+      a.download = d.fileName || d.fileNameText || nameBase;
+      a.rel = "noreferrer noopener";
+      a.style.display = "none";
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(() => a.remove(), 800);
+      UI.toast(`‘${d.title}’ 파일을 내려받았어요`);
+      return;
+    }
+    const text = String(d.text || d.body || d.summary || d.note || d.description || "").trim();
+    if (!text) return UI.toast("이 자료에는 내려받을 파일이 없어요", "warn");
+    const dept = store.dept(d.deptId);
+    const head = [
+      "서울미술고등학교 학생회 아카이브",
+      "",
+      `자료명: ${d.title || "-"}`,
+      `행사: ${d.event || "-"}`,
+      `부서: ${dept?.name || "공통"}`,
+      `날짜: ${U.dateLabel(d.date, true)}`,
+      `학년도: ${d.year || "-"}학년도`,
+      `올린 사람: ${store.user(d.ownerId)?.name || "-"}`,
+      `유형: ${d.type || "doc"}`,
+      "",
+      "─ 내용 ─",
+      "",
+    ].join("\r\n");
+    S.downloadFile(`${nameBase}.txt`, "\uFEFF" + head + text + "\r\n", "text/plain;charset=utf-8");
+    UI.toast(`‘${d.title}’ 기록을 문서로 내려받았어요`);
+  };
   A["archive-info"] = (arg) => S.views.archiveInfoModal(arg);
   A["archive-del"] = (arg) => {
     const d = store.archiveDoc(arg);
