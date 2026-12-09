@@ -1,8 +1,8 @@
 /* ============================================================
    SGMS v2 — 부서 워크스페이스 공통 틀
-   부서에 들어오면 「도구 타일 허브」가 먼저 열리고,
+   부서에 들어오면 “도구 타일 허브”가 먼저 열리고,
    타일을 누르면 그 도구만 있는 하위 화면(#/dept/{id}/{tool})이 열린다.
-   하위 화면 머리에는 「← 부서명」으로 돌아가는 길을 둔다.
+   하위 화면 머리에는 “← 부서명”으로 돌아가는 길을 둔다.
    ============================================================ */
 (function () {
   const S = (window.SGMS = window.SGMS || {});
@@ -100,7 +100,7 @@
             <span class="dh-text">
               <span class="dh-name">${d.name}${mine && mine.id === d.id ? h`<span class="badge badge-neutral">내 부서</span>` : ""}</span>
               <span class="dh-desc">${d.desc}</span>
-              <span class="dh-meta">${store.leadOf(d.id)?.name || "부서장 미정"} ${store.leadTitle(d.id)} · ${store.usersInDept(d.id).length}명</span>
+              <span class="dh-meta">${store.deptLeadName(d.id) ? store.deptLeadName(d.id) + " " + store.leadTitle(d.id) : "부서장 미정"} · ${store.usersInDept(d.id).length}명</span>
             </span>
             ${icon("chevronRight")}
           </a>`)}
@@ -122,7 +122,7 @@
             </div>
             <p class="dept-hero-desc">${dept.desc}</p>
             <div class="dept-hero-meta">
-              <span class="dept-meta-item">${icon("user")} ${lead ? lead.name + " " + store.leadTitle(dept.id) : "부서장 미정"}</span>
+              <span class="dept-meta-item">${icon("user")} ${(lead ? lead.name : store.deptLeadName(dept.id)) ? (lead ? lead.name : store.deptLeadName(dept.id)) + " " + store.leadTitle(dept.id) : "부서장 미정"}</span>
               <span class="dept-meta-item">${icon("users")} ${members.length}명</span>
             </div>
           </div>
@@ -138,9 +138,9 @@
   /* 도구 허브 — 학생 홈 타일과 같은 결의 카드 타일 */
   function toolGrid(dept, tools) {
     return h`
-      <div class="tool-grid" role="list">
+      <div class="tool-grid">
         ${tools.map((t) => h`
-          <a class="tool-tile" role="listitem" href="#/dept/${dept.id}/${t.id}" data-dept="${dept.id}">
+          <a class="tool-tile" href="#/dept/${dept.id}/${t.id}" data-dept="${dept.id}">
             <span class="tool-ic">${icon(t.icon)}</span>
             <span class="tool-text">
               <span class="tool-label">${t.label}</span>
@@ -206,7 +206,7 @@
     return { title: r?.title || "체육대회 진행 보고서", desc: "체육대회 진행 보고서 · 결재", back };
   }
 
-  /* 하위 화면 머리 — 「← 부서명」과 도구 이름 */
+  /* 하위 화면 머리 — “← 부서명”과 도구 이름 */
   function toolHead(dept, tool, backHref) {
     const tools = TOOLS[dept.id] || [];
     return h`

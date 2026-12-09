@@ -1,9 +1,9 @@
 /* ============================================================
    SGMS v2 — 선생님 화면
    · 선생님 홈(#/teacher-home)  승인·결재 / 아침선도 벌점 / 급식선도 세 가지만 크게
-   · 아침선도 벌점(#/teacher-morning)  원본 SGMS 아침선도 「기록 목록」 그대로
+   · 아침선도 벌점(#/teacher-morning)  원본 SGMS 아침선도 “기록 목록” 그대로
      학번 · 이름 · 사유 · 점수 · 시각 (점수 높은 순 → 최근 등록 순)
-     → 기록마다 「벌점 부여」를 누르면 확인 창 없이 즉시 학생 「내 벌점」에 반영
+     → 기록마다 “벌점 부여”를 누르면 확인 창 없이 즉시 학생 “내 벌점”에 반영
    · 급식선도(#/teacher-lunch)  당번표·입력 폼 없이 목록만
      학번 · 이름 · 누적 횟수 · 부여할 벌점 → 2회 이상이면 원클릭 즉시 부여
    ============================================================ */
@@ -145,7 +145,7 @@
 
         <p class="th-note">
           ${icon("info")}
-          <span>선생님 계정은 결재와 선도 기록(학번·이름·사유·횟수·벌점)만 봅니다. 학생의 개인 벌점·우산 이력 화면은 열지 않아요.</span>
+          <span>선생님 계정은 결재와 선도 기록만 볼 수 있어요. 학생의 개인 벌점·우산 이력은 보이지 않아요.</span>
         </p>
       </div>`;
   };
@@ -220,7 +220,7 @@
       ${UI.pageHead({
         eyebrow: "선생님 · 아침선도",
         title: "아침선도 벌점",
-        sub: "아침선도 기록 목록입니다. 「벌점 부여」를 누르면 확인 없이 바로 학생의 「내 벌점」에 들어갑니다.",
+        sub: "선도부가 남긴 아침선도 기록이에요. 벌점을 부여하면 학생의 내 벌점에 바로 들어가요.",
         actions: h`
           <button class="btn btn-secondary btn-sm" data-action="morning-print">${icon("file")} 인쇄</button>
           <button class="btn btn-sm" data-action="morning-copy">${icon("copy")} 목록 복사</button>`,
@@ -233,7 +233,7 @@
             all.length
               ? `기록 ${all.length}건에 모두 벌점을 부여해 목록이 비었어요. 선도부가 새 기록을 남기면 다시 여기에 쌓입니다.`
               : "선도부가 아침선도 화면에서 학번과 사유로 기록하면 이 목록에 쌓입니다.",
-            `<a class="btn btn-secondary" href="#/dept/seondo/morning">${icon("plus")} 아침선도 기록 입력</a>`
+            ""
           )}</div>`
         : h`
         <section class="card tm-card">
@@ -274,7 +274,6 @@
           <div class="panel-foot">
             <span class="faint" style="font-size:11px">점수 높은 순 → 최근 등록 순 · 부여한 기록은 목록에서 사라져요.</span>
             <span class="grow"></span>
-            <a class="btn btn-ghost btn-sm" href="#/dept/seondo/morning">${icon("plus")} 기록 입력</a>
             <button class="btn btn-ghost btn-sm" data-action="morning-copy">${icon("copy")} 목록 복사</button>
             <button class="btn btn-ghost btn-sm" data-action="morning-print">${icon("file")} 인쇄</button>
           </div>
@@ -282,8 +281,7 @@
 
       <div class="callout callout-muted mt-16">
         ${icon("info")}
-        <div>「벌점 부여」를 누르면 그 기록의 점수가 <b>바로</b> 학생의 「내 벌점」에 <b>아침 · N점</b>으로 들어가고,
-          그 기록은 이 목록에서 <b>사라집니다</b>(급식선도와 같습니다). 선도부의 원본 기록과 학생의 「내 벌점」에는 그대로 남습니다.</div>
+        <div>벌점을 부여하면 그 기록은 이 목록에서 빠지고 학생의 <b>내 벌점</b>에 들어가요. 선도부의 원본 기록은 그대로 남습니다.</div>
       </div>`;
   };
 
@@ -312,7 +310,7 @@
       ${UI.pageHead({
         eyebrow: "선생님 · 급식선도",
         title: "급식선도",
-        sub: "학생별 누적 횟수입니다. 2회 이상이면 「벌점 부여」로 바로 벌점을 줄 수 있어요.",
+        sub: "학생별 누적 횟수입니다. 2회 이상이면 “벌점 부여”로 바로 벌점을 줄 수 있어요.",
       })}
 
       ${!rows.length
@@ -373,7 +371,7 @@
 
       <div class="callout callout-muted mt-16">
         ${icon("info")}
-        <div>「벌점 부여」를 누르면 확인 창 없이 <b>바로</b> 학생의 「내 벌점」에 반영되고, 남는 횟수만 목록에 남습니다.
+        <div>벌점을 부여하면 학생의 <b>내 벌점</b>에 바로 들어가고, 남는 횟수만 목록에 남아요.
         기록 입력·횟수 조정은 선도부의 급식선도 화면에서 합니다.</div>
       </div>`;
   };

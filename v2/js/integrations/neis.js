@@ -84,7 +84,7 @@
   function parseDish(str) {
     const allergens = [];
     const menu = String(str || "")
-      .split(/<br\s*\/?>/i)
+      .split(/<br\s*\/?>|\*/i)
       .map((line) =>
         line
           .replace(/\(([\d.\s]+)\)/g, (_, nums) => {
@@ -254,13 +254,19 @@
   /* 기존 SGMS 시간표(periodTimes)와 같은 교시 시각 */
   const PERIOD_TIMES = ["08:40", "09:40", "10:40", "11:40", "13:20", "14:20", "15:20"];
 
+  /* NEIS 응답 → [{date, periods:[{period, subject, time}]}]
+     같은 교시가 여러 번 오는 경우(같은 반 시간표가 중복으로 등록된 날)가 있어
+     날짜+교시 기준으로 한 번만 남긴다. */
   function timetableDays(rows) {
     const byDate = {};
     rows.forEach((r) => {
       const date = expand(r.ALL_TI_YMD);
-      if (!date) return;
-      (byDate[date] = byDate[date] || []).push({
-        period: Number(r.PERIO) || 0,
+      const period = Number(r.PERIO) || 0;
+      if (!date || !period) return;
+      const list = (byDate[date] = byDate[date] || []);
+      if (list.some((p) => p.period === period)) return;
+      list.push({
+        period,
         subject: String(r.ITRT_CNTNT || "").trim() || "—",
         room: "",
         teacher: "",
@@ -273,7 +279,7 @@
         date,
         periods: byDate[date]
           .sort((a, b) => a.period - b.period)
-          .map((p, i) => ({ ...p, time: PERIOD_TIMES[i] || "" })),
+          .map((p) => ({ ...p, time: PERIOD_TIMES[p.period - 1] || "" })),
       }));
   }
 
@@ -400,20 +406,32 @@
       return out;
     },
 
-    /** 학급 시간표 (한 주) */
+    /** 학급 시간표 (한 주 · 월~금)
+        NEIS는 인증키 없이 한 번에 5행까지만 돌려주기 때문에, 한 주를 통째로
+        부르면 월요일(또는 월·화)만 받는다. 그래서 하루씩 나눠 부르고 합친다. */
     async timetable(weekStartYmd, grade, cls) {
       const start = new Date(weekStartYmd + "T00:00:00");
       const key = { from: compact(ymdOf(start)), grade: Number(grade), cls: Number(cls) };
       const cached = readCache("timetable", key);
       if (cached) return cached;
-      const rows = await request("hisTimetable", {
-        TI_FROM_YMD: key.from,
-        TI_TO_YMD: compact(ymdOf(new Date(start.getTime() + 6 * 86400000))),
-        GRADE: String(grade),
-        CLASS_NM: String(cls),
-      });
+      const daysOfWeek = Array.from({ length: 5 }, (_, i) => new Date(start.getTime() + i * 86400000));
+      const rows = [];
+      for (const d of daysOfWeek) {
+        const ymd = compact(ymdOf(d));
+        try {
+          const part = await request("hisTimetable", {
+            TI_FROM_YMD: ymd,
+            TI_TO_YMD: ymd,
+            GRADE: String(grade),
+            CLASS_NM: String(cls),
+          });
+          rows.push(...part);
+        } catch (e) {
+          /* 그날만 실패해도 나머지 날은 보여 준다 */
+        }
+      }
       const days = timetableDays(rows);
-      writeCache("timetable", key, days);
+      if (days.length) writeCache("timetable", key, days);
       return days;
     },
   };
@@ -443,7 +461,7 @@
       st.save();
       api.lastSync = new Date().toISOString();
       api.lastError = null;
-      if (force && S.ui) S.ui.toast(`급식 ${list.length}일치를 나이스에서 가져왔어요`);
+      if (force && S.ui) S.ui.toast(list.length > 1 ? `이번 주 급식 ${list.length}일치를 가져왔어요` : "오늘 급식을 가져왔어요");
       if (S.app) S.app.refresh();
       return list;
     } catch (err) {
@@ -504,6 +522,15 @@
       const monday = mondayOf(new Date());
       const cachedMeals = readCache("meal", { from: compact(ymdOf(monday)), to: compact(ymdOf(new Date(monday.getTime() + 4 * 86400000))) });
       if (cachedMeals && cachedMeals.length && !(st.state.meals || []).length) st.state.meals = cachedMeals;
+      /* 학사일정도 이 기기에 받아 둔 것이 있으면 먼저 보여 준다.
+         (로그아웃해도 첫 화면의 「다가오는 일정」이 비지 않게) */
+      const now = new Date();
+      const schedFrom = ymdOf(new Date(now.getFullYear(), now.getMonth() - 1, 1));
+      const schedTo = ymdOf(new Date(now.getFullYear(), now.getMonth() + 3, 0));
+      const cachedSchedule = readCache("schedule", { from: compact(schedFrom), to: compact(schedTo) });
+      if (cachedSchedule && cachedSchedule.length && !(st.state.schoolSchedule || []).length) {
+        st.state.schoolSchedule = cachedSchedule;
+      }
     } catch (e) { /* 무시 */ }
     api.ready = true;
     if (!(st.state.meals || []).length) syncMeals({ silent: true });

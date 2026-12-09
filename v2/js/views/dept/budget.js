@@ -17,7 +17,7 @@
 
   /* ============================================================
      물품 주문 보고서 — 실제 엑셀 서식
-     「{행사명} 물품 주문 보고서」 / no. 내용 옵션 수량 단가 배송비 합계금액 구매사이트 링크 / 총액
+     “{행사명} 물품 주문 보고서” / no. 내용 옵션 수량 단가 배송비 합계금액 구매사이트 링크 / 총액
      ============================================================ */
   const numText = (v) => Number(v || 0).toLocaleString("ko-KR");
   const plainNum = (v) => String(Math.max(0, Math.round(Number(v) || 0)));
@@ -155,7 +155,7 @@
         <div class="field">
           <label class="label" for="orEvent">행사명</label>
           <input class="input" id="orEvent" data-or="event" value="${rep.eventName}" placeholder="예: 2026 동아리제"${editable ? "" : " disabled"}>
-          <div class="helper">제목은 「행사명 물품 주문 보고서」로 만들어집니다.</div>
+          <div class="helper">제목은 “행사명 물품 주문 보고서”로 만들어집니다.</div>
         </div>
 
         <div class="orpt-rows">
@@ -359,7 +359,7 @@
   const ORDER_STEP = { draft: 0, submitted: 1, revision: 2, approved: 3 };
   const orderStep = (rep) => ORDER_STEP[store.orderStatus(rep)] ?? 0;
 
-  /* 목록 · 상태 — 총무부 도구 「물품 주문 보고서 · 예산 작성」의 첫 화면.
+  /* 목록 · 상태 — 총무부 도구 “물품 주문 보고서 · 예산 작성”의 첫 화면.
      기획부 기획안과 같은 틀(dept.js 의 deptDocHead · deptDocRow)을 쓴다.
      한 줄을 누르면 그 보고서의 편집기(왼쪽) · 미리보기(오른쪽)가 열린다. */
   function orderList(editable) {
@@ -396,7 +396,7 @@
                 submit: editable && (st === "draft" || st === "revision") ? { action: "order-submit", arg: r.id, label: st === "revision" ? "다시 제출" : "제출" } : null,
               });
             })
-          : UI.empty("sheet", "아직 예산안이 없어요", "「새 예산안」으로 첫 물품 주문 보고서를 만들어 보세요.")}
+          : UI.empty("sheet", "아직 예산안이 없어요", "“새 예산안”으로 첫 물품 주문 보고서를 만들어 보세요.")}
       </div>
       <div class="plan-quiet">
         <a href="#/dept/budget/workspace">예산안 작성</a><span class="dot-sep">·</span>
@@ -500,7 +500,7 @@
             <div class="srep-preview orpt-preview">
               ${orderDoc(selected)}
               <p class="orpt-scroll-hint">표는 손가락으로 옆으로 밀어서 볼 수 있어요.</p>
-              <p class="pform-hint">${icon("info")}실제 엑셀 서식과 같은 A4 한 장입니다. 「인쇄 / PDF 저장」을 누르면 이 문서만 인쇄되고, CSV는 엑셀에서 그대로 열립니다.</p>
+              <p class="pform-hint">${icon("info")}실제 엑셀 서식과 같은 A4 한 장입니다. “인쇄 / PDF 저장”을 누르면 이 문서만 인쇄되고, CSV는 엑셀에서 그대로 열립니다.</p>
             </div>
           </div>
 

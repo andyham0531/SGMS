@@ -23,7 +23,7 @@
   S.ui.drawerOpen = false;
 
   const COUNCIL_ROUTES = ["council", "messages", "archive", "dept", "admin", "teacher"];
-  /* 선생님 전용 화면 — 로그인·승인과 별개로 「선생님 계정」만 열린다. */
+  /* 선생님 전용 화면 — 로그인·승인과 별개로 “선생님 계정”만 열린다. */
   const TEACHER_ROUTES = ["teacher-home", "teacher-morning", "teacher-lunch"];
   const TITLES = {
     home: "학생 홈", meals: "오늘의 급식", timetable: "시간표", calendar: "학사일정",
@@ -141,6 +141,16 @@
 
     /* 학생 홈에 새로 들어오면 배너는 늘 1번(인사 · 시험 D-Day)부터 시작한다. */
     if (!sameRoute && route.name === "home") S.ui.heroIndex = 0;
+    /* 급식은 들어올 때마다 오늘(이번 주)로, 학사일정은 필터를 전체·월간으로 연다.
+       지난번에 고른 주/요일·필터가 남아 엉뚱한 날이나 빈 달력이 열리던 문제. */
+    if (!sameRoute && route.name === "meals") {
+      S.ui.mealWeek = 0;
+      S.ui.mealSel = "";
+    }
+    if (!sameRoute && route.name === "calendar") {
+      S.ui.calCategory = "전체";
+      S.ui.calView = "month";
+    }
 
     /* 학생회 전용 화면 진입: 로그인 + 승인 + 학생회 소속 필요 */
     if (COUNCIL_ROUTES.includes(route.name) && (!me || me.status !== "approved" || !store.isCouncilMember())) {
@@ -161,7 +171,7 @@
     }
 
     /* 화면 하나가 예외로 죽어도 이전 화면에 멈춰 있지 않게 — 새 화면으로 넘어가고,
-       그 자리에 안내 카드와 「다시 불러오기」를 보여 준다. */
+       그 자리에 안내 카드와 “다시 불러오기”를 보여 준다. */
     let content;
     try {
       content = viewFor(route);
@@ -309,7 +319,7 @@
     el.setAttribute("aria-checked", onCouncil ? "false" : "true");
     setTimeout(() => S.router.go(onCouncil ? "home" : "council"), 300);
   };
-  A["sports-export"] = () => UI.toast("진행표 내려받기는 실제 배포에서 동작합니다.");
+  A["sports-export"] = () => UI.toast("진행표는 인쇄로 저장할 수 있어요");
   /* 메시지방이 비어 보이거나 동기화가 멈춘 느낌일 때 — Firestore에서 다시 읽어 온다. */
   A["reload-data"] = () => {
     if (S.db && S.db.reload) S.db.reload();
@@ -449,7 +459,7 @@
   };
   A["open-drawer"] = () => { S.ui.drawerOpen = true; S.app.refresh(); };
   A["close-drawer"] = () => { S.ui.drawerOpen = false; S.app.refresh(); };
-  /* 서브 헤더 「← 뒤로가기」 — 이전 화면으로, 기록이 없으면 상위 화면으로 */
+  /* 서브 헤더 “← 뒤로가기” — 이전 화면으로, 기록이 없으면 상위 화면으로 */
   A["nav-back"] = () => {
     const route = S.router.parse();
     const parent = S.shell.parentPath(route);
@@ -472,26 +482,30 @@
     const me = store.me();
     if (!me) return;
     const dept = store.deptOf(me);
+    const kind = store.roleKind(me);
+    /* 학번 계정은 내부에서 만든 주소(@seoulart.local)를 보여 주지 않는다. */
+    const mail = String(me.email || "");
+    const showMail = mail && !/@seoulart\.local$/i.test(mail);
     UI.modal({
       title: me.name,
-      desc: me.position || store.roleLabel(me.role),
+      desc: kind === "student" ? "재학생" : store.roleDisplay(me),
       body: h`
         <div class="row gap-12">
           ${UI.avatar(me, "avatar-xl")}
           <div class="grow">
             <div class="strong">${me.name}</div>
-            <div class="faint" style="font-size:11.5px">${me.email}</div>
+            ${showMail ? h`<div class="faint" style="font-size:11.5px">${mail}</div>` : ""}
             <div class="row gap-6 mt-8">${UI.badge(me.status)}${dept ? UI.deptChip(dept) : ""}</div>
           </div>
         </div>
         <div class="mt-16">
           ${UI.kv("학번", me.studentId || "—")}
-          ${UI.kv("부서", dept?.name || "—")}
-          ${UI.kv("직책", me.position || "—")}
+          ${kind === "student" ? "" : UI.kv("부서", dept?.name || "—")}
+          ${kind === "student" || !me.position ? "" : UI.kv("직책", me.position)}
           ${UI.kv("권한", store.roleLabel(me.role))}
           ${UI.kv("가입일", me.joinedAt || "—")}
         </div>
-        <div class="callout mt-12">${icon("lock")}<div>역할과 부서는 부장단·선생님이 관리자 콘솔에서 변경합니다.</div></div>`,
+        <div class="callout mt-12">${icon("lock")}<div>부서와 권한은 학생회 부장단·선생님이 바꿀 수 있어요.</div></div>`,
       footer: `<button class="btn btn-secondary" data-modal-close="1">닫기</button><button class="btn" data-action="logout">로그아웃</button>`,
     });
   };
@@ -633,7 +647,7 @@
   };
 
   A["meal-tab"] = (arg) => { S.ui.mealTab = arg; S.app.refresh(); };
-  /* 오늘의 급식 — 월~금 주간 스트립. 「<」 「>」는 주 단위로 옮기고,
+  /* 오늘의 급식 — 월~금 주간 스트립. “<” “>”는 주 단위로 옮기고,
      날짜를 누르면 그 날의 점심 카드가 바뀐다. */
   A["meal-week"] = (arg) => {
     const step = Number(arg) || 0;
@@ -731,22 +745,10 @@
     const val = (id) => (U.byId(id)?.value || "").trim();
     const title = val("schTitle");
     if (!title) return UI.toast("일정 제목을 입력해 주세요", "warn");
-    const kind = S.ui.schedType === "school" ? "school" : "council";
+    /* 학사일정(나이스)은 학교 자료라 학생회 화면에서 고치지 않는다 — 학생회 일정만 저장한다. */
     const editing = S.ui.schedEdit;
-    if (kind === "school") {
-      const payload = {
-        date: val("schStart") || dateKey,
-        endDate: val("schEnd") || val("schStart") || dateKey,
-        title,
-        category: U.byId("schCategory")?.value || "학사",
-        place: val("schPlace"),
-        owner: val("schOwner"),
-        memo: val("schMemo"),
-      };
-      if (editing && editing.kind === "school") store.updateSchoolEvent(editing.id, payload);
-      else store.addSchoolEvent(payload);
-      UI.toast(editing ? "학사일정을 수정했어요" : "학사일정을 등록했어요");
-    } else {
+    if (editing && editing.kind === "school") return UI.toast("학사일정은 학교 자료라 고칠 수 없어요", "warn");
+    {
       const payload = {
         date: dateKey,
         title,
@@ -769,7 +771,8 @@
   A["cs-edit"] = (arg) => A["sched-edit"](`council|${arg}`);
   A["sched-del"] = (arg) => {
     const [kind, id] = String(arg).split("|");
-    const ev = kind === "school" ? store.schoolEvent(id) : store.event(id);
+    if (kind === "school") return UI.toast("학사일정은 학교 자료라 삭제할 수 없어요", "warn");
+    const ev = store.event(id);
     if (!ev) return;
     const date = kind === "school" ? String(ev.start).slice(0, 10) : ev.date;
     UI.confirm({
@@ -1835,10 +1838,21 @@
     }
   };
   A["record-lookup"] = () => {
+    const me = store.me();
     const id = U.byId("recordId")?.value.trim();
-    const res = store.penaltyOf(id);
-    if (!res) return UI.toast("명렬표에 없는 학번이에요", "warn");
-    S.ui.recordResult = { ...res, umbrella: store.umbrellaOf(id) };
+    if (!me) {
+      UI.toast("로그인하면 내 벌점을 볼 수 있어요", "warn");
+      return S.router.go("login");
+    }
+    /* 자기 기록은 본인만 — 학생회·선생님은 선도 확인을 위해 다른 학번도 볼 수 있다. */
+    const staff = store.isCouncilMember() || store.isTeacher();
+    const own = String(me.studentId || "");
+    if (!staff && id && id !== own) {
+      return UI.toast("내 학번 기록만 볼 수 있어요", "warn");
+    }
+    const res = store.penaltyOf(id || own);
+    if (!res) return UI.toast("명렬표에서 학번을 찾지 못했어요", "warn");
+    S.ui.recordResult = { ...res, umbrella: store.umbrellaOf(id || own) };
     S.app.refresh();
   };
 
@@ -2238,7 +2252,7 @@
     }
   };
   A["lunch-grant"] = async (arg) => {
-    /* 확인 창 없이 바로 부여 — 학생 「내 벌점」에 즉시 반영된다. */
+    /* 확인 창 없이 바로 부여 — 학생 “내 벌점”에 즉시 반영된다. */
     const entry = store.lunchEntry(arg);
     if (!entry) return;
     const res = store.lunchGrant(arg);
@@ -2382,7 +2396,7 @@
   A["order-add-report"] = () => {
     UI.modal({
       title: "새 물품 주문 보고서",
-      desc: "행사 이름을 적으면 「행사명 물품 주문 보고서」로 만들어집니다.",
+      desc: "행사 이름을 적으면 “행사명 물품 주문 보고서”로 만들어집니다.",
       body: h`
         <div class="field">
           <label class="label" for="orderEvent">행사명</label>
@@ -2400,7 +2414,7 @@
     UI.closeModal();
     S.router.go(`dept/budget/${rep.id}`);
     S.app.refresh();
-    UI.toast(`「${store.orderTitle(rep)}」를 만들었어요`);
+    UI.toast(`“${store.orderTitle(rep)}”를 만들었어요`);
   };
   A["order-add-row"] = (arg) => {
     const row = store.addOrderRow(arg);
@@ -2427,7 +2441,7 @@
     if (!rep) return;
     UI.confirm({
       title: "이 보고서를 삭제할까요?",
-      desc: `「${store.orderTitle(rep)}」와 항목 ${rep.rows.length}개가 함께 지워집니다. 되돌릴 수 없어요.`,
+      desc: `“${store.orderTitle(rep)}”와 항목 ${rep.rows.length}개가 함께 지워집니다. 되돌릴 수 없어요.`,
       confirmLabel: "삭제",
       danger: true,
       onConfirm() {
@@ -2449,7 +2463,7 @@
     UI.toast("인쇄 창에서 'PDF로 저장'을 고르면 파일로 받을 수 있어요");
     setTimeout(() => window.print(), 150);
   };
-  /* 예산안을 선생님 결재함으로 — 제출하면 결재함 「검토 대기」에 바로 뜬다. */
+  /* 예산안을 선생님 결재함으로 — 제출하면 결재함 “검토 대기”에 바로 뜬다. */
   A["order-submit"] = (arg) => {
     const rep = store.orderReport(arg);
     if (!rep) return;
@@ -2457,7 +2471,7 @@
     const total = store.orderReportTotal(rep);
     UI.confirm({
       title: "예산안을 선생님께 제출할까요?",
-      desc: `「${store.orderTitle(rep)}」 총액 ${U.won(total)}원이 결재함으로 올라갑니다. 승인 전까지는 다시 고칠 수 있어요.`,
+      desc: `“${store.orderTitle(rep)}” 총액 ${U.won(total)}원이 결재함으로 올라갑니다. 승인 전까지는 다시 고칠 수 있어요.`,
       confirmLabel: "제출",
       onConfirm() {
         store.submitOrderReport(arg);
@@ -2565,7 +2579,7 @@
   A["proposal-new"] = () => {
     UI.modal({
       title: "새 기획안",
-      desc: "행사 이름만 적으면 공식 「프로젝트 기획안」 서식으로 바로 만들어집니다.",
+      desc: "행사 이름만 적으면 공식 “프로젝트 기획안” 서식으로 바로 만들어집니다.",
       body: h`
         <div class="field"><label class="label" for="npTitle">행사 이름</label>
           <input class="input" id="npTitle" placeholder="예: 신입생 환영회" autocomplete="off">
@@ -2612,7 +2626,7 @@
     S.app.refresh();
     UI.toast("임시 저장했어요");
   };
-  /* 인쇄 / PDF — 화면 전체가 아니라 「프로젝트 기획안」 한 장만 A4로 인쇄한다.
+  /* 인쇄 / PDF — 화면 전체가 아니라 “프로젝트 기획안” 한 장만 A4로 인쇄한다.
      체육대회 보고서·결재함과 같은 방식(is-print-doc + doc-print-sheet)을 쓴다.
      작성 중이면 아직 저장하지 않은 입력값도 그대로 반영한다. */
   A["proposal-print"] = (arg) => {
@@ -2824,12 +2838,12 @@
     UI.closeMenu();
     if (S.push) S.push.openSettings();
   };
-  /* 학생 홈 배너의 「방법 보기」 — 아이폰 홈 화면 추가 순서만 담은 안내 */
+  /* 학생 홈 배너의 “방법 보기” — 아이폰 홈 화면 추가 순서만 담은 안내 */
   A["push-install-guide"] = () => {
     UI.closeMenu();
     if (S.push) S.push.openInstallGuide();
   };
-  /* 승인 대기 화면 카드 · 학생 홈 배너의 「실시간 알림 켜기」
+  /* 승인 대기 화면 카드 · 학생 홈 배너의 “실시간 알림 켜기”
      (같은 동작이지만 누른 버튼이 잠긐 로딩 표시를 보이고, 결과 문구를 그 자리에서 알려 준다) */
   A["push-enable"] = async (arg, el) => {
     if (!S.push) return;
@@ -3084,14 +3098,21 @@
   A["community-write-cat"] = (arg) => { S.ui.communityWriteCat = arg; S.app.refresh(); };
   A["community-open"] = (arg) => { store.viewPost(arg); S.router.go("community/" + arg); };
   A["community-compose"] = () => {
+    if (!store.me()) {
+      UI.toast("로그인하면 글을 쓸 수 있어요", "warn");
+      S.ui.nextRoute = "community";
+      return S.router.go("login");
+    }
     S.ui.communityWriteCat = S.ui.communityWriteCat || "자유";
     S.views.communityCompose();
   };
   A["community-post"] = () => {
+    const title = (U.byId("cmTitle")?.value || "").trim();
     const body = U.byId("cmBody")?.value.trim();
-    if (!body || body.length < 5) return UI.toast("5자 이상 적어 주세요", "warn");
+    if (!title) return UI.toast("제목을 적어 주세요", "warn");
+    if (!body || body.length < 5) return UI.toast("내용을 5자 이상 적어 주세요", "warn");
     const cleaned = store.cleanCommunityText(body);
-    store.addCommunityPost({ category: S.ui.communityWriteCat, body: cleaned.text });
+    store.addCommunityPost({ category: S.ui.communityWriteCat, title: store.cleanCommunityText(title).text, body: cleaned.text });
     UI.closeModal();
     S.app.refresh();
     UI.toast(cleaned.hit ? "일부 표현을 가리고 올렸어요" : "글을 올렸어요");
@@ -3387,7 +3408,7 @@
     let nextPosition = position;
     if (role === "teacher") {
       /* 선생님은 학생회 부서(deptId)에 넣지 않는다 — 학교 소속 부서는 schoolDept 로만 남긴다.
-         직책도 학생 직책(부장·차장) 대신 「선생님」으로 둔다. */
+         직책도 학생 직책(부장·차장) 대신 “선생님”으로 둔다. */
       nextRole = "teacher";
       nextDept = null;
       if (!/선생님/.test(nextPosition)) nextPosition = "선생님";
@@ -3752,7 +3773,8 @@
     const pages = [
       ["학생 홈", "home", "home"], ["오늘의 급식", "meals", "sun"], ["시간표", "timetable", "grid"],
       ["학사일정", "calendar", "calendar"], ["우산 대여", "umbrella", "umbrella"], ["인권 Ask", "ask", "heart"],
-      ["내 벌점", "my-record", "file"], ["공지사항", "notices", "megaphone"], ["학교 소식", "school-news", "school"], ["서울미술고등학교+ 안내", "guide", "info"],
+      ["커뮤니티", "community", "chat"], ["내 벌점", "my-record", "file"], ["공지사항", "notices", "megaphone"],
+      ["가정통신문 · 수상", "school-news", "school"], ["서울미술고등학교+ 안내", "guide", "info"],
     ];
     pages.forEach(([t, route, ic]) => items.push({ group: "바로가기", title: t, type: "페이지", href: "#/" + route, icon: ic }));
     if (store.isCouncilMember()) {
@@ -3781,7 +3803,7 @@
     }
     store.state.studentNotices.forEach((n) => items.push({ group: "소식", title: n.title, type: n.type, href: "#/notices", icon: "megaphone" }));
     store.schoolFeed().forEach((n) => items.push({
-      group: "학교 소식",
+      group: "가정통신문 · 수상",
       title: n.title,
       type: n.kind === "award" ? "수상" : "가정통신문",
       href: "#/school-news",
@@ -3801,7 +3823,7 @@
           <kbd>ESC</kbd>
         </div>
         <div class="cmdk-list" id="cmdkList"></div>
-        <div class="cmdk-foot"><span><kbd>↑</kbd><kbd>↓</kbd> 이동</span><span><kbd>Enter</kbd> 열기</span><span>${icon("sparkle")} 서미고+ 검색</span></div>`,
+        <div class="cmdk-foot"><span>화면 이름이나 부서를 적어 보세요</span><span>${icon("sparkle")} 서미고+ 검색</span></div>`,
       onMount(wrap) {
         const input = wrap.querySelector("#cmdkInput");
         const list = wrap.querySelector("#cmdkList");
@@ -3927,9 +3949,9 @@
   const orderSave = U.debounce(() => { store.save(); paintSaveState("saved"); }, 500);
 
   /* ── 문서 자동 저장 ─────────────────────────────────────
-     기획안·체육대회 보고서는 「저장」 버튼 없이 입력이 멈추면 1.2초 뒤 저장한다.
+     기획안·체육대회 보고서는 “저장” 버튼 없이 입력이 멈추면 1.2초 뒤 저장한다.
      예산안은 행이 바뀌는 즉시 상태에 들어가고 orderSave(0.5초)가 Firestore로 보낸다.
-     화면을 다시 그리지 않아 커서·포커스가 유지되고, 바에 「자동 저장됨」으로 상태를 보여 준다. */
+     화면을 다시 그리지 않아 커서·포커스가 유지되고, 바에 “자동 저장됨”으로 상태를 보여 준다. */
   function docKindNow() {
     const r = S.router.parse();
     if (r.name === "dept" && r.param === "planning" && /^pl/.test(r.tab || "")) return { kind: "proposal", id: r.tab };
@@ -4013,14 +4035,24 @@
         const hint = U.byId(lookup === "mn" ? "mnLookup" : "luLookup");
         if (id.length === 5) {
           if (name) {
-            if (nameInput) nameInput.value = name;
+            if (nameInput) {
+              nameInput.value = name;
+              nameInput.dataset.auto = name;   /* 자동으로 채운 이름 — 학번을 지우면 함께 지운다 */
+            }
             setLookup(hint, true, `${name} · 확인됨`);
           } else {
             setLookup(hint, false, "명렬표에 없는 학번이에요");
           }
-        } else if (hint) {
-          hint.textContent = "학번을 입력하면 명렬표에서 이름을 확인합니다.";
-          hint.classList.remove("ok", "err");
+        } else {
+          /* 학번을 지웠으면 자동으로 채워 둔 이름도 지운다(이름만 남아 잘못 기록되는 문제) */
+          if (nameInput && nameInput.dataset.auto && nameInput.value === nameInput.dataset.auto) {
+            nameInput.value = "";
+          }
+          if (nameInput) delete nameInput.dataset.auto;
+          if (hint) {
+            hint.textContent = "학번을 입력하면 명렬표에서 이름을 확인합니다.";
+            hint.classList.remove("ok", "err");
+          }
         }
       }
       if (lookup === "umb") {
@@ -4030,6 +4062,7 @@
         if (res) {
           if (!id) { res.textContent = "학번을 입력하면 명렬표에서 이름을 확인합니다."; res.classList.remove("ok", "err"); }
           else if (ok) setLookup(res, true, `${name} · 확인됨`);
+          else if (!store.me()) setLookup(res, false, "로그인하면 학번을 확인할 수 있어요");
           else setLookup(res, false, "명렬표에 없는 학번이에요");
         }
         const btn = document.querySelector('[data-action="umb-rent"]');
@@ -4042,6 +4075,7 @@
         if (res) {
           if (!id) { res.textContent = "대여 기록이 있는 학번만 반납할 수 있어요."; res.classList.remove("ok", "err"); }
           else if (ok) setLookup(res, true, `${name} · 확인됨`);
+          else if (!store.me()) setLookup(res, false, "로그인하면 반납할 수 있어요");
           else setLookup(res, false, "명렬표에 없는 학번이에요");
         }
         const btn = document.querySelector('[data-action="umb-return"]');
@@ -4121,7 +4155,7 @@
       const cell = document.querySelector(`[data-sre-out="${sreKey}"]`);
       if (cell) cell.textContent = el.value;
     }
-    /* 보고서 일시 — 시작·끝을 고치면 문서의 「일시」가 바로 바뀐다 */
+    /* 보고서 일시 — 시작·끝을 고치면 문서의 “일시”가 바로 바뀐다 */
     if (el.id === "srDate" || el.id === "srEnd") {
       const kd2 = (v) => {
         if (!v) return "";

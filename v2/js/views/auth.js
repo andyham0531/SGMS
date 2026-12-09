@@ -37,12 +37,12 @@
             </p>
             <div class="auth-features">
               <div class="auth-feature"><span class="ic">${icon("meal")}</span><div><b>매일 아침, 오늘의 급식</b>NEIS 급식·학사일정을 자동으로</div></div>
-              <div class="auth-feature"><span class="ic">${icon("umbrella")}</span><div><b>비 오는 날 우산 대여</b>학번만 입력하면 바로</div></div>
-              <div class="auth-feature"><span class="ic">${icon("heart")}</span><div><b>익명 인권 Ask · 커뮤니티</b>이름 없이 남기는 우리 목소리</div></div>
+              <div class="auth-feature"><span class="ic">${icon("umbrella")}</span><div><b>비 오는 날 우산 대여</b>로그인한 본인 학번으로 바로</div></div>
+              <div class="auth-feature"><span class="ic">${icon("heart")}</span><div><b>인권 Ask · 커뮤니티</b>이름을 숨기고 남기는 우리 목소리</div></div>
             </div>
           </div>
           <div class="auth-brand-foot">
-            <span>© 2026 서울미술고등학교 학생회 · 서울미술고등학교+</span><span>·</span><span>Since 1972</span>
+            <span>© 2026 서울미술고등학교 학생회</span>
           </div>
         </aside>
         <main class="auth-panel">
@@ -117,7 +117,7 @@
       <h2 class="auth-box-title">다시 만나서 반가워요</h2>
       <p class="auth-box-sub">${isTeacher
         ? "선생님 이메일과 비밀번호로 로그인하세요. 결재함·전 부서 열람은 승인 후 바로 열립니다."
-        : "학번 5자리와 비밀번호로 로그인하세요. 일반 학생도 급식·시간표는 로그인 없이 볼 수 있어요."}</p>
+        : "학번 5자리와 비밀번호로 로그인하세요. 로그인하지 않아도 급식·시간표·학사일정·공지·커뮤니티는 볼 수 있어요."}</p>
 
       <div class="auth-tabs auth-role mt-16" role="tablist" aria-label="로그인 종류">
         <button type="button" class="${isTeacher ? "" : "is-active"}" data-action="login-type" data-arg="student" role="tab" aria-selected="${isTeacher ? "false" : "true"}">재학생</button>
@@ -151,12 +151,12 @@
       </div>
 
       <div class="auth-divider">또는</div>
-      <button class="btn btn-secondary btn-block btn-lg" data-action="auth-mode" data-arg="signup">계정이 없으신가요? ${isTeacher ? "선생님" : "재학생"} 회원가입 신청</button>
+      <button class="btn btn-secondary btn-block btn-lg" data-action="auth-mode" data-arg="signup">${isTeacher ? "선생님" : "재학생"} 회원가입</button>
 
       <a class="auth-foot-link" href="#/home">로그인 없이 학생 홈 둘러보기 →</a>
       <p class="auth-legal">${isTeacher
-        ? "선생님 계정은 이메일로 가입 신청한 뒤 회장단·기존 선생님 승인으로 사용할 수 있습니다. 비밀번호는 Firebase Auth가 암호화해 보관하며 앱은 열람할 수 없습니다."
-        : "계정은 서울미술고등학교 재학생 인증을 거쳐 승인됩니다. 비밀번호는 Firebase Auth가 암호화해 보관하며 앱은 열람할 수 없습니다."}</p>
+        ? "선생님 계정은 이메일로 가입 신청한 뒤 회장단·기존 선생님 승인으로 사용할 수 있습니다. 비밀번호는 암호화해 보관하고 앱에서는 볼 수 없어요."
+        : "계정은 서울미술고등학교 재학생 인증을 거쳐 승인됩니다. 비밀번호는 암호화해 보관하고 앱에서는 볼 수 없어요."}</p>
     `;
   }
 

@@ -28,7 +28,7 @@
     return 3;
   }
 
-  /* ── 공식 「프로젝트 기획안」 한 장 ─────────────────────
+  /* ── 공식 “프로젝트 기획안” 한 장 ─────────────────────
      화면 미리보기 · 인쇄 / PDF · .doc 내려받기가 모두 이 값 하나를 쓴다. */
   const kd = (ymd) => {
     if (!ymd) return "";
@@ -158,7 +158,7 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
     );
   }
 
-  /* 목록 · 상태 — 기획부 도구 「기획안 목록 · 상태」의 첫 화면.
+  /* 목록 · 상태 — 기획부 도구 “기획안 목록 · 상태”의 첫 화면.
      진행 상태 요약과 기획안 목록을 한 화면에 두고, 한 줄을 누르면 작성 화면(좌 편집기 · 우 미리보기)이 열린다.
      총무부 예산안 · 체육부 진행 보고서도 같은 틀(dept.js 의 deptDocHead · deptDocRow)을 쓴다. */
   function listView(editable) {
@@ -199,7 +199,7 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
     render(tab, dept, { editable }) {
       const proposals = store.state.planning.proposals;
 
-      /* 편집 / 상세 — 공식 「프로젝트 기획안」 양식 */
+      /* 편집 / 상세 — 공식 “프로젝트 기획안” 양식 */
       if (tab && /^pl/.test(tab)) {
         const p = store.proposal(tab);
         if (!p) return UI.empty("doc", "기획서를 찾을 수 없어요");
@@ -331,7 +331,7 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
             <section class="card card-pad">
               <div class="kicker">새 기획안</div>
               <h2 class="section-title mt-4">어떤 행사를 기획하나요?</h2>
-              <p class="section-sub">공식 「프로젝트 기획안」 양식으로 씁니다. 적는 대로 오른쪽 문서 모양이 완성됩니다.</p>
+              <p class="section-sub">공식 “프로젝트 기획안” 양식으로 씁니다. 적는 대로 오른쪽 문서 모양이 완성됩니다.</p>
               <div class="tpl-grid mt-12">
                 ${[
                   ["sports", "체육 행사", "개회식 → 종목별 경기 → 시상"],
@@ -346,7 +346,7 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
                   </button>`)}
               </div>
               <button class="btn btn-block mt-12" data-action="proposal-new" ${editable ? "" : "disabled"}>${icon("plus")} 새 기획서 작성</button>
-              <div class="callout mt-12">${icon("info")}<div>제출하면 선생님 결재함에 올라가고, 「기획안 목록 · 상태」에서 진행 단계를 함께 볼 수 있어요.</div></div>
+              <div class="callout mt-12">${icon("info")}<div>제출하면 선생님 결재함에 올라가고, “기획안 목록 · 상태”에서 진행 단계를 함께 볼 수 있어요.</div></div>
             </section>
             <section class="card card-pad">
               <div class="sec-head"><h2>작성 중인 기획안</h2><span class="badge badge-neutral">${drafts.length}건</span></div>

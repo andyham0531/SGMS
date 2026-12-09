@@ -151,7 +151,7 @@
               <div class="card-head">
                 <div>
                   <h2 class="section-title">질문과 답변</h2>
-                  <div class="section-desc">저장하면 학생 화면 '건의함'의 자주 묻는 질문에 그대로 보입니다.</div>
+                  <div class="section-desc">저장하면 학생 화면의 인권 Ask에 그대로 보입니다.</div>
                 </div>
                 <button class="btn btn-sm" data-action="faq-new" ${editable ? "" : "disabled"}>${icon("plus")} 새 FAQ</button>
               </div>
@@ -183,21 +183,28 @@
             </section>
             <div class="stack-16">
               <section class="card card-pad">
-                <div class="kicker">반복 건의 태그</div>
+                <div class="kicker">FAQ 분류</div>
                 <div class="chip-row mt-8">
-                  ${["급식 줄", "정수기", "난방", "교복", "체육관", "사물함", "와이파이"].map((t) => h`<span class="pill">${t} <b style="color:var(--brand-700)">${2 + (t.length % 5)}</b></span>`)}
+                  ${(function () {
+                    const byCat = {};
+                    all.forEach((f) => { const k = f.category || "기타"; byCat[k] = (byCat[k] || 0) + 1; });
+                    const list = Object.keys(byCat).sort((a, b) => byCat[b] - byCat[a]).slice(0, 6);
+                    return list.length
+                      ? list.map((k) => h`<span class="pill">${k} <b style="color:var(--brand-700)">${byCat[k]}</b></span>`)
+                      : h`<span class="faint" style="font-size:11.5px">아직 올린 FAQ가 없어요</span>`;
+                  })()}
                 </div>
               </section>
               <section class="card card-pad">
                 <div class="kicker">답변 원칙</div>
                 <ul class="rule-list mt-8">
-                  <li>사실 확인 후 <b>2일 안에</b> 답변</li>
+                  <li>사실을 확인한 뒤 답변</li>
                   <li>개인을 특정할 수 있는 내용은 수정</li>
                   <li>학교에 전달이 필요하면 처리 경과를 함께 안내</li>
                   <li>반복 질문은 FAQ로 승격</li>
                 </ul>
               </section>
-              <div class="callout">${icon("info")}<div>FAQ는 저장되는 즉시 전교생 <b>건의함</b> 화면에 보입니다.</div></div>
+              <div class="callout">${icon("info")}<div>FAQ는 저장하는 즉시 학생 화면의 <b>인권 Ask</b>에 보입니다.</div></div>
             </div>
           </div>
         `;
@@ -268,7 +275,7 @@
     const cats = Array.from(new Set([...store.faqCategories(), "급식", "생활", "행사", "가입", "인권"]));
     UI.modal({
       title: f ? "FAQ 수정" : "새 FAQ",
-      desc: "학생이 자주 묻는 질문과 답변을 정리합니다. 저장하면 건의함 화면에 바로 보입니다.",
+      desc: "학생이 자주 묻는 질문과 답변을 정리합니다. 저장하면 인권 Ask 화면에 바로 보입니다.",
       size: "modal-lg",
       body: h`
         <div class="field">

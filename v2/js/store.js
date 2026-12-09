@@ -208,12 +208,17 @@
     isTeacherApplicant(user) {
       return user?.signupRole === "teacher";
     },
-    /* 부서장(부장)인지 — 부서의 leadId와 내 id가 같은지로 판단한다. */
+    /* 부서장(부장)인지 — 부서의 leadId와 내 id가 같은지로 판단하고,
+       leadId가 비어 있는 부서는 직책에 "부장"이 적힌 부서원을 부서장으로 본다.
+       (구성원 관리에는 선도부장으로 보이는데 회장단·결재함에는 "부서장 미정"으로
+        보이던 불일치를 한 기준으로 맞춘다.) */
     isDeptHead(user) {
       const u = user || this.me();
       if (!u || !u.deptId) return false;
       const d = this.dept(u.deptId);
-      return !!(d && d.leadId === u.id);
+      if (!d) return false;
+      if (d.leadId) return d.leadId === u.id;
+      return /부장/.test(String(u.position || ""));
     },
     /* 부장단(전교회장 포함) — 승인·전체 열람을 함께 쓰는 운영진 */
     isLeader(user) {
@@ -283,6 +288,15 @@
        president 전교회장 · vice 전교부회장 · admin 최고 관리자 ·
        head 부장 · deputy 차장 · member 부원(부서가 없으면 일반 학생) ·
        teacher 선생님 · student 일반 학생 */
+    /* 화면에 보여 줄 직책 — 회장단은 권한 이름(전교회장·전교부회장·최고 관리자)으로,
+       부서 사람은 저장된 직책(예: 선도부장)으로 보여 준다. */
+    roleDisplay(user) {
+      const u = user || this.me();
+      if (!u) return "";
+      if (u.role === "teacher") return u.position || "선생님";
+      if (["president", "vice", "admin"].includes(u.role)) return this.roleLabel(u.role);
+      return String(u.position || "").replace(/^\S+부\s+/, "") || this.roleLabel(u.role, u);
+    },
     roleLabel(role, user) {
       const u = role && typeof role === "object" ? role : user;
       const key = role && typeof role === "object" ? role.role : role;
@@ -318,8 +332,17 @@
       return state.users.find((u) => u.id === d?.leadId) || null;
     },
     /* 부서 대표의 직함 — 맡은 사람의 직책을 먼저 쓰고, 없으면 부서 기준(회장단은 전교회장) */
-    leadTitle(deptId) {
+    /* 부서장 표시 — 부서 leadId가 비어 있어도 직책이 "부장"인 부서원을 부서장으로 보여 준다.
+       (구성원 관리의 직책과 부서 화면의 부서장 표시가 서로 달라 보이던 문제) */
+    deptLeadName(deptId) {
       const lead = this.leadOf(deptId);
+      if (lead) return lead.name;
+      const members = this.usersInDept(deptId);
+      const head = members.find((u) => /부장/.test(String(u.position || "")));
+      return head ? head.name : "";
+    },
+    leadTitle(deptId) {
+      const lead = this.leadOf(deptId) || this.usersInDept(deptId).find((u) => /부장/.test(String(u.position || "")));
       const pos = String(lead?.position || "").trim();
       if (pos) return pos.replace(/^\S+부\s+/, "").replace(/^회장단\s+/, "") || pos;
       return deptId === "exec" ? "전교회장" : "부장";
@@ -738,6 +761,8 @@
         u.role = role === "vice" ? "vice" : "member";
       }
       u.joinedAt = U.ymd(new Date());
+      u.approvedAt = new Date().toISOString();
+      u.reviewedBy = this.me()?.name || u.reviewedBy || "";
       u.requestedDept = null;
       /* 개인정보 보호: 승인 즉시 인증 사진 삭제 */
       if (u.verification) {
@@ -765,6 +790,8 @@
       if (!u) return null;
       u.status = "rejected";
       u.rejectReason = reason;
+      u.rejectedAt = new Date().toISOString();
+      u.reviewedBy = this.me()?.name || u.reviewedBy || "";
       this.save();
       return u;
     },
@@ -2247,18 +2274,9 @@
     },
 
     cleanCommunityText(text) {
-      const words = [...U.PROFANITY, ...(state.community.bannedWords || [])];
-      let hit = false;
-      let out = String(text || "");
-      words.forEach((word) => {
-        if (!word) return;
-        const re = new RegExp(word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi");
-        if (re.test(out)) {
-          hit = true;
-          out = out.replace(re, (m) => m[0] + "*".repeat(Math.max(1, m.length - 1)));
-        }
-      });
-      return { text: out, hit };
+      const own = U.maskWords(text, state.community.bannedWords || [], { exactOnly: true });
+      const base = U.maskWords(own.text, U.PROFANITY);
+      return { text: base.text, hit: own.hit || base.hit };
     },
     moderatePost(id, action) {
       const p = this.posts().find((x) => x.id === id);
@@ -2282,13 +2300,16 @@
 
     /* ── 시간표 학급 선택 ─────────────────────────────── */
     timetableDemo() {
-      return parseClassLabel(state.timetable?.className) || { grade: 2, cls: 3 };
+      return parseClassLabel(state.timetable?.className) || { grade: 1, cls: 1 };
     },
+    /* 내 반 — 로그인한 학생의 반. 게스트는 반이 없으므로 비워 두고 기본값으로 채운다. */
     timetableMine() {
-      return parseClassLabel(state.student?.className) || this.timetableDemo();
+      const me = this.me();
+      if (!me || me.status !== "approved") return null;
+      return parseClassLabel(me.className) || parseClassLabel(state.student?.className) || null;
     },
     timetablePref() {
-      return readTtPref() || this.timetableMine();
+      return readTtPref() || this.timetableMine() || { grade: 1, cls: 1 };
     },
     isDemoTimetable() {
       const p = this.timetablePref();

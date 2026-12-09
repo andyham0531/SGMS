@@ -107,9 +107,11 @@
   UI.toast = function (message, kind = "ok") {
     const root = U.byId("toastRoot");
     if (!root) return;
+    /* 같은 앱 안에서 마침표를 붙였다 뺐다 하지 않도록 끝의 마침표는 떼고 보여 준다. */
+    const text = String(message == null ? "" : message).replace(/\s*[.。]+\s*$/, "");
     const el = document.createElement("div");
     el.className = "toast " + kind;
-    el.innerHTML = `${icon(kind === "warn" ? "alert" : "checkCircle")}<span>${U.esc(message)}</span>`;
+    el.innerHTML = `${icon(kind === "warn" ? "alert" : "checkCircle")}<span>${U.esc(text)}</span>`;
     root.appendChild(el);
     setTimeout(() => {
       el.classList.add("leaving");

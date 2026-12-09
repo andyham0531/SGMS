@@ -19,7 +19,7 @@
     { id: "community", label: "커뮤니티", icon: "chat", href: "#/community" },
     { id: "my-record", label: "내 벌점", icon: "file", href: "#/my-record" },
     { id: "notices", label: "공지사항", icon: "megaphone", href: "#/notices" },
-    { id: "school-news", label: "학교 소식", icon: "school", href: "#/school-news" },
+    { id: "school-news", label: "가정통신문 · 수상", icon: "school", href: "#/school-news" },
   ];
 
   const COUNCIL_ROUTES = ["council", "messages", "archive", "dept", "admin", "teacher"];
@@ -41,10 +41,10 @@
 
   /* ── 상단 머리 ─────────────────────────────────────────
      두 홈(학생 홈 · 학생회 홈)만 브랜드 상단 바를 쓰고,
-     거기서 한 단계 더 들어가는 화면은 모두 「← 뒤로가기 + 페이지 제목」
+     거기서 한 단계 더 들어가는 화면은 모두 “← 뒤로가기 + 페이지 제목”
      한 줄 서브 헤더로 통일합니다. 하단 탭에 있는 화면이어도 같습니다. */
   const SUB_TITLES = {
-    notices: "공지사항", "school-news": "학교 소식", umbrella: "우산 대여", ask: "인권 Ask",
+    notices: "공지사항", "school-news": "가정통신문 · 수상 소식", umbrella: "우산 대여", ask: "인권 Ask",
     community: "커뮤니티", "my-record": "내 벌점", archive: "아카이브", teacher: "결재함",
     guide: "서울미술고등학교+ 안내", dept: "부서", admin: "관리자", council: "학생회", messages: "메시지",
     meals: "오늘의 급식", "teacher-home": "선생님 홈", "teacher-morning": "아침선도 벌점", "teacher-lunch": "급식선도",
@@ -162,11 +162,7 @@
         <div class="sidebar-user">
           <div class="user-btn" style="cursor:default">
             <span class="avatar" style="background:var(--surface-3);color:var(--gray-70)">${icon("user")}</span>
-            <span class="user-meta"><span class="user-name">게스트</span><span class="user-role">로그인 전 · 학생 화면 이용 중</span></span>
-          </div>
-          <div class="mode-chip">
-            <span class="left"><span class="mode-dot"></span>Firebase 실시간</span>
-            <button type="button" data-action="mode-info">상태</button>
+            <span class="user-meta"><span class="user-name">게스트</span><span class="user-role">로그인하고 내 기록까지 보기</span></span>
           </div>
         </div>`;
     }
@@ -179,7 +175,7 @@
           ${UI.avatar(me)}
           <span class="user-meta">
             <span class="user-name">${me.name} ${me.verified && !pending ? U.raw('<span class="verified-mark" title="재학생 인증">✓</span>') : ""}</span>
-            <span class="user-role">${pending ? "재학생 인증 심사 중" : me.position || store.roleLabel(me.role)}${dept && !pending ? " · " + dept.name : ""}</span>
+            <span class="user-role">${pending ? "재학생 인증 심사 중" : store.roleDisplay(me)}${dept && !pending ? " · " + dept.name : ""}</span>
           </span>
           ${icon("chevronUp")}
         </button>
@@ -241,7 +237,7 @@
           <a class="nav-item ${route.name === "admin" && route.param === "members" ? "is-active" : ""}" href="#/admin/members">${icon("users")}<span class="nav-label">구성원 관리</span></a>` : ""}
         ${store.canApprove() ? h`
           <a class="nav-item ${route.name === "admin" && route.param === "years" ? "is-active" : ""}" href="#/admin/years">${icon("refresh")}<span class="nav-label">학년도 · 명렬표</span></a>` : ""}
-        <a class="nav-item ${route.name === "teacher" ? "is-active" : ""}" href="#/teacher">${icon("checkCircle")}<span class="nav-label">${store.isTeacher() ? "결재함" : "결재함 미리보기"}</span></a>
+        <a class="nav-item ${route.name === "teacher" ? "is-active" : ""}" href="#/teacher">${icon("checkCircle")}<span class="nav-label">결재함</span></a>
       </div>
       <div class="nav-section">
         <a class="nav-item back-student" href="#/home">${icon("arrowLeft")}<span class="nav-label">학생 앱으로 돌아가기</span></a>
@@ -249,7 +245,7 @@
   }
 
   /* 선생님 사이드바 — 선생님 홈 · 승인/결재 · 아침선도 벌점 · 급식선도.
-     배지에는 「결재 대기 + 가입 신청」과 「벌점 대상」 수를 바로 보여 준다. */
+     배지에는 “결재 대기 + 가입 신청”과 “벌점 대상” 수를 바로 보여 준다. */
   function teacherSidebar() {
     const route = S.router.current();
     const pendingUsers = store.pendingUsers().length;
@@ -274,9 +270,10 @@
         ${item("messages", "메시지", "chat", "#/messages/general", unread, route.name === "messages")}
       </div>
       <div class="nav-section">
-        <div class="nav-section-label">바로가기</div>
-        <a class="nav-item" href="#/admin/approvals">${icon("userPlus")}<span class="nav-label">가입 승인</span>${pendingUsers ? h`<span class="nav-count accent">${pendingUsers}</span>` : ""}</a>
-        <a class="nav-item" href="#/dept/seondo/morning">${icon("pen")}<span class="nav-label">아침선도 기록 입력</span></a>
+        <div class="nav-section-label">학생 화면</div>
+        <a class="nav-item ${route.name === "notices" ? "is-active" : ""}" href="#/notices">${icon("megaphone")}<span class="nav-label">공지사항</span></a>
+        <a class="nav-item ${route.name === "admin" && route.param === "years" ? "is-active" : ""}" href="#/admin/roster">${icon("users")}<span class="nav-label">명렬표</span></a>
+        <a class="nav-item ${route.name === "archive" ? "is-active" : ""}" href="#/archive">${icon("archive")}<span class="nav-label">아카이브</span></a>
       </div>`;
   }
 
@@ -339,7 +336,7 @@
         </div>
         <div class="topbar-right">
           <button type="button" class="topbar-search" data-action="open-search" aria-label="검색">
-            ${icon("search")}<span>검색</span><kbd class="kbd">⌘K</kbd>
+            ${icon("search")}<span>검색</span>
           </button>
           <button type="button" class="icon-btn bell-btn" data-action="notices-menu" aria-label="알림 ${notices + unread}건" aria-haspopup="menu" aria-expanded="false">
             ${icon("bell")}
@@ -412,15 +409,14 @@
             <div class="footer-links">
               ${councilUser ? h`<a href="#/council">워크스페이스</a><a href="#/archive">아카이브</a>` : ""}
               <a href="#/guide">서미고+ 안내</a><a href="#/login">로그인 · 가입</a>
-              <a href="#/school-news">학교 소식</a>
+              <a href="#/school-news">가정통신문 · 수상</a>
               ${site.url ? h`<a href="${site.url}" target="_blank" rel="noopener">학교 홈페이지</a>` : ""}
             </div>
           </div>
         </div>
         <div class="footer-bottom">
           <div class="copy">
-            <span>© 2026 서울미술고등학교 학생회 · 서울미술고등학교+</span><span class="sep">·</span><span>Since 1972</span>
-            <span class="footer-badge"><span class="dot"></span>서울미술고등학교+ v2.0</span>
+            <span>© 2026 서울미술고등학교 학생회</span>
           </div>
           <div class="footer-credit">Designed &amp; Developed by <b>함석민</b></div>
         </div>
@@ -497,7 +493,7 @@
       </nav>`;
   }
 
-  /* 계정 메뉴의 「실시간 푸시 알림」 라벨 — 메뉴는 동기로 그리므로
+  /* 계정 메뉴의 “실시간 푸시 알림” 라벨 — 메뉴는 동기로 그리므로
      이 기기에 저장된 구독 기록(localStorage)만 보고 정한다.
      실제 상태는 누르면 열리는 설정 화면에서 다시 확인한다. */
   function pushMenuLabel() {
@@ -557,7 +553,7 @@
         if (chips && !chips.children.length) chips.remove();
       }
 
-      /* 커뮤니티 글 상세 — 본문 안 「← 뒤로가기」 줄은 서브 헤더와 겹치므로 뺌다 */
+      /* 커뮤니티 글 상세 — 본문 안 “← 뒤로가기” 줄은 서브 헤더와 겹치므로 뺌다 */
       const pdBar = page.querySelector(".pd-bar");
       if (pdBar) {
         const back = pdBar.querySelector(".pd-back");
@@ -604,9 +600,8 @@
               arg: n.id,
               icon: n.icon === "userPlus" ? "userPlus" : n.icon === "doc" ? "doc" : "bell",
             }))
-          : []),
-        { sep: true },
-        { text: "모두 읽음 처리", action: "notices-read-all", icon: "checkCircle" },
+          : [{ text: "새 알림이 없어요", inert: true, icon: "bell" }]),
+        ...(list.length ? [{ sep: true }, { text: "모두 읽음 처리", action: "notices-read-all", icon: "checkCircle" }] : []),
       ], { align: "right", width: "340px" });
       el.classList.add("menu-notices");
       return el;
@@ -618,7 +613,7 @@
         ? [
             { label: me.name + " · " + (me.position || store.roleLabel(me.role)) },
             { text: "프로필 보기", action: "profile", icon: "user" },
-            { text: store.messageAlerts() ? "메시지 알림 끄기" : "메시지 알림 켜기", action: "toggle-message-alerts", icon: "bell" },
+            { text: store.messageAlerts() ? "앱 안에서 메시지 알림 끄기" : "앱 안에서 메시지 알림 켜기", action: "toggle-message-alerts", icon: "bell" },
             { text: pushMenuLabel(), action: "push-settings", icon: "send" },
             { sep: true },
             { text: "로그아웃", action: "logout", icon: "logout" },

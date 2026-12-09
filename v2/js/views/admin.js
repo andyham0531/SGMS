@@ -78,7 +78,17 @@
       { id: "years", label: "학년도 · 명렬표", count: null, show: store.canApprove() },
       { id: "submissions", label: "전 부서 제출물", count: store.isExecOfficer() ? store.submissions().length : null, show: store.isExecOfficer() },
     ].filter((t) => t.show);
-    const active = tabs.some((t) => t.id === tab) ? tab : tabs[0].id;
+    const asked = String(tab || "").trim();
+    const allowed = !asked || tabs.some((t) => t.id === asked);
+    const active = allowed ? (asked || tabs[0].id) : "";
+    /* 주소로 들어온 탭이 이 계정에 열리지 않는 탭이면 다른 탭 내용을 대신 보여 주지 않는다. */
+    if (!allowed) {
+      return h`
+        ${UI.pageHead({ eyebrow: "학생회 워크스페이스", title: "관리자 콘솔", sub: "이 화면은 볼 수 있는 권한이 없어요." })}
+        <div class="card card-pad">${UI.empty("lock", "열 수 없는 화면이에요",
+          "가입 승인은 부장단과 선생님만 처리할 수 있어요.",
+          `<a class="btn btn-secondary" href="#/council">학생회 홈으로</a>`)}</div>`;
+    }
 
     return h`
       ${UI.pageHead({
@@ -130,7 +140,34 @@
 
   S.posterApprovalCard = posterApprovalCard;
 
+  /* 이번 주(최근 7일) 승인·거부 처리와 평균 처리 시간 — 실제 계정 기록만 센다. */
+  function approvalStats() {
+    const since = Date.now() - 7 * 86400000;
+    const inWeek = (iso) => {
+      const t = new Date(iso || 0).getTime();
+      return t && t >= since;
+    };
+    const users = store.state.users || [];
+    const approved = users.filter((u) => u.status === "approved" && inWeek(u.approvedAt));
+    const rejected = users.filter((u) => u.status === "rejected" && inWeek(u.rejectedAt));
+    const spans = [...approved, ...rejected]
+      .map((u) => {
+        const end = new Date(u.approvedAt || u.rejectedAt || 0).getTime();
+        const start = new Date(u.createdAt || 0).getTime();
+        return end && start && end > start ? end - start : null;
+      })
+      .filter((v) => v != null);
+    const avgMs = spans.length ? spans.reduce((a, b) => a + b, 0) / spans.length : null;
+    const hours = avgMs == null ? null : avgMs / 3600000;
+    return {
+      approved: approved.length,
+      rejected: rejected.length,
+      avgLabel: hours == null ? "—" : hours < 1 ? Math.max(1, Math.round(hours * 60)) + "분" : hours < 48 ? Math.round(hours) + "시간" : Math.round(hours / 24) + "일",
+    };
+  }
+
   function renderApprovals(pending) {
+    const reviewStats = approvalStats();
     return h`
 
       <div class="split-main mt-16">
@@ -149,17 +186,17 @@
             <div class="kicker">승인 절차</div>
             <div class="timeline mt-8">
               <div class="timeline-item"><b style="font-size:12px">1. 가입 신청</b><div class="faint" style="font-size:11.5px">재학생 학번·학생증 / 교사 이메일</div></div>
-              <div class="timeline-item"><b style="font-size:12px">2. 부장단 · 선생님 승인</b><div class="faint" style="font-size:11.5px">부서와 직책 배정 — 교사는 회장단·선생님만</div></div>
+              <div class="timeline-item"><b style="font-size:12px">2. 확인과 승인</b><div class="faint" style="font-size:11.5px">부서와 직책을 정해 승인해요</div></div>
               <div class="timeline-item ok"><b style="font-size:12px">3. 워크스페이스 사용</b><div class="faint" style="font-size:11.5px">부서 화면 자동 오픈</div></div>
             </div>
           </section>
-          <div class="callout">${icon("lock")}<div>승인 권한은 <b>부장단(전교회장 · 7개 부서장)과 선생님</b>에게만 있습니다. 차장은 승인할 수 없어요. <b>교사 가입</b>은 회장단·기존 선생님만 승인합니다.</div></div>
+          <div class="callout">${icon("lock")}<div>가입 승인은 부장단과 선생님이 처리해요. 선생님 가입은 회장단과 기존 선생님이 승인해요.</div></div>
           <section class="card card-pad">
             <div class="kicker">이번 주 처리</div>
             <div class="stack-16 mt-8">
-              ${UI.kv("승인", "4명")}
-              ${UI.kv("거부", "0명")}
-              ${UI.kv("평균 처리 시간", "6시간")}
+              ${UI.kv("승인", reviewStats.approved ? reviewStats.approved + "명" : "—")}
+              ${UI.kv("거부", reviewStats.rejected ? reviewStats.rejected + "명" : "—")}
+              ${UI.kv("평균 처리 시간", reviewStats.avgLabel)}
             </div>
           </section>
         </div>
@@ -346,7 +383,7 @@
             </div>
             <a class="btn btn-secondary btn-sm btn-block mt-12" href="#/admin/roster">${icon("upload")} 명렬표 관리</a>
           </section>
-          <div class="callout">${icon("info")}<div>명렬표는 GitHub가 아니라 <b>Firestore에만</b> 저장합니다. 웹에서 올리고 교체할 수 있어요.</div></div>
+          <div class="callout">${icon("info")}<div>명렬표는 앱 안에만 저장하고, 임원·선생님만 조회할 수 있어요.</div></div>
         </div>
       </div>
     `;
@@ -540,7 +577,7 @@
         ${UI.stat({ label: "등록된 학생", value: size, unit: "명", sub: "명렬표 기준", iconName: "users" })}
         ${UI.stat({ label: "마지막 수정", value: "오늘", sub: "함석민", iconName: "clock" })}
         ${UI.stat({ label: "가입 신청 자동완성", value: "정상", sub: "학번 → 이름", iconName: "checkCircle", tone: "soft-ok" })}
-        ${UI.stat({ label: "보관 위치", value: "Firestore", sub: "GitHub에 올리지 않음", iconName: "lock" })}
+        ${UI.stat({ label: "공개 여부", value: "비공개", sub: "임원·선생님만 조회", iconName: "lock" })}
       </div>
 
       ${rosterManageCard(size)}
@@ -555,7 +592,7 @@
               <span class="s" data-default="명렬표.xlsx · 명렬표.xls · 명렬표.csv">명렬표.xlsx · 명렬표.xls · 명렬표.csv</span>
               <input type="file" id="rosterFile" accept=".xlsx,.xls,.xlsm,.csv,.json,.txt,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,text/csv" hidden data-action="roster-file">
             </label>
-            <div class="helper mt-8">첫 시트에서 ‘학번’·‘이름’ 열을 찾고, 없으면 ‘학년’·‘반’·‘번호’ 열로 학번을 만듭니다. 제목 행·빈 행은 자동으로 건너뜁니다.</div>
+            <div class="helper mt-8">‘학번’과 ‘이름’ 열이 있는 파일을 올려 주세요. 없으면 ‘학년·반·번호’ 열로 학번을 만들어요.</div>
 
             <div class="field mt-16">
               <div class="roster-label-row">
@@ -633,10 +670,10 @@
               ${UI.kv("등록 인원", size + "명")}
               ${UI.kv("형식", "학번 5자리 · 이름")}
               ${UI.kv("내려받기", "엑셀(.xlsx) · CSV")}
-              ${UI.kv("저장 위치", "Firestore v2_roster")}
+
             </div>
             <button class="btn btn-secondary btn-sm btn-block mt-12" data-action="roster-load-current">${icon("edit")} 일괄 수정으로 불러오기</button>
-            <div class="callout callout-warn mt-12">${icon("lock")}<div>명렬표는 <b>Firestore v2_roster</b>에만 저장되고, 로그인한 사용자만 조회할 수 있습니다. 공개 저장소에는 올리지 않습니다.</div></div>
+            <div class="callout mt-12">${icon("lock")}<div>명렬표는 로그인한 임원과 선생님만 볼 수 있어요. 공개된 곳에는 올리지 않아요.</div></div>
           </section>
           <div class="callout">${icon("info")}<div>저장하면 가입 신청 화면의 자동완성과 선도부 기록 조회에 즉시 반영됩니다.</div></div>
         </div>

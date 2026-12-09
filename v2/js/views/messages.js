@@ -27,7 +27,7 @@
     return h`<span class="hash">#</span>`;
   }
 
-  /* 채널 한 줄 — 직접 만든 1:1·그룹방은 왼쪽으로 밀면 「삭제」가 드러난다.
+  /* 채널 한 줄 — 직접 만든 1:1·그룹방은 왼쪽으로 밀면 “삭제”가 드러난다.
      전체·부서 기본 채널은 실수로 지워지지 않도록 스와이프 대상에서 뺀다. */
   function channelRow(c, active) {
     const unread = store.unread(c.id);
@@ -126,9 +126,9 @@
 
           <div class="chat-body" id="chatBody">
             <div class="chat-intro">
-              <h3>${ch.type === "all" ? "전체 공지방" : title}</h3>
+              <h3>${ch.type === "all" ? "전체 공지" : title}</h3>
               <p>${ch.type === "all"
-                ? "모든 학생회 임원이 함께 보는 공간입니다. 공지는 고정해 주세요."
+                ? "모든 학생회 임원이 함께 보는 공간이에요."
                 : ch.type === "dept"
                   ? "부서 업무 논의와 파일 공유"
                   : isDm
@@ -166,7 +166,6 @@
                 <button class="composer-send" data-action="msg-send" data-arg="${ch.id}" aria-label="보내기">${icon("send")}</button>
               </div>
             </div>
-            <div class="composer-hint">Enter로 전송 · Shift+Enter로 줄바꿈</div>
           </div>
         </section>
       </div>
@@ -227,7 +226,7 @@
         ${nobody ? h`
           <div class="callout mt-16">${icon("userPlus")}<div>
             <b>승인된 다른 학생회 임원이 아직 없습니다.</b>
-            <div class="faint" style="margin-top:4px">선생님이나 임원이 가입해 승인되면 여기에서 1:1 대화와 그룹방을 만들 수 있어요. 그전에는 부서 채널과 전체 공지방을 쓰면 됩니다.</div>
+            <div class="faint" style="margin-top:4px">선생님이나 임원이 가입해 승인되면 여기에서 1:1 대화와 그룹방을 만들 수 있어요. 그전에는 부서 채널과 전체 공지를 쓰면 돼요.</div>
           </div></div>
           ${dmMode ? "" : h`
           <div class="field mt-12">
@@ -290,7 +289,7 @@
 
 /* ============================================================
    메시지 목록 — 1:1 · 그룹방 행 스와이프 삭제
-   왼쪽으로 끌면 오른쪽에 빨간 「삭제」가 드러난다. 터치와 마우스(포인터)
+   왼쪽으로 끌면 오른쪽에 빨간 “삭제”가 드러난다. 터치와 마우스(포인터)
    드래그를 같은 포인터 이벤트로 다루고, 세로로 움직이면 목록 스크롤에
    자리를 양보한다. 다른 행을 미는 순간이나 목록을 누르면 열린 행은 닫힌다.
    ============================================================ */

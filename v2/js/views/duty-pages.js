@@ -6,7 +6,7 @@
    · 급식선도: SGMS/lunch.html · lunch.js
      학번 입력 → 명렬표 이름 자동완성, 등록(횟수 +1), 학생 목록(횟수 많은 순),
      선택 후 －/＋ 조정(0이면 목록에서 사라짐), 2회당 벌점 1점 '부여', 전체 삭제(비밀번호)
-   데이터는 이 기기의 localStorage에 저장한다(원본은 Firestore).
+   저장은 Firestore(v2_morning · v2_lunch_counts)로 해 선도부·선생님 화면에 함께 보인다.
    ============================================================ */
 (function () {
   const S = (window.SGMS = window.SGMS || {});
@@ -46,7 +46,7 @@
             <h2 class="section-title">기록 입력</h2>
             <div class="section-desc">학번을 입력하면 명렬표에서 이름이 채워집니다.</div>
           </div>
-          <span class="rec-badge is-morning">아침선도 기록</span>
+          <span class="rec-badge is-morning">아침선도</span>
         </div>
 
         <div class="split-main is-single">
@@ -127,7 +127,7 @@
                   </div>`) : h`<p class="faint" style="padding:14px;text-align:center;font-size:12px">아직 아침선도 기록이 없습니다.</p>`}
               </div>
               <div class="panel-foot">
-                <span class="faint" style="font-size:11px">원본 SGMS 아침선도와 같은 기록 방식입니다.</span>
+                <span class="faint" style="font-size:11px">선도부와 선생님이 같은 목록을 봐요.</span>
                 <span class="grow"></span>
                 ${editable && rows.length ? h`<button class="btn btn-ghost btn-sm text-danger" data-action="morning-clear">${icon("trash")} 전체 삭제</button>` : ""}
               </div>
@@ -249,7 +249,7 @@
               <div class="helper">− 를 눌러 0회가 되면 목록에서 사라집니다.</div>
               <button class="btn btn-secondary btn-block mt-12" data-action="lunch-grant" data-arg="${sel.studentId}" ${editable ? "" : "disabled"}>${icon("shield")} 벌점 부여</button>
               <button class="btn btn-ghost btn-block mt-8" data-action="lunch-deselect">선택 해제</button>
-            ` : h`<p class="faint" style="font-size:12px">왼쪽 목록에서 학생을 누르면 여기에서 횟수를 －/＋로 조정하고 벌점을 부여할 수 있어요.</p>`}
+            ` : h`<p class="faint" style="font-size:12px">목록에서 학생을 누르면 여기에서 횟수를 －/＋로 조정하고 벌점을 부여할 수 있어요.</p>`}
           </section>
 
         </div>

@@ -163,13 +163,13 @@
           <span><i class="lg-dot is-duty"></i>급식선도 당번 <span class="cal-lock-note">(자동)</span></span>
           <span><i class="lg-dot is-council"></i>학생회 일정</span>
           <span><i class="lg-dot is-today"></i>오늘</span>
-          <span class="cal-help">${icon("info")} 칸을 누르면 학사일정과 학생회 일정을 함께 볼 수 있어요</span>
+          <span class="cal-help">${icon("info")} 칸을 누르면 그날 일정을 봐요</span>
         </div>
       </section>
 
       <div class="sec-head mt-24">
         <div><h2>다가오는 일정</h2><div class="sec-sub">학사일정과 학생회 일정을 날짜 순으로 모아 보여 드려요.</div></div>
-        <span class="badge badge-neutral">${all.filter((e) => e.date >= todayKey).length}건 예정</span>
+        <span class="badge badge-neutral">${upcoming.length}건 예정</span>
       </div>
       <div class="cs-upcoming">
         ${upcoming.length ? upcoming.map(({ kind, e, date }) => {
@@ -216,18 +216,18 @@
     `;
   };
 
-  /* 학생회 홈 상단 인사 히어로 — 학생 홈 머리글의 「교표 + 이름 인사」를
+  /* 학생회 홈 상단 인사 히어로 — 학생 홈 머리글의 “교표 + 이름 인사”를
      학생회 공간의 히어로로 키웠다. 카드 오른쪽 아래에 교표를 옅게 깔고,
      앞에는 오늘 날짜·이름 인사·직책/부서 칩만 둔다. */
   function councilHero({ me, dept, isReadOnly, pending }) {
     const teacher = store.isTeacher();
-    const role = teacher ? "선생님" : me.position || store.roleLabel(me.role);
+    const role = store.roleDisplay(me);
     const second = teacher ? me.position : dept ? dept.name : "";
     const sub = isReadOnly
       ? "지난 학년도 기록을 읽기 전용으로 보고 있어요."
       : teacher
         ? "오늘의 선도 기록과 부서별 결재를 한자리에서 확인하세요."
-        : "모든 부서가 함께 보는 일정과 오늘의 선도를 모았어요. 부서 도구는 '내 부서'에서 열립니다.";
+        : "모든 부서가 함께 보는 일정과 오늘의 선도를 모았어요.";
     return h`
       <section class="ch-hero council-shared" aria-label="학생회 홈 인사">
         <img class="ch-watermark" src="assets/sahs-emblem.png" alt="" aria-hidden="true" draggable="false">
@@ -308,11 +308,12 @@
               <a class="sec-link" href="#/council/schedule">전체 ${icon("chevronRight")}</a>
             </div>
             <div class="card-body" style="padding-top:6px">
-              ${!schedule.upcoming.length ? h`<div class="cs-note">${icon("info")}<span>예정된 일정이 아직 없어서 최근 지난 일정을 보여 드려요. 새 일정이 등록되면 맨 위에 나옵니다.</span></div>` : ""}
-              ${shownEvents.length ? shownEvents.map((e) => scheduleRow(e, { past: !schedule.upcoming.length })) : UI.empty("calendar", "등록된 학생회 일정이 없어요", "새 일정이 잡히면 여기에 가장 먼저 보여요.")}
+              ${shownEvents.length
+                ? shownEvents.map((e) => scheduleRow(e, { past: !schedule.upcoming.length }))
+                : UI.empty("calendar", "등록된 학생회 일정이 없어요", "새 일정이 잡히면 여기에 가장 먼저 보여요.")}
             </div>
             <div class="panel-foot">
-              <span class="faint" style="font-size:11px">학생회 일정 ${store.councilEvents().length}건 · 다가오는 일정 ${schedule.upcoming.length}건</span>
+              <span class="faint" style="font-size:11px">학생회 일정 ${store.councilEvents().length}건</span>
               <span class="grow"></span>
               <a class="sec-link" href="#/council/schedule">학생회 일정 전체 ${icon("arrowRight")}</a>
             </div>
@@ -347,7 +348,7 @@
     const meta = [
       dept?.name || "기획부",
       owner?.name || "—",
-      `${U.dateLabel(p.eventDate)} ${U.dday(p.eventDate)}`.trim(),
+      `${U.dateLabel(p.eventDate, new Date(p.eventDate).getFullYear() !== new Date().getFullYear())} ${U.dday(p.eventDate)}`.trim(),
       p.place,
     ].filter((t) => String(t || "").trim());
     return h`
@@ -364,7 +365,7 @@
           </div>
           <a class="btn btn-secondary btn-sm" href="#/dept/planning/${p.id}">기획서 보기</a>
         </div>
-        <p class="review-summary">${p.summary}</p>
+        ${String(p.summary || "").trim() ? h`<p class="review-summary">${p.summary}</p>` : ""}
         ${p.feedback.length ? h`
           <div class="fb-inline">
             <b>최근 피드백</b>
@@ -553,7 +554,7 @@
 
     const sections = [
       lists.proposal.length ? h`
-        ${reviewSectionHead("기획안", "기획부가 올린 「프로젝트 기획안」입니다. 문서 내려받기(.doc)와 인쇄는 승인 전후 언제든 됩니다.", lists.proposal.length)}
+        ${reviewSectionHead("기획안", "기획부가 올린 “프로젝트 기획안”입니다. 문서 내려받기(.doc)와 인쇄는 승인 전후 언제든 됩니다.", lists.proposal.length)}
         <div class="stack-16">${lists.proposal.map(proposalReviewCard)}</div>` : "",
       lists.order.length ? h`
         ${reviewSectionHead("예산안", "총무부가 올린 물품 주문 보고서(예산안)입니다. 승인 전후로 CSV·인쇄를 바로 받을 수 있습니다.", lists.order.length)}
@@ -595,12 +596,12 @@
               ${store.state.departments.map((d) => h`
                 <a class="list-row dept-link-row" href="#/dept/${d.id}" data-dept="${d.id}">
                   <span class="mini-dept-ic" style="width:30px;height:30px" data-dept="${d.id}">${icon(d.icon)}</span>
-                  <div class="main"><div class="title">${d.name}</div><div class="sub">${store.leadOf(d.id)?.name || "부서장 미정"} ${store.leadTitle(d.id)} · ${store.usersInDept(d.id).length}명</div></div>
+                  <div class="main"><div class="title">${d.name}</div><div class="sub">${store.deptLeadName(d.id) ? store.deptLeadName(d.id) + " " + store.leadTitle(d.id) : "부서장 미정"} · ${store.usersInDept(d.id).length}명</div></div>
                   ${icon("chevronRight")}
                 </a>`)}
             </div>
           </section>
-          <div class="callout">${icon("lock")}<div>선생님 계정은 결재와 부서 현황, 그리고 나이스 입력에 쓰는 <b>아침선도 벌점 명단(학번·이름·횟수·벌점)</b>을 봅니다. 학생의 개인 벌점·우산 이력 화면은 열지 않습니다.</div></div>
+          <div class="callout">${icon("lock")}<div>선생님 계정은 결재와 부서 현황, 나이스 입력에 쓰는 <b>아침선도 벌점 명단</b>을 봐요. 학생의 개인 벌점·우산 이력은 보이지 않아요.</div></div>
         </div>
       </div>
     `;

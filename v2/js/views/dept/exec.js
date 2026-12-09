@@ -157,8 +157,8 @@
       </div>
 
       <div class="bud-stats">
-        ${statCard("부서", `${depts.length}개`, "회장단 포함 8개")}
-        ${statCard("학생회 인원", `${members.length}명`, "전출 제외")}
+        ${statCard("부서", `${depts.length}개`, "부서별 화면에서 관리")}
+        ${statCard("학생회 인원", `${members.length}명`, "승인된 임원")}
         ${statCard("가입 승인 대기", `${pending.length}명`, pending.length ? "확인 필요" : "모두 처리")}
         ${statCard("검토 대기", `${waiting.length}건`, waiting.length ? "기획안 · 보고서 · 포스터" : "모두 확인")}
       </div>
@@ -174,7 +174,8 @@
               const lead = store.leadOf(d.id);
               const mine = subs.filter((s) => s.deptId === d.id);
               const open = mine.filter((s) => s.phase === "wait").length;
-              const meta = [lead ? `${lead.name} ${store.leadTitle(d.id)}` : "부서장 미정", `${store.usersInDept(d.id).length}명`];
+              const leadName = lead ? lead.name : store.deptLeadName(d.id);
+              const meta = [leadName ? `${leadName} ${store.leadTitle(d.id)}` : "부서장 미정", `${store.usersInDept(d.id).length}명`];
               if (mine.length) meta.push(open ? `검토 대기 ${open}` : `제출물 ${mine.length}`);
               else meta.push("제출물 없음");
               return h`

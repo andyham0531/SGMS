@@ -371,7 +371,7 @@
           <div class="duty-row ${m.active ? "is-now" : ""}">
             <span class="dr-ic sun">${icon("sun")}</span>
             <span class="dr-body">
-              <span class="dr-t">아침선도 ${m.active ? "" : "· 월요일"}</span>
+              <span class="dr-t">아침선도 ${m.active ? "· 오늘" : `· ${U.dateLabel(plan.nextMonday)} 월요일`}</span>
               <span class="dr-m">${m.start} – ${m.end} · ${m.place}</span>
             </span>
             <span class="dr-who">${m.leaders.map((u) => u.name).join(" · ")}<em>+ ${m.teacher}</em></span>

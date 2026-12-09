@@ -127,7 +127,7 @@
         <h1 class="pd-title">${titleOf(p)}</h1>
         <div class="pd-meta">${mine ? "내가 쓴 글" : "익명"} · ${p.views || 0} 조회 · ${U.dateLabel(p.at, true)} ${U.timeLabel(p.at)}</div>
 
-        <div class="pd-body">${p.body}</div>
+        <div class="pd-body">${p.body || "가려진 내용이 있어 본문을 보여 드릴 수 없어요."}</div>
 
         <button class="like-pill ${liked ? "is-on" : ""}" data-action="community-like" data-arg="${p.id}">
           ${icon("heart")} 좋아요 ${p.likes}
@@ -162,10 +162,10 @@
         </div>
 
         <div class="comment-bar">
-          <label class="anon-switch" title="익명으로 남기기">
+          <label class="anon-switch ${anon ? "" : "is-off"}" title="${anon ? "익명으로 남기기" : "이름을 보여 주고 남기기"}">
             <input type="checkbox" id="cmAnon" ${anon ? "checked" : ""}>
             <span class="as-track"><span class="as-knob"></span></span>
-            <span class="as-label">익명</span>
+            <span class="as-label">${anon ? "익명으로 남기기" : `${store.me()?.name || "내 이름"} · 이름 보이기`}</span>
           </label>
           <input class="comment-input" id="commentBody" maxlength="200" placeholder="댓글을 입력하세요..." autocomplete="off">
           <button class="btn btn-sm comment-send" data-action="comment-submit" data-arg="${p.id}">등록</button>
@@ -185,7 +185,12 @@
           ${["자유", "질문", "정보"].map((c) => h`<button class="chip chip-sm ${S.ui.communityWriteCat === c ? "is-active" : ""}" data-action="community-write-cat" data-arg="${c}">${c}</button>`)}
         </div>
         <div class="field mt-12">
-          <textarea class="textarea" id="cmBody" maxlength="400" style="min-height:120px" placeholder="예: 금요일 5교시 시간표 바뀐 것 같은데 아는 사람?"></textarea>
+          <label class="label" for="cmTitle">제목</label>
+          <input class="input" id="cmTitle" maxlength="60" placeholder="예: 금요일 5교시 시간표 바뀐 것 같은데 아는 사람?" autocomplete="off">
+        </div>
+        <div class="field">
+          <label class="label" for="cmBody">내용</label>
+          <textarea class="textarea" id="cmBody" maxlength="400" style="min-height:120px" placeholder="하고 싶은 이야기를 적어 주세요."></textarea>
           <div class="helper"><span id="cmCount">0</span>/400자 · 신고 3회면 인권부 검토로 넘어가요.</div>
         </div>`,
       footer: h`<button class="btn btn-secondary" data-modal-close="1">취소</button>

@@ -112,7 +112,7 @@
             filter === "all"
               ? "문예부가 포스터를 올리면 여기에서 바로 내려받을 수 있어요."
               : all.length
-                ? "문예부 포스터가 선생님 승인을 받으면 여기에 표시됩니다. 「전체」에서 검토 중인 포스터도 볼 수 있어요."
+                ? "문예부 포스터가 선생님 승인을 받으면 여기에 표시됩니다. “전체”에서 검토 중인 포스터도 볼 수 있어요."
                 : "문예부가 행사 포스터를 올리면 여기에서 바로 내려받을 수 있어요.",
             all.length && filter !== "all" ? `<button class="btn btn-secondary" data-action="promo-poster-filter" data-arg="all">전체 포스터 보기</button>` : ""
           )}</div>`}

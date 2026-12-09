@@ -175,7 +175,7 @@
             </div>
           </section>
 
-          <div class="callout">${icon("trophy")}<div>대진표와 진행표는 <b>저장 즉시 이 브라우저에 보관</b>됩니다. 학년도가 바뀌면 위의 「보관」으로 연도별 기록을 남겨 두세요.</div></div>
+          <div class="callout">${icon("trophy")}<div>대진표와 진행표는 <b>저장 즉시 이 브라우저에 보관</b>됩니다. 학년도가 바뀌면 위의 “보관”으로 연도별 기록을 남겨 두세요.</div></div>
         </div>
       </div>`;
   }
@@ -248,7 +248,7 @@
   /* 결재 단계 — 작성 → 제출 → 검토 → 승인 */
   const REPORT_STEP = { draft: 0, submitted: 1, revision: 2, approved: 3 };
 
-  /* 목록 · 상태 — 체육부 도구 「진행 보고서」의 첫 화면.
+  /* 목록 · 상태 — 체육부 도구 “진행 보고서”의 첫 화면.
      기획부 기획안·총무부 예산안과 같은 틀(dept.js 의 deptDocHead · deptDocRow)을 쓴다.
      한 줄을 누르면 그 보고서의 편집기(왼쪽) · 미리보기(오른쪽)가 열린다. */
   function reportList(editable) {
@@ -276,7 +276,7 @@
               openLabel: r.status === "draft" ? "이어 쓰기" : r.status === "revision" ? "다시 쓰기" : "보기",
               submit: editable && (r.status === "draft" || r.status === "revision") ? { action: "sports-report-submit", arg: r.id, label: r.status === "revision" ? "다시 제출" : "제출" } : null,
             }))
-          : UI.empty("doc", "아직 진행 보고서가 없어요", "「새 보고서」를 누르면 진행표·종목·준비물을 불러와 보고서를 채웁니다.")}
+          : UI.empty("doc", "아직 진행 보고서가 없어요", "“새 보고서”를 누르면 진행표·종목·준비물을 불러와 보고서를 채웁니다.")}
       </div>
       <div class="plan-quiet">
         <a href="#/dept/sports/report">진행 보고서</a><span class="dot-sep">·</span>
@@ -364,7 +364,7 @@
         </section>`}
         <div class="srep-preview">
           ${reportDoc(rep)}
-          <p class="pform-hint">${icon("info")}인쇄 / PDF를 누르면 이 보고서만 A4로 인쇄됩니다. 「파일 저장」은 바로 열어 볼 수 있는 문서(.html)로 내려받아요.</p>
+          <p class="pform-hint">${icon("info")}인쇄 / PDF를 누르면 이 보고서만 A4로 인쇄됩니다. “파일 저장”은 바로 열어 볼 수 있는 문서(.html)로 내려받아요.</p>
         </div>
       </div>`;
   }

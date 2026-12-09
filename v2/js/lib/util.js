@@ -99,6 +99,15 @@
     if (diff > 0) return "D-" + diff;
     return "D+" + Math.abs(diff);
   };
+  /* 일정 하나에 붙는 날짜 표기 — 기간 일정이면 진행 중/오늘로, 아니면 D-day */
+  U.eventDday = (start, end) => {
+    const s = U.startOfDay(start).getTime();
+    const e = U.startOfDay(end || start).getTime();
+    const n = U.startOfDay(new Date()).getTime();
+    if (n < s) return U.dday(start);
+    if (n > e) return "지남";
+    return n === s ? "오늘" : "진행 중";
+  };
   U.weekRange = () => {
     const now = new Date();
     let monday = U.addDays(U.startOfDay(now), -((now.getDay() + 6) % 7));
@@ -213,17 +222,35 @@
 
   /* ── 익명 커뮤니티 금칙어 ─────────────────────────────── */
   U.PROFANITY = ["씨발", "시발", "씨바", "병신", "좆", "존나", "꺼져", "죽어버", "개새끼", "미친놈", "fuck", "shit", "bitch"];
-  U.cleanText = function (text) {
+  /* 금칙어 치환 — 낱말 하나를 가릴 때 그 낱말만 가린다.
+     · 기본 욕설 목록은 낱말 안에서 나와도 가린다(2자 이상만).
+     · 관리자가 추가한 금칙어는 **그 낱말이 홀로 쓰였을 때만** 가린다.
+       (예: 관리자가 넣은 짧은 낱말이 일반 제목·문장 전체를 ****로 만들던 문제) */
+  U.maskWords = function (text, words, { exactOnly = false } = {}) {
     let hit = false;
     let out = String(text || "");
-    U.PROFANITY.forEach((word) => {
-      const re = new RegExp(word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi");
-      if (re.test(out)) {
+    (words || []).forEach((word) => {
+      const w = String(word || "").trim();
+      if (w.length < 2) return;
+      const esc = w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      const re = exactOnly
+        ? new RegExp(`(^|[^가-힣a-zA-Z0-9])(${esc})(?=[^가-힣a-zA-Z0-9]|$)`, "gi")
+        : new RegExp(esc, "gi");
+      out = out.replace(re, (...args) => {
         hit = true;
-        out = out.replace(re, (m) => m[0] + "*".repeat(Math.max(1, m.length - 1)));
-      }
+        const m = args[0];
+        const mask = (t) => t[0] + "*".repeat(Math.max(1, t.length - 1));
+        if (exactOnly) {
+          const [, pre, core] = args;
+          return pre + mask(core);
+        }
+        return mask(m);
+      });
     });
     return { text: out, hit };
+  };
+  U.cleanText = function (text) {
+    return U.maskWords(text, U.PROFANITY);
   };
 
   /* ── 이미지 압축 (업로드 전 클라이언트에서 축소) ───────── */

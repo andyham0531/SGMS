@@ -76,7 +76,7 @@
                     </div>`) : UI.empty("checkCircle", "연체가 없어요", "모두 기한 안에 반납했습니다.")}
                 </div>
               </section>
-              <div class="callout callout-warn">${icon("alert")}<div>연체 1일부터 <b>30일 대여 제한</b>이 적용됩니다. 위 「반납 독촉 알림」으로 학생 기기에 바로 알릴 수 있어요(문자 발송은 따로).</div></div>
+              <div class="callout callout-warn">${icon("alert")}<div>연체 1일부터 <b>30일 대여 제한</b>이 적용됩니다. 위 “반납 독촉 알림”으로 학생 기기에 바로 알릴 수 있어요(문자 발송은 따로).</div></div>
             </div>
           </div>
 
@@ -177,7 +177,7 @@
                   ${UI.kv("아침선도", "매주 월요일 07:30 – 08:55")}
                 </div>
               </section>
-              <div class="callout">${icon("info")}<div>조원 이름은 개인정보라 기본으로 비워 두었습니다. <b>조원 수정</b>에서 A~H조에 <b>2명</b>씩 정하면 이 기기에 저장되고, <b>바꿀 때까지 모든 주에 그대로</b> 적용됩니다.</div></div>
+              <div class="callout">${icon("info")}<div>조원 이름은 개인정보라 기본으로 비워 두었어요. <b>조원 수정</b>에서 A~H조에 <b>2명</b>씩 정하면 선도부·회장단·선생님 화면에 함께 저장되고, <b>바꿀 때까지 모든 주에 그대로</b> 적용돼요.</div></div>
             </div>
           </div>
         `;

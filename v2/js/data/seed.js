@@ -63,7 +63,7 @@
 
     /* 기본 채널 틀 — 전체 공지 1개 + 부서 8개. 대화는 비어 있다. */
     const channels = [
-      { id: "general", name: "전체 공지", type: "all", desc: "학생회 전체 공지방" },
+      { id: "general", name: "전체 공지", type: "all", desc: "학생회 공지" },
       ...departments.map((d) => ({
         id: "dept-" + d.id,
         name: d.name,
