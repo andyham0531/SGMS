@@ -2981,9 +2981,9 @@
   A["dday-add"] = () => {
     UI.modal({
       title: "내 D-Day 추가",
-      desc: "수행평가·시험·과제를 개인 일정으로 등록합니다.",
+      desc: "수행평가·시험·과제·개인 일정을 내 달력에 등록해요.",
       body: h`
-        <div class="field"><label class="label" for="ddTitle">일정 이름</label><input class="input" id="ddTitle" placeholder="예: 동시대美 수행평가"></div>
+        <div class="field"><label class="label" for="ddTitle">일정 이름</label><input class="input" id="ddTitle" placeholder="예: 동시대 미술 수행평가"></div>
         <div class="field-row">
           <div class="field"><label class="label" for="ddDate">날짜</label><input class="input" id="ddDate" type="date" value="${U.ymd(U.day(3))}"></div>
           <div class="field"><label class="label" for="ddType">종류</label>

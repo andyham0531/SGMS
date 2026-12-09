@@ -8845,7 +8845,7 @@
       ${UI.pageHead({
         eyebrow: "학생 서비스",
         title: "학사일정",
-        sub: "학사일정과 내 D-Day를 한 달력에서 봅니다. 날짜를 누르면 그날 일정을 볼 수 있어요.",
+        sub: "학사일정과 내 D-Day를 한 달력에서 봐요.",
       })}
       <div class="chip-row mb-16">
         ${cats.map((c) => h`<button class="chip ${cat === c ? "is-active" : ""}" data-action="cal-filter" data-arg="${c}">${c}</button>`)}
@@ -8917,7 +8917,7 @@
         <div class="stack-16">
           <section class="card">
             <div class="card-head">
-              <div><h2 class="section-title">내 D-Day</h2><div class="section-desc">수행평가 · 시험 · 과제</div></div>
+              <div><h2 class="section-title">내 D-Day</h2><div class="section-desc">수행평가 · 시험 · 과제 · 개인</div></div>
               <button class="btn btn-ghost btn-sm" data-action="dday-add">${icon("plus")} 추가</button>
             </div>
             <div class="card-body" style="padding-top:4px">
@@ -9109,7 +9109,7 @@
       ${UI.pageHead({
         eyebrow: "학생 서비스",
         title: "인권 Ask",
-        sub: "이름을 밝히지 않아도 괜찮아요. 인권부가 확인하고 답변합니다.",
+        sub: "건의·인권 이야기를 이름 없이 보내는 곳이에요.",
       })}
       <div class="split-main">
         <div class="stack-16">
@@ -9258,7 +9258,7 @@
               <div>
                 <div class="kicker">${result.studentId} · ${student.className}</div>
                 <div class="record-name">${result.name}</div>
-                <div class="record-sub">${result.points > 0 ? "확정 벌점 " + result.points + "점" : "확정 벌점 없음"} · 대기 ${waitCount}건 · 급식 ${result.lunch}회 · 아침 ${result.morning}회</div>
+                <div class="record-sub">${result.points > 0 ? "확정 벌점 " + result.points + "점" : "확정 벌점 없음"}${waitCount ? " · 부여 대기 " + waitCount + "건" : ""}</div>
               </div>
               <div class="record-score ${result.points > 0 ? "has" : ""}">
                 <span class="n">${result.points}</span><span class="l">벌점</span>
@@ -19161,9 +19161,9 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
   A["dday-add"] = () => {
     UI.modal({
       title: "내 D-Day 추가",
-      desc: "수행평가·시험·과제를 개인 일정으로 등록합니다.",
+      desc: "수행평가·시험·과제·개인 일정을 내 달력에 등록해요.",
       body: h`
-        <div class="field"><label class="label" for="ddTitle">일정 이름</label><input class="input" id="ddTitle" placeholder="예: 동시대美 수행평가"></div>
+        <div class="field"><label class="label" for="ddTitle">일정 이름</label><input class="input" id="ddTitle" placeholder="예: 동시대 미술 수행평가"></div>
         <div class="field-row">
           <div class="field"><label class="label" for="ddDate">날짜</label><input class="input" id="ddDate" type="date" value="${U.ymd(U.day(3))}"></div>
           <div class="field"><label class="label" for="ddType">종류</label>
