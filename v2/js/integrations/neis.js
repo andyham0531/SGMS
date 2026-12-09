@@ -413,9 +413,10 @@
       const start = new Date(weekStartYmd + "T00:00:00");
       const key = { from: compact(ymdOf(start)), grade: Number(grade), cls: Number(cls) };
       const cached = readCache("timetable", key);
-      if (cached) return cached;
+      if (cached) return Array.isArray(cached) ? { days: cached, capped: false } : cached;
       const daysOfWeek = Array.from({ length: 5 }, (_, i) => new Date(start.getTime() + i * 86400000));
       const rows = [];
+      let capped = false;
       for (const d of daysOfWeek) {
         const ymd = compact(ymdOf(d));
         try {
@@ -425,14 +426,17 @@
             GRADE: String(grade),
             CLASS_NM: String(cls),
           });
+          /* 인증키 없이 부르면 NEIS가 한 번에 5행까지만 준다 — 5행이 꽉 차면
+             그날 시간표가 잘렸을 수 있다는 표시(화면에서 한 줄로 알려 준다). */
+          if (part.length >= 5) capped = true;
           rows.push(...part);
         } catch (e) {
           /* 그날만 실패해도 나머지 날은 보여 준다 */
         }
       }
       const days = timetableDays(rows);
-      if (days.length) writeCache("timetable", key, days);
-      return days;
+      if (days.length) writeCache("timetable", key, { days, capped });
+      return { days, capped };
     },
   };
 
@@ -500,8 +504,8 @@
     const g = Number(grade) || 2;
     const c = Number(cls) || 3;
     try {
-      const days = await api.timetable(ymdOf(mondayOf(new Date())), g, c);
-      st.state.timetable = { className: `${g}학년 ${c}반`, days };
+      const { days, capped } = await api.timetable(ymdOf(mondayOf(new Date())), g, c);
+      st.state.timetable = { className: `${g}학년 ${c}반`, days, capped: !!capped };
       if (!silent && S.ui) {
         S.ui.toast(days.length ? `${g}학년 ${c}반 시간표를 나이스에서 가져왔어요` : "이번 주 시간표가 아직 없어요", days.length ? "ok" : "warn");
       }

@@ -444,6 +444,7 @@
                   </div>`;
                 })}
               </div>`)}
+            ${tt.capped ? h`<p class="ttg-note">${icon("info")} 학교 시간표에 아직 올라오지 않은 교시가 있어 비어 보일 수 있어요.</p>` : ""}
           </div>` : h`
           <section class="card card-pad">
             ${UI.empty("grid", `${prefLabel} 시간표를 불러오는 중이에요`,
