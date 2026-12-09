@@ -409,6 +409,42 @@
     store.saveSportsReport(arg, Object.assign({}, base, { events: [...(base.events || []), { name: "", rule: "", place: "", staff: "" }] }));
     S.app.refresh();
   };
+  /* ── 진행 보고서 줄·종목·보고서 삭제 ─────────────────── */
+  A["sports-report-del-order"] = (arg) => {
+    const [id, idx] = String(arg).split("|");
+    const rep = store.sportsReport(id);
+    if (!rep) return;
+    const base = U.byId("srTitle") ? readReportForm() : rep;
+    store.saveSportsReport(id, Object.assign({}, base, { order: (base.order || []).filter((_, i) => i !== Number(idx)) }));
+    S.app.refresh();
+    UI.toast("진행 순서에서 지웠어요");
+  };
+  A["sports-report-del-event"] = (arg) => {
+    const [id, idx] = String(arg).split("|");
+    const rep = store.sportsReport(id);
+    if (!rep) return;
+    const base = U.byId("srTitle") ? readReportForm() : rep;
+    store.saveSportsReport(id, Object.assign({}, base, { events: (base.events || []).filter((_, i) => i !== Number(idx)) }));
+    S.app.refresh();
+    UI.toast("종목에서 지웠어요");
+  };
+  A["sports-report-del"] = (arg) => {
+    const rep = store.sportsReport(arg);
+    if (!rep) return;
+    if (!store.canRemoveSportsReport(rep)) return UI.toast("이 보고서를 지울 권한이 없어요", "warn");
+    UI.confirm({
+      title: "이 진행 보고서를 삭제할까요?",
+      desc: `“${rep.title || "체육대회 운영 보고서"}” 와 결재 기록이 함께 사라집니다. 되돌릴 수 없어요.`,
+      confirmLabel: "삭제",
+      danger: true,
+      onConfirm() {
+        const ok = store.removeSportsReportSafe(rep.id);
+        if (ok) S.router.go("dept/sports/report");
+        S.app.refresh();
+        UI.toast(ok ? "보고서를 삭제했어요" : "보고서를 삭제하지 못했어요", ok ? undefined : "warn");
+      },
+    });
+  };
   A["sports-report-print"] = () => {
     UI.toast("인쇄 창에서 'PDF로 저장'을 고르면 파일로 받을 수 있어요");
     setTimeout(() => window.print(), 150);
@@ -1758,6 +1794,24 @@
     S.app.refresh();
     UI.toast("공지를 수정했어요");
   };
+  /* ── 공지 삭제 (적은 사람 · 회장단 · 홍보부 · 선생님) ──── */
+  A["notice-del"] = (arg) => {
+    const notice = store.state.studentNotices.find((n) => n.id === arg);
+    if (!notice) return UI.toast("공지를 찾을 수 없어요", "warn");
+    if (!store.canEditNotice(notice)) return UI.toast("이 공지를 지울 권한이 없어요", "warn");
+    UI.closeAll();
+    UI.confirm({
+      title: "이 공지를 삭제할까요?",
+      desc: `“${notice.title}” 공지가 학생·선생님 화면에서 사라집니다. 되돌릴 수 없어요.`,
+      confirmLabel: "삭제",
+      danger: true,
+      onConfirm() {
+        const ok = store.removeNotice(notice.id);
+        S.app.refresh();
+        UI.toast(ok ? "공지를 삭제했어요" : "공지를 삭제하지 못했어요", ok ? undefined : "warn");
+      },
+    });
+  };
 
   A["event-view"] = (arg) => {
     const e = store.state.schoolSchedule.find((x) => x.id === arg);
@@ -1889,6 +1943,7 @@
         </div>`,
       footer: h`
         <button class="btn btn-secondary" data-modal-close="1">취소</button>
+        ${a.answer ? h`<button class="btn btn-ghost btn-sm text-danger" data-action="ask-answer-del" data-arg="${a.id}">${icon("trash")} 답변 삭제</button>` : ""}
         <button class="btn btn-secondary" data-action="ask-answer-save" data-arg="${a.id}|0">검토중 저장</button>
         <button class="btn" data-action="ask-answer-save" data-arg="${a.id}|1">게시</button>`,
     });
@@ -1901,6 +1956,24 @@
     UI.closeModal();
     S.app.refresh();
     UI.toast(publish === "1" ? "답변을 게시했어요" : "검토중으로 저장했어요");
+  };
+  /* 답변 삭제 — 질문은 그대로 두고 답변만 지워 미답변으로 돌린다. */
+  A["ask-answer-del"] = (arg) => {
+    const a = store.state.rights.asks.find((x) => x.id === arg);
+    if (!a) return;
+    if (!store.canEdit("rights")) return UI.toast("답변은 인권부·선생님만 지울 수 있어요", "warn");
+    UI.closeAll();
+    UI.confirm({
+      title: "답변을 삭제할까요?",
+      desc: "질문은 그대로 두고 답변만 지워 ‘미답변’으로 돌아갑니다.",
+      confirmLabel: "삭제",
+      danger: true,
+      onConfirm() {
+        const ok = store.clearAskAnswer(a.id);
+        S.app.refresh();
+        UI.toast(ok ? "답변을 삭제했어요" : "답변을 삭제하지 못했어요", ok ? undefined : "warn");
+      },
+    });
   };
 
   /* ── 선도부 ──────────────────────────────────────────── */
@@ -2319,6 +2392,21 @@
     UI.toast("콘텐츠를 추가했어요");
   };
   A["promo-add-video"] = () => UI.toast("영상 추가는 실제 배포에서 동작합니다.");
+  A["promo-post-del"] = (arg) => {
+    const post = (store.state.promo?.posts || []).find((p) => p.id === arg);
+    if (!post) return;
+    UI.confirm({
+      title: "이 콘텐츠를 삭제할까요?",
+      desc: `“${post.title}” 게시 일정을 캘린더에서 지웁니다.`,
+      confirmLabel: "삭제",
+      danger: true,
+      onConfirm() {
+        const ok = store.removePromoPost(post.id);
+        S.app.refresh();
+        UI.toast(ok ? "콘텐츠를 삭제했어요" : "콘텐츠를 삭제하지 못했어요", ok ? undefined : "warn");
+      },
+    });
+  };
 
   /* ── 총무부 ──────────────────────────────────────────── */
   A["budget-select"] = (arg) => {
@@ -2600,6 +2688,24 @@
     S.router.go(`dept/planning/${p.id}`);
     S.app.refresh();
     UI.toast("새 기획서를 만들었어요");
+  };
+  /* 기획안 삭제 — 결재 중이어도 그 부서를 고칠 수 있는 사람이면 지울 수 있다. */
+  A["proposal-del"] = (arg) => {
+    const p = store.proposal(arg);
+    if (!p) return;
+    if (!store.canRemoveProposal(p)) return UI.toast("이 기획안을 지울 권한이 없어요", "warn");
+    UI.confirm({
+      title: "이 기획안을 삭제할까요?",
+      desc: `“${p.title}” 기획안과 결재 기록이 함께 사라집니다. 되돌릴 수 없어요.`,
+      confirmLabel: "삭제",
+      danger: true,
+      onConfirm() {
+        const ok = store.removeProposal(p.id);
+        if (ok) S.router.go("dept/planning/list");
+        S.app.refresh();
+        UI.toast(ok ? "기획안을 삭제했어요" : "기획안을 삭제하지 못했어요", ok ? undefined : "warn");
+      },
+    });
   };
   function readProposalForm() {
     const val = (id) => U.byId(id)?.value;
@@ -2974,6 +3080,23 @@
   /* ── 아카이브 ────────────────────────────────────────── */
   A["archive-download"] = () => UI.toast("파일 다운로드는 실제 Storage 연결 후 동작합니다.");
   A["archive-info"] = (arg) => S.views.archiveInfoModal(arg);
+  A["archive-del"] = (arg) => {
+    const d = store.archiveDoc(arg);
+    if (!d) return;
+    if (!store.canRemoveArchive(d)) return UI.toast("이 자료를 지울 권한이 없어요", "warn");
+    UI.closeAll();
+    UI.confirm({
+      title: "이 자료를 삭제할까요?",
+      desc: `“${d.title}” 를 아카이브에서 지웁니다. 되돌릴 수 없어요.`,
+      confirmLabel: "삭제",
+      danger: true,
+      onConfirm() {
+        const ok = store.removeArchive(d.id);
+        S.app.refresh();
+        UI.toast(ok ? "자료를 삭제했어요" : "자료를 삭제하지 못했어요", ok ? undefined : "warn");
+      },
+    });
+  };
   A["archive-upload"] = () => UI.toast("자료 업로드는 실제 Firebase Storage 연결 후 동작합니다.");
   A["archive-list"] = () => UI.toast("목록 보기는 다음 버전에서 추가됩니다.");
 
@@ -3005,6 +3128,21 @@
     UI.toast("내 D-Day에 추가했어요");
   };
   A["dday-toggle"] = (arg) => { store.togglePersonalEvent(arg); S.app.refresh(); };
+  A["dday-del"] = (arg) => {
+    const ev = (store.state.personalEvents || []).find((e) => e.id === arg);
+    if (!ev) return;
+    UI.confirm({
+      title: "내 D-Day에서 지울까요?",
+      desc: `“${ev.title}” 일정이 내 달력에서 사라집니다.`,
+      confirmLabel: "삭제",
+      danger: true,
+      onConfirm() {
+        store.removePersonalEvent(ev.id);
+        S.app.refresh();
+        UI.toast("일정을 지웠어요");
+      },
+    });
+  };
   A["tt-view"] = (arg) => { S.ui.ttView = arg; S.app.refresh(); };
   A["tt-grade"] = (arg) => {
     const pref = store.timetablePref();
@@ -3127,6 +3265,24 @@
     store.hidePost(arg);
     S.router.go("community");
     UI.toast("이 글을 숨겼어요");
+  };
+  /* 내가 쓴 글 삭제 (적은 사람 · 인권부 · 회장단 · 선생님) */
+  A["community-delete"] = (arg) => {
+    const p = store.post(arg);
+    if (!p) return;
+    if (!store.canDeletePost(p)) return UI.toast("이 글을 지울 권한이 없어요", "warn");
+    UI.confirm({
+      title: "이 글을 삭제할까요?",
+      desc: "댓글도 함께 사라지고 되돌릴 수 없어요.",
+      confirmLabel: "삭제",
+      danger: true,
+      onConfirm() {
+        const ok = store.removeCommunityPost(p.id);
+        if (ok) S.router.go("community");
+        S.app.refresh();
+        UI.toast(ok ? "글을 삭제했어요" : "글을 삭제하지 못했어요", ok ? undefined : "warn");
+      },
+    });
   };
   A["community-block"] = (arg) => {
     const p = store.post(arg);
@@ -3389,7 +3545,10 @@
           </select>
           <div class="helper">‘${store.roleLabel("student")}’은 학생 앱만, ‘부원’은 학생회 워크스페이스까지 씁니다. ‘${store.roleLabel("teacher")}’은 학생회 부서 없이 전 부서를 열람·결재합니다.</div>
         </div>`,
-      footer: `<button class="btn btn-secondary" data-modal-close="1">취소</button><button class="btn" data-action="member-save" data-arg="${u.id}">저장</button>`,
+      footer: h`
+        ${store.canRemoveMember(u) ? h`<button class="btn btn-ghost btn-sm text-danger" data-action="member-del" data-arg="${u.id}">${icon("trash")} 구성원 삭제</button>` : ""}
+        <button class="btn btn-secondary" data-modal-close="1">취소</button>
+        <button class="btn" data-action="member-save" data-arg="${u.id}">저장</button>`,
     });
   };
   A["member-save"] = (arg) => {
@@ -3430,6 +3589,27 @@
     UI.closeModal();
     S.app.refresh();
     UI.toast("구성원 정보를 저장했어요");
+  };
+  /* ── 구성원 삭제(내보내기) ─────────────────────────────
+     계정 문서를 지우면 앱에서 사라지고, 다시 로그인하면 가입 승인 대기로 돌아온다. */
+  A["member-del"] = (arg) => {
+    const u = store.user(arg);
+    if (!u) return;
+    if (!store.canRemoveMember(u)) {
+      return UI.toast("이 구성원을 지울 권한이 없어요(본인·최고 관리자 계정은 지울 수 없습니다)", "warn");
+    }
+    UI.closeAll();
+    UI.confirm({
+      title: `${u.name} 님을 구성원에서 지울까요?`,
+      desc: `${u.studentId ? u.studentId + " · " : ""}${store.roleDisplay(u)} 계정이 앱에서 빠집니다. 다시 로그인하면 가입 승인 대기로 돌아오고, 승인해야 다시 들어올 수 있어요.`,
+      confirmLabel: "구성원 삭제",
+      danger: true,
+      onConfirm() {
+        const ok = store.removeUser(u.id);
+        S.app.refresh();
+        UI.toast(ok ? `${u.name} 님을 구성원에서 지웠어요` : "구성원을 지우지 못했어요", ok ? undefined : "warn");
+      },
+    });
   };
   A["new-year-prepare"] = () => {
     UI.modal({

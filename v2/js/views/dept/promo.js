@@ -177,7 +177,8 @@
                       ${n.pinned ? h`<span class="badge badge-info">중요</span>` : ""}
                     </button>
                     ${store.canEditNotice(n) ? h`
-                      <button class="btn-icon pn-edit" data-action="notice-edit" data-arg="${n.id}" aria-label="공지 수정" title="수정">${icon("edit")}</button>` : ""}
+                      <button class="btn-icon pn-edit" data-action="notice-edit" data-arg="${n.id}" aria-label="공지 수정" title="수정">${icon("edit")}</button>
+                      <button class="btn-icon pn-edit" data-action="notice-del" data-arg="${n.id}" aria-label="공지 삭제" title="삭제">${icon("trash")}</button>` : ""}
                   </div>`) : h`<p class="faint" style="font-size:12px">아직 게시한 공지가 없어요.</p>`}
               </div>
               <div class="callout mt-16">${icon("info")}<div>인스타그램·유튜브 게시는 <b>공식 채널 · 링크</b>에서 게시 요청과 함께 관리합니다.</div></div>
@@ -347,6 +348,7 @@
                       <div class="faint" style="font-size:10.5px">${p.kind} · ${p.time} · ${store.user(p.ownerId)?.name || ""}</div>
                     </div>
                     ${UI.badge(p.status === "published" ? "published" : p.status === "working" ? "working" : "planned")}
+                    <button class="btn-icon" style="width:26px;height:26px" data-action="promo-post-del" data-arg="${p.id}" aria-label="${p.title} 삭제" title="삭제">${icon("trash")}</button>
                   </div>`) : UI.empty("calendar", "이번 주 콘텐츠가 없어요")}
               </div>
             </section>

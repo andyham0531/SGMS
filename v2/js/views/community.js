@@ -118,6 +118,7 @@
           <div class="pd-acts">
             <button class="pd-act ${bookmarked ? "is-on" : ""}" data-action="community-bookmark" data-arg="${p.id}" aria-label="북마크">${icon("bookmark")}</button>
             <button class="pd-act" data-action="community-hide" data-arg="${p.id}">숨기기</button>
+            ${store.canDeletePost(p) ? h`<button class="pd-act danger" data-action="community-delete" data-arg="${p.id}">삭제</button>` : ""}
             <button class="pd-act danger" data-action="community-report" data-arg="${p.id}">신고하기</button>
             <button class="pd-act danger" data-action="community-block" data-arg="${p.id}">차단</button>
           </div>

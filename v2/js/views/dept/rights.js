@@ -239,7 +239,8 @@
                   <div class="ask-foot">
                     <span class="faint" style="font-size:11px">${a.answeredAt ? U.relative(a.answeredAt) + " 답변" : "답변 대기"}</span>
                     <span class="grow"></span>
-                    ${editable ? h`<button class="btn btn-secondary btn-sm" data-action="ask-answer-open" data-arg="${a.id}">${a.answer ? "답변 수정" : "답변 작성"}</button>` : ""}
+                    ${editable ? h`<button class="btn btn-secondary btn-sm" data-action="ask-answer-open" data-arg="${a.id}">${a.answer ? "답변 수정" : "답변 작성"}</button>
+                      ${a.answer ? h`<button class="btn btn-ghost btn-sm text-danger" data-action="ask-answer-del" data-arg="${a.id}">삭제</button>` : ""}` : ""}
                   </div>
                 </article>`) : UI.empty("heart", "해당하는 질문이 없어요", "필터를 바꿔 보세요.")}
             </div>

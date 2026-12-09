@@ -185,6 +185,7 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
               step: stepIndex(p),
               openLabel: p.status === "draft" ? "이어 쓰기" : "보기",
               submit: editable && p.status === "draft" ? { action: "proposal-submit", arg: p.id, label: "제출" } : null,
+              del: store.canRemoveProposal(p) ? { action: "proposal-del", arg: p.id, label: `${p.title} 삭제` } : null,
             }))
           : UI.empty("doc", "아직 기획안이 없어요", "새 기획안 작성으로 첫 기획서를 써 보세요.")}
       </div>
@@ -282,6 +283,9 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
               <button class="btn btn-secondary btn-sm" data-action="proposal-print" data-arg="${p.id}">${icon("file")} 인쇄 / PDF</button>
               ${!locked && (p.status === "draft" || p.status === "revision")
                 ? h`<button class="btn btn-sm" data-action="proposal-submit" data-arg="${p.id}">${icon("send")} 선생님께 제출</button>`
+                : ""}
+              ${store.canRemoveProposal(p)
+                ? h`<button class="btn btn-ghost btn-sm text-danger" data-action="proposal-del" data-arg="${p.id}">${icon("trash")} 삭제</button>`
                 : ""}`,
           })}
 

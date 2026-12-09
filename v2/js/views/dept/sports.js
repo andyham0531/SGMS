@@ -275,6 +275,7 @@
               step: REPORT_STEP[r.status] ?? 0,
               openLabel: r.status === "draft" ? "이어 쓰기" : r.status === "revision" ? "다시 쓰기" : "보기",
               submit: editable && (r.status === "draft" || r.status === "revision") ? { action: "sports-report-submit", arg: r.id, label: r.status === "revision" ? "다시 제출" : "제출" } : null,
+              del: store.canRemoveSportsReport(r) ? { action: "sports-report-del", arg: r.id, label: `${r.title || "진행 보고서"} 삭제` } : null,
             }))
           : UI.empty("doc", "아직 진행 보고서가 없어요", "“새 보고서”를 누르면 진행표·종목·준비물을 불러와 보고서를 채웁니다.")}
       </div>
@@ -307,6 +308,9 @@
           <button class="btn btn-secondary btn-sm" data-action="sports-report-print">${icon("file")} 인쇄 / PDF</button>
           ${!locked && (rep.status === "draft" || rep.status === "revision")
             ? h`<button class="btn btn-sm" data-action="sports-report-submit" data-arg="${rep.id}">${icon("send")} 선생님께 제출</button>`
+            : ""}
+          ${store.canRemoveSportsReport(rep)
+            ? h`<button class="btn btn-ghost btn-sm text-danger" data-action="sports-report-del" data-arg="${rep.id}">${icon("trash")} 삭제</button>`
             : ""}`,
       })}
 
@@ -336,6 +340,7 @@
                 <input class="input" data-sro="${i}|title" value="${o.title || ""}" placeholder="내용" aria-label="내용">
                 <input class="input srep-place" data-sro="${i}|place" value="${o.place || ""}" placeholder="장소" aria-label="장소">
                 <input class="input srep-owner" data-sro="${i}|owner" value="${o.owner || ""}" placeholder="담당" aria-label="담당">
+                <button class="btn-icon del" type="button" data-action="sports-report-del-order" data-arg="${rep.id}|${i}" title="이 줄 삭제" aria-label="${i + 1}번째 줄 삭제">${icon("trash")}</button>
               </div>`)}
           </div>
 
@@ -349,6 +354,7 @@
                 <input class="input" data-sre="${i}|rule" value="${e.rule || ""}" placeholder="운영 방식" aria-label="운영 방식">
                 <input class="input srep-place" data-sre="${i}|place" value="${e.place || ""}" placeholder="장소" aria-label="장소">
                 <input class="input srep-owner" data-sre="${i}|staff" value="${e.staff || ""}" placeholder="담당" aria-label="담당">
+                <button class="btn-icon del" type="button" data-action="sports-report-del-event" data-arg="${rep.id}|${i}" title="이 종목 삭제" aria-label="${i + 1}번째 종목 삭제">${icon("trash")}</button>
               </div>`)}
           </div>
 

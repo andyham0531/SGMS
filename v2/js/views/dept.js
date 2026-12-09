@@ -168,8 +168,8 @@
       </section>`;
   };
 
-  /* 목록 한 줄 — 제목 · 요약 · 상태 배지 · 진행 단계 · 열기 · (작성 중이면) 제출 */
-  S.deptDocRow = function ({ href, title, sub, badge, step, openLabel, submit }) {
+  /* 목록 한 줄 — 제목 · 요약 · 상태 배지 · 진행 단계 · 열기 · (작성 중이면) 제출 · (권한 있으면) 삭제 */
+  S.deptDocRow = function ({ href, title, sub, badge, step, openLabel, submit, del }) {
     return h`
       <div class="plan-row">
         <div class="plan-row-main">
@@ -183,6 +183,7 @@
         <div class="plan-row-acts">
           <a class="btn btn-secondary btn-sm" href="${href}">${openLabel || "열기"}</a>
           ${submit ? h`<button class="btn btn-sm" data-action="${submit.action}" data-arg="${submit.arg}">${submit.label}</button>` : ""}
+          ${del ? h`<button class="btn btn-ghost btn-sm text-danger" data-action="${del.action}" data-arg="${del.arg}" aria-label="${del.label || "삭제"}" title="${del.label || "삭제"}">${icon("trash")}</button>` : ""}
         </div>
       </div>`;
   };

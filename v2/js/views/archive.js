@@ -144,7 +144,9 @@
           </div>
         </div>
         <div class="callout mt-16">${icon("lock")}<div>다운로드 기록은 학생회 운영 로그에 남습니다.</div></div>`,
-      footer: `<button class="btn btn-secondary" data-modal-close="1">닫기</button><button class="btn" data-action="archive-download" data-arg="${id}">${icon("download")} 내려받기</button>`,
+      footer: h`
+        ${store.canRemoveArchive(d) ? h`<button class="btn btn-ghost btn-sm text-danger" data-action="archive-del" data-arg="${id}">${icon("trash")} 삭제</button>` : ""}
+        <button class="btn btn-secondary" data-modal-close="1">닫기</button><button class="btn" data-action="archive-download" data-arg="${id}">${icon("download")} 내려받기</button>`,
     });
   };
 })();

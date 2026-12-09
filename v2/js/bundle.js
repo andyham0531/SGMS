@@ -2637,7 +2637,8 @@
 
   /* ── 시간표 학급 선택 (이 기기에만 저장) ───────────────── */
   const TT_KEY = "smhs-plus.tt-class";
-  const CLASS_LIMITS = { grades: [1, 2, 3], classes: [1, 2, 3, 4, 5, 6] };
+  /* 우리 학교는 학년마다 1~5반까지다 — 저장된 선택값도 이 범위만 받는다. */
+  const CLASS_LIMITS = { grades: [1, 2, 3], classes: [1, 2, 3, 4, 5] };
 
   function parseClassLabel(label) {
     const m = /(\d)\s*학년\s*(\d)\s*반/.exec(String(label || ""));
@@ -3393,6 +3394,24 @@
       Object.assign(u, patch);
       this.save();
     },
+    /* ── 구성원 삭제(내보내기) ───────────────────────────────
+       계정 문서를 지우면 그 사람은 앱에서 사라지고, 다시 로그인하면
+       가입 승인 대기로 돌아온다(승인해야 다시 들어올 수 있다).
+       나 자신·최고 관리자 계정은 지우지 않는다. */
+    canRemoveMember(u) {
+      const me = this.me();
+      if (!me || me.status !== "approved" || this.isReadOnly()) return false;
+      if (!u || u.id === me.id) return false;
+      if (u.role === "admin") return false;
+      return this.canViewAll();
+    },
+    removeUser(id) {
+      const u = this.user(id);
+      if (!this.canRemoveMember(u)) return false;
+      state.users = state.users.filter((x) => x.id !== id);
+      this.save();
+      return true;
+    },
 
     /* ── 선도부 기록 ──────────────────────────────────── */
     addRecord({ studentId, type }) {
@@ -3756,6 +3775,16 @@
       a.answeredAt = new Date().toISOString();
       this.save();
     },
+    /* 답변 삭제 — 질문은 그대로 두고 답변만 지워 미답변 상태로 되돌린다. */
+    clearAskAnswer(id) {
+      const a = state.rights.asks.find((x) => x.id === id);
+      if (!a) return false;
+      a.answer = "";
+      a.answeredAt = null;
+      a.status = "new";
+      this.save();
+      return true;
+    },
     setAskStatus(id, status) {
       const a = state.rights.asks.find((x) => x.id === id);
       if (a) {
@@ -3765,6 +3794,15 @@
     },
 
     /* ── 홍보부 ───────────────────────────────────────── */
+    removePromoPost(id) {
+      state.promo = state.promo && typeof state.promo === "object" ? state.promo : {};
+      if (!Array.isArray(state.promo.posts)) state.promo.posts = [];
+      const before = state.promo.posts.length;
+      state.promo.posts = state.promo.posts.filter((p) => p.id !== id);
+      if (state.promo.posts.length === before) return false;
+      this.save();
+      return true;
+    },
     addPost({ title, channel, date }) {
       state.promo.posts.push({
         id: U.uid("po"),
@@ -3908,6 +3946,16 @@
       notice.updatedBy = me?.id || null;
       this.save();
       return notice;
+    },
+    /* ── 공지 삭제 ──────────────────────────────────────────
+       고칠 수 있는 사람(적은 사람·회장단·홍보부·선생님)이 지울 수 있다.
+       목록에서 빼면 Firestore 문서도 함께 지워진다(db.js 목록 동기화). */
+    removeNotice(id) {
+      const notice = state.studentNotices.find((n) => n.id === id);
+      if (!notice || !this.canEditNotice(notice)) return false;
+      state.studentNotices = state.studentNotices.filter((n) => n.id !== id);
+      this.save();
+      return true;
     },
 
     /* ── 총무부 · 물품 주문 보고서 ───────────────────────────
@@ -4281,6 +4329,19 @@
       state.sports.archive = state.sports.archive.filter((a) => !(a.year === year && a.date === date));
       this.save();
     },
+    /* 진행 보고서 삭제 — 그 부서를 고칠 수 있는 사람. 승인된 보고서는 전체 열람 권한만. */
+    canRemoveSportsReport(rep) {
+      if (!rep || this.isReadOnly()) return false;
+      if (!this.canEdit("sports")) return false;
+      if (rep.status === "approved" && !this.canViewAll()) return false;
+      return true;
+    },
+    removeSportsReportSafe(id) {
+      const rep = this.sportsReport(id);
+      if (!this.canRemoveSportsReport(rep)) return false;
+      this.removeSportsReport(id);
+      return true;
+    },
 
     /* ── 문예부 ───────────────────────────────────────── */
     posters() {
@@ -4468,6 +4529,20 @@
       p.updatedAt = p.submittedAt;
       this.save();
     },
+    /* 기획안 삭제 — 그 부서를 고칠 수 있는 사람. 승인된 기획안은 전체 열람 권한만. */
+    canRemoveProposal(p) {
+      if (!p || this.isReadOnly()) return false;
+      if (!this.canEdit(p.deptId)) return false;
+      if (p.status === "approved" && !this.canViewAll()) return false;
+      return true;
+    },
+    removeProposal(id) {
+      const p = this.proposal(id);
+      if (!this.canRemoveProposal(p)) return false;
+      state.planning.proposals = state.planning.proposals.filter((x) => x.id !== id);
+      this.save();
+      return true;
+    },
     reviewProposal(id, decision, text) {
       const p = this.proposal(id);
       if (!p) return;
@@ -4504,6 +4579,13 @@
         ev.done = !ev.done;
         this.save();
       }
+    },
+    removePersonalEvent(id) {
+      const before = state.personalEvents.length;
+      state.personalEvents = state.personalEvents.filter((e) => e.id !== id);
+      if (state.personalEvents.length === before) return false;
+      this.save();
+      return true;
     },
     personalUpcoming(limit = 3) {
       return [...state.personalEvents]
@@ -4550,6 +4632,17 @@
       const me = this.me();
       if (!me || !p) return false;
       return p.authorId ? p.authorId === me.id : false;
+    },
+    /* 내 글 삭제 — 적은 사람이거나, 인권부·회장단·선생님. */
+    canDeletePost(p) {
+      return !!p && (this.isMyPost(p) || this.canModerate());
+    },
+    removeCommunityPost(id) {
+      const p = this.post(id);
+      if (!this.canDeletePost(p)) return false;
+      state.community.posts = this.posts().filter((x) => x.id !== id);
+      this.save();
+      return true;
     },
     postLiked(p) {
       return !!(p && this.myCommunity().liked.includes(p.id));
@@ -4888,6 +4981,27 @@
     removeBannedWord(word) {
       state.community.bannedWords = (state.community.bannedWords || []).filter((w) => w !== word);
       this.save();
+    },
+
+    /* ── 자료실(아카이브) ─────────────────────────────── */
+    archiveDoc(id) {
+      return (state.archive || []).find((d) => d.id === id) || null;
+    },
+    /* 학생회 자료는 올린 부서 사람·회장단·선생님이 지울 수 있다. */
+    canRemoveArchive(d) {
+      const me = this.me();
+      if (!me || me.status !== "approved" || this.isReadOnly()) return false;
+      if (!d) return false;
+      if (Number(d.year) && state.meta && Number(d.year) < Number(state.meta.currentYear)) return false;
+      if (this.canViewAll()) return true;
+      return this.isCouncilMember() && (d.ownerId === me.id || d.deptId === me.deptId);
+    },
+    removeArchive(id) {
+      const d = this.archiveDoc(id);
+      if (!this.canRemoveArchive(d)) return false;
+      state.archive = (state.archive || []).filter((x) => x.id !== id);
+      this.save();
+      return true;
     },
 
     /* ── 시간표 학급 선택 ─────────────────────────────── */
@@ -8758,7 +8872,7 @@
     const prefLabel = store.classLabel(pref);
     const gradePills = [1, 2, 3].map((g) => h`
       <button class="num-pill ${pref.grade === g ? "is-active" : ""}" data-action="tt-grade" data-arg="${g}" aria-pressed="${pref.grade === g ? "true" : "false"}">${g}</button>`);
-    const classPills = [1, 2, 3, 4, 5, 6].map((c) => h`
+    const classPills = [1, 2, 3, 4, 5].map((c) => h`
       <button class="num-pill ${pref.cls === c ? "is-active" : ""}" data-action="tt-class" data-arg="${c}" aria-pressed="${pref.cls === c ? "true" : "false"}">${c}</button>`);
 
     /* 월~금 다섯 칸을 늘 그리고, 받아 온 날만 채운다(받은 날이 적어도 칸이 줄지 않는다) */
@@ -8935,6 +9049,7 @@
                   <span class="dday-num ${U.ddayClass(Math.round((U.startOfDay(e.date) - U.startOfDay(new Date())) / U.DAY))}">${U.dday(e.date)}</span>
                   <span class="dday-body"><b>${e.title}</b><span>${e.type}${e.subject ? " · " + e.subject : ""}</span></span>
                   <button class="todo-check" data-action="dday-toggle" data-arg="${e.id}" aria-label="완료">${icon("check")}</button>
+                  <button class="btn-icon dday-del" style="width:26px;height:26px" data-action="dday-del" data-arg="${e.id}" aria-label="${e.title} 삭제">${icon("trash")}</button>
                 </div>`) : h`<p class="faint" style="font-size:11.5px">개인 일정을 추가해 보세요.</p>`}
             </div>
           </section>
@@ -9384,7 +9499,8 @@
             ${notice.images.length > 1 ? h`<span class="ni-photo-n">+${notice.images.length - 1}</span>` : ""}
           </button>` : ""}
         <span class="ni-side">
-          ${notice && store.canEditNotice(notice) ? h`<button class="ni-edit" data-action="notice-edit" data-arg="${id}" aria-label="공지 수정" title="수정">${icon("edit")}</button>` : ""}
+          ${notice && store.canEditNotice(notice) ? h`<button class="ni-edit" data-action="notice-edit" data-arg="${id}" aria-label="공지 수정" title="수정">${icon("edit")}</button>
+            <button class="ni-edit ni-del" data-action="notice-del" data-arg="${id}" aria-label="공지 삭제" title="삭제">${icon("trash")}</button>` : ""}
           <button class="ni-book ${bookmarked ? "is-on" : ""}" data-action="notice-bookmark" data-arg="${id}" aria-label="북마크" aria-pressed="${bookmarked ? "true" : "false"}">${icon("bookmark")}</button>
           <button class="ni-go" data-action="${action}" data-arg="${id}" aria-label="열기">${icon("chevronRight")}</button>
         </span>
@@ -9475,6 +9591,7 @@
         </div>`,
       footer: h`
         <button class="btn btn-secondary" data-modal-close="1">닫기</button>
+        ${canEdit ? h`<button class="btn btn-ghost btn-sm text-danger" data-action="notice-del" data-arg="${n.id}">${icon("trash")} 삭제</button>` : ""}
         ${canEdit ? h`<button class="btn" data-action="notice-edit" data-arg="${n.id}">${icon("edit")} 수정</button>` : ""}`,
     });
   };
@@ -9673,6 +9790,7 @@
           <div class="pd-acts">
             <button class="pd-act ${bookmarked ? "is-on" : ""}" data-action="community-bookmark" data-arg="${p.id}" aria-label="북마크">${icon("bookmark")}</button>
             <button class="pd-act" data-action="community-hide" data-arg="${p.id}">숨기기</button>
+            ${store.canDeletePost(p) ? h`<button class="pd-act danger" data-action="community-delete" data-arg="${p.id}">삭제</button>` : ""}
             <button class="pd-act danger" data-action="community-report" data-arg="${p.id}">신고하기</button>
             <button class="pd-act danger" data-action="community-block" data-arg="${p.id}">차단</button>
           </div>
@@ -11496,7 +11614,9 @@
           </div>
         </div>
         <div class="callout mt-16">${icon("lock")}<div>다운로드 기록은 학생회 운영 로그에 남습니다.</div></div>`,
-      footer: `<button class="btn btn-secondary" data-modal-close="1">닫기</button><button class="btn" data-action="archive-download" data-arg="${id}">${icon("download")} 내려받기</button>`,
+      footer: h`
+        ${store.canRemoveArchive(d) ? h`<button class="btn btn-ghost btn-sm text-danger" data-action="archive-del" data-arg="${id}">${icon("trash")} 삭제</button>` : ""}
+        <button class="btn btn-secondary" data-modal-close="1">닫기</button><button class="btn" data-action="archive-download" data-arg="${id}">${icon("download")} 내려받기</button>`,
     });
   };
 })();
@@ -12514,8 +12634,8 @@
       </section>`;
   };
 
-  /* 목록 한 줄 — 제목 · 요약 · 상태 배지 · 진행 단계 · 열기 · (작성 중이면) 제출 */
-  S.deptDocRow = function ({ href, title, sub, badge, step, openLabel, submit }) {
+  /* 목록 한 줄 — 제목 · 요약 · 상태 배지 · 진행 단계 · 열기 · (작성 중이면) 제출 · (권한 있으면) 삭제 */
+  S.deptDocRow = function ({ href, title, sub, badge, step, openLabel, submit, del }) {
     return h`
       <div class="plan-row">
         <div class="plan-row-main">
@@ -12529,6 +12649,7 @@
         <div class="plan-row-acts">
           <a class="btn btn-secondary btn-sm" href="${href}">${openLabel || "열기"}</a>
           ${submit ? h`<button class="btn btn-sm" data-action="${submit.action}" data-arg="${submit.arg}">${submit.label}</button>` : ""}
+          ${del ? h`<button class="btn btn-ghost btn-sm text-danger" data-action="${del.action}" data-arg="${del.arg}" aria-label="${del.label || "삭제"}" title="${del.label || "삭제"}">${icon("trash")}</button>` : ""}
         </div>
       </div>`;
   };
@@ -13393,7 +13514,8 @@
                   <div class="ask-foot">
                     <span class="faint" style="font-size:11px">${a.answeredAt ? U.relative(a.answeredAt) + " 답변" : "답변 대기"}</span>
                     <span class="grow"></span>
-                    ${editable ? h`<button class="btn btn-secondary btn-sm" data-action="ask-answer-open" data-arg="${a.id}">${a.answer ? "답변 수정" : "답변 작성"}</button>` : ""}
+                    ${editable ? h`<button class="btn btn-secondary btn-sm" data-action="ask-answer-open" data-arg="${a.id}">${a.answer ? "답변 수정" : "답변 작성"}</button>
+                      ${a.answer ? h`<button class="btn btn-ghost btn-sm text-danger" data-action="ask-answer-del" data-arg="${a.id}">삭제</button>` : ""}` : ""}
                   </div>
                 </article>`) : UI.empty("heart", "해당하는 질문이 없어요", "필터를 바꿔 보세요.")}
             </div>
@@ -13632,7 +13754,8 @@
                       ${n.pinned ? h`<span class="badge badge-info">중요</span>` : ""}
                     </button>
                     ${store.canEditNotice(n) ? h`
-                      <button class="btn-icon pn-edit" data-action="notice-edit" data-arg="${n.id}" aria-label="공지 수정" title="수정">${icon("edit")}</button>` : ""}
+                      <button class="btn-icon pn-edit" data-action="notice-edit" data-arg="${n.id}" aria-label="공지 수정" title="수정">${icon("edit")}</button>
+                      <button class="btn-icon pn-edit" data-action="notice-del" data-arg="${n.id}" aria-label="공지 삭제" title="삭제">${icon("trash")}</button>` : ""}
                   </div>`) : h`<p class="faint" style="font-size:12px">아직 게시한 공지가 없어요.</p>`}
               </div>
               <div class="callout mt-16">${icon("info")}<div>인스타그램·유튜브 게시는 <b>공식 채널 · 링크</b>에서 게시 요청과 함께 관리합니다.</div></div>
@@ -13802,6 +13925,7 @@
                       <div class="faint" style="font-size:10.5px">${p.kind} · ${p.time} · ${store.user(p.ownerId)?.name || ""}</div>
                     </div>
                     ${UI.badge(p.status === "published" ? "published" : p.status === "working" ? "working" : "planned")}
+                    <button class="btn-icon" style="width:26px;height:26px" data-action="promo-post-del" data-arg="${p.id}" aria-label="${p.title} 삭제" title="삭제">${icon("trash")}</button>
                   </div>`) : UI.empty("calendar", "이번 주 콘텐츠가 없어요")}
               </div>
             </section>
@@ -15034,6 +15158,7 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
               step: stepIndex(p),
               openLabel: p.status === "draft" ? "이어 쓰기" : "보기",
               submit: editable && p.status === "draft" ? { action: "proposal-submit", arg: p.id, label: "제출" } : null,
+              del: store.canRemoveProposal(p) ? { action: "proposal-del", arg: p.id, label: `${p.title} 삭제` } : null,
             }))
           : UI.empty("doc", "아직 기획안이 없어요", "새 기획안 작성으로 첫 기획서를 써 보세요.")}
       </div>
@@ -15131,6 +15256,9 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
               <button class="btn btn-secondary btn-sm" data-action="proposal-print" data-arg="${p.id}">${icon("file")} 인쇄 / PDF</button>
               ${!locked && (p.status === "draft" || p.status === "revision")
                 ? h`<button class="btn btn-sm" data-action="proposal-submit" data-arg="${p.id}">${icon("send")} 선생님께 제출</button>`
+                : ""}
+              ${store.canRemoveProposal(p)
+                ? h`<button class="btn btn-ghost btn-sm text-danger" data-action="proposal-del" data-arg="${p.id}">${icon("trash")} 삭제</button>`
                 : ""}`,
           })}
 
@@ -15502,6 +15630,7 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
               step: REPORT_STEP[r.status] ?? 0,
               openLabel: r.status === "draft" ? "이어 쓰기" : r.status === "revision" ? "다시 쓰기" : "보기",
               submit: editable && (r.status === "draft" || r.status === "revision") ? { action: "sports-report-submit", arg: r.id, label: r.status === "revision" ? "다시 제출" : "제출" } : null,
+              del: store.canRemoveSportsReport(r) ? { action: "sports-report-del", arg: r.id, label: `${r.title || "진행 보고서"} 삭제` } : null,
             }))
           : UI.empty("doc", "아직 진행 보고서가 없어요", "“새 보고서”를 누르면 진행표·종목·준비물을 불러와 보고서를 채웁니다.")}
       </div>
@@ -15534,6 +15663,9 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
           <button class="btn btn-secondary btn-sm" data-action="sports-report-print">${icon("file")} 인쇄 / PDF</button>
           ${!locked && (rep.status === "draft" || rep.status === "revision")
             ? h`<button class="btn btn-sm" data-action="sports-report-submit" data-arg="${rep.id}">${icon("send")} 선생님께 제출</button>`
+            : ""}
+          ${store.canRemoveSportsReport(rep)
+            ? h`<button class="btn btn-ghost btn-sm text-danger" data-action="sports-report-del" data-arg="${rep.id}">${icon("trash")} 삭제</button>`
             : ""}`,
       })}
 
@@ -15563,6 +15695,7 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
                 <input class="input" data-sro="${i}|title" value="${o.title || ""}" placeholder="내용" aria-label="내용">
                 <input class="input srep-place" data-sro="${i}|place" value="${o.place || ""}" placeholder="장소" aria-label="장소">
                 <input class="input srep-owner" data-sro="${i}|owner" value="${o.owner || ""}" placeholder="담당" aria-label="담당">
+                <button class="btn-icon del" type="button" data-action="sports-report-del-order" data-arg="${rep.id}|${i}" title="이 줄 삭제" aria-label="${i + 1}번째 줄 삭제">${icon("trash")}</button>
               </div>`)}
           </div>
 
@@ -15576,6 +15709,7 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
                 <input class="input" data-sre="${i}|rule" value="${e.rule || ""}" placeholder="운영 방식" aria-label="운영 방식">
                 <input class="input srep-place" data-sre="${i}|place" value="${e.place || ""}" placeholder="장소" aria-label="장소">
                 <input class="input srep-owner" data-sre="${i}|staff" value="${e.staff || ""}" placeholder="담당" aria-label="담당">
+                <button class="btn-icon del" type="button" data-action="sports-report-del-event" data-arg="${rep.id}|${i}" title="이 종목 삭제" aria-label="${i + 1}번째 종목 삭제">${icon("trash")}</button>
               </div>`)}
           </div>
 
@@ -16597,6 +16731,42 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
     const base = U.byId("srTitle") ? readReportForm() : rep;
     store.saveSportsReport(arg, Object.assign({}, base, { events: [...(base.events || []), { name: "", rule: "", place: "", staff: "" }] }));
     S.app.refresh();
+  };
+  /* ── 진행 보고서 줄·종목·보고서 삭제 ─────────────────── */
+  A["sports-report-del-order"] = (arg) => {
+    const [id, idx] = String(arg).split("|");
+    const rep = store.sportsReport(id);
+    if (!rep) return;
+    const base = U.byId("srTitle") ? readReportForm() : rep;
+    store.saveSportsReport(id, Object.assign({}, base, { order: (base.order || []).filter((_, i) => i !== Number(idx)) }));
+    S.app.refresh();
+    UI.toast("진행 순서에서 지웠어요");
+  };
+  A["sports-report-del-event"] = (arg) => {
+    const [id, idx] = String(arg).split("|");
+    const rep = store.sportsReport(id);
+    if (!rep) return;
+    const base = U.byId("srTitle") ? readReportForm() : rep;
+    store.saveSportsReport(id, Object.assign({}, base, { events: (base.events || []).filter((_, i) => i !== Number(idx)) }));
+    S.app.refresh();
+    UI.toast("종목에서 지웠어요");
+  };
+  A["sports-report-del"] = (arg) => {
+    const rep = store.sportsReport(arg);
+    if (!rep) return;
+    if (!store.canRemoveSportsReport(rep)) return UI.toast("이 보고서를 지울 권한이 없어요", "warn");
+    UI.confirm({
+      title: "이 진행 보고서를 삭제할까요?",
+      desc: `“${rep.title || "체육대회 운영 보고서"}” 와 결재 기록이 함께 사라집니다. 되돌릴 수 없어요.`,
+      confirmLabel: "삭제",
+      danger: true,
+      onConfirm() {
+        const ok = store.removeSportsReportSafe(rep.id);
+        if (ok) S.router.go("dept/sports/report");
+        S.app.refresh();
+        UI.toast(ok ? "보고서를 삭제했어요" : "보고서를 삭제하지 못했어요", ok ? undefined : "warn");
+      },
+    });
   };
   A["sports-report-print"] = () => {
     UI.toast("인쇄 창에서 'PDF로 저장'을 고르면 파일로 받을 수 있어요");
@@ -17947,6 +18117,24 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
     S.app.refresh();
     UI.toast("공지를 수정했어요");
   };
+  /* ── 공지 삭제 (적은 사람 · 회장단 · 홍보부 · 선생님) ──── */
+  A["notice-del"] = (arg) => {
+    const notice = store.state.studentNotices.find((n) => n.id === arg);
+    if (!notice) return UI.toast("공지를 찾을 수 없어요", "warn");
+    if (!store.canEditNotice(notice)) return UI.toast("이 공지를 지울 권한이 없어요", "warn");
+    UI.closeAll();
+    UI.confirm({
+      title: "이 공지를 삭제할까요?",
+      desc: `“${notice.title}” 공지가 학생·선생님 화면에서 사라집니다. 되돌릴 수 없어요.`,
+      confirmLabel: "삭제",
+      danger: true,
+      onConfirm() {
+        const ok = store.removeNotice(notice.id);
+        S.app.refresh();
+        UI.toast(ok ? "공지를 삭제했어요" : "공지를 삭제하지 못했어요", ok ? undefined : "warn");
+      },
+    });
+  };
 
   A["event-view"] = (arg) => {
     const e = store.state.schoolSchedule.find((x) => x.id === arg);
@@ -18078,6 +18266,7 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
         </div>`,
       footer: h`
         <button class="btn btn-secondary" data-modal-close="1">취소</button>
+        ${a.answer ? h`<button class="btn btn-ghost btn-sm text-danger" data-action="ask-answer-del" data-arg="${a.id}">${icon("trash")} 답변 삭제</button>` : ""}
         <button class="btn btn-secondary" data-action="ask-answer-save" data-arg="${a.id}|0">검토중 저장</button>
         <button class="btn" data-action="ask-answer-save" data-arg="${a.id}|1">게시</button>`,
     });
@@ -18090,6 +18279,24 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
     UI.closeModal();
     S.app.refresh();
     UI.toast(publish === "1" ? "답변을 게시했어요" : "검토중으로 저장했어요");
+  };
+  /* 답변 삭제 — 질문은 그대로 두고 답변만 지워 미답변으로 돌린다. */
+  A["ask-answer-del"] = (arg) => {
+    const a = store.state.rights.asks.find((x) => x.id === arg);
+    if (!a) return;
+    if (!store.canEdit("rights")) return UI.toast("답변은 인권부·선생님만 지울 수 있어요", "warn");
+    UI.closeAll();
+    UI.confirm({
+      title: "답변을 삭제할까요?",
+      desc: "질문은 그대로 두고 답변만 지워 ‘미답변’으로 돌아갑니다.",
+      confirmLabel: "삭제",
+      danger: true,
+      onConfirm() {
+        const ok = store.clearAskAnswer(a.id);
+        S.app.refresh();
+        UI.toast(ok ? "답변을 삭제했어요" : "답변을 삭제하지 못했어요", ok ? undefined : "warn");
+      },
+    });
   };
 
   /* ── 선도부 ──────────────────────────────────────────── */
@@ -18508,6 +18715,21 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
     UI.toast("콘텐츠를 추가했어요");
   };
   A["promo-add-video"] = () => UI.toast("영상 추가는 실제 배포에서 동작합니다.");
+  A["promo-post-del"] = (arg) => {
+    const post = (store.state.promo?.posts || []).find((p) => p.id === arg);
+    if (!post) return;
+    UI.confirm({
+      title: "이 콘텐츠를 삭제할까요?",
+      desc: `“${post.title}” 게시 일정을 캘린더에서 지웁니다.`,
+      confirmLabel: "삭제",
+      danger: true,
+      onConfirm() {
+        const ok = store.removePromoPost(post.id);
+        S.app.refresh();
+        UI.toast(ok ? "콘텐츠를 삭제했어요" : "콘텐츠를 삭제하지 못했어요", ok ? undefined : "warn");
+      },
+    });
+  };
 
   /* ── 총무부 ──────────────────────────────────────────── */
   A["budget-select"] = (arg) => {
@@ -18789,6 +19011,24 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
     S.router.go(`dept/planning/${p.id}`);
     S.app.refresh();
     UI.toast("새 기획서를 만들었어요");
+  };
+  /* 기획안 삭제 — 결재 중이어도 그 부서를 고칠 수 있는 사람이면 지울 수 있다. */
+  A["proposal-del"] = (arg) => {
+    const p = store.proposal(arg);
+    if (!p) return;
+    if (!store.canRemoveProposal(p)) return UI.toast("이 기획안을 지울 권한이 없어요", "warn");
+    UI.confirm({
+      title: "이 기획안을 삭제할까요?",
+      desc: `“${p.title}” 기획안과 결재 기록이 함께 사라집니다. 되돌릴 수 없어요.`,
+      confirmLabel: "삭제",
+      danger: true,
+      onConfirm() {
+        const ok = store.removeProposal(p.id);
+        if (ok) S.router.go("dept/planning/list");
+        S.app.refresh();
+        UI.toast(ok ? "기획안을 삭제했어요" : "기획안을 삭제하지 못했어요", ok ? undefined : "warn");
+      },
+    });
   };
   function readProposalForm() {
     const val = (id) => U.byId(id)?.value;
@@ -19163,6 +19403,23 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
   /* ── 아카이브 ────────────────────────────────────────── */
   A["archive-download"] = () => UI.toast("파일 다운로드는 실제 Storage 연결 후 동작합니다.");
   A["archive-info"] = (arg) => S.views.archiveInfoModal(arg);
+  A["archive-del"] = (arg) => {
+    const d = store.archiveDoc(arg);
+    if (!d) return;
+    if (!store.canRemoveArchive(d)) return UI.toast("이 자료를 지울 권한이 없어요", "warn");
+    UI.closeAll();
+    UI.confirm({
+      title: "이 자료를 삭제할까요?",
+      desc: `“${d.title}” 를 아카이브에서 지웁니다. 되돌릴 수 없어요.`,
+      confirmLabel: "삭제",
+      danger: true,
+      onConfirm() {
+        const ok = store.removeArchive(d.id);
+        S.app.refresh();
+        UI.toast(ok ? "자료를 삭제했어요" : "자료를 삭제하지 못했어요", ok ? undefined : "warn");
+      },
+    });
+  };
   A["archive-upload"] = () => UI.toast("자료 업로드는 실제 Firebase Storage 연결 후 동작합니다.");
   A["archive-list"] = () => UI.toast("목록 보기는 다음 버전에서 추가됩니다.");
 
@@ -19194,6 +19451,21 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
     UI.toast("내 D-Day에 추가했어요");
   };
   A["dday-toggle"] = (arg) => { store.togglePersonalEvent(arg); S.app.refresh(); };
+  A["dday-del"] = (arg) => {
+    const ev = (store.state.personalEvents || []).find((e) => e.id === arg);
+    if (!ev) return;
+    UI.confirm({
+      title: "내 D-Day에서 지울까요?",
+      desc: `“${ev.title}” 일정이 내 달력에서 사라집니다.`,
+      confirmLabel: "삭제",
+      danger: true,
+      onConfirm() {
+        store.removePersonalEvent(ev.id);
+        S.app.refresh();
+        UI.toast("일정을 지웠어요");
+      },
+    });
+  };
   A["tt-view"] = (arg) => { S.ui.ttView = arg; S.app.refresh(); };
   A["tt-grade"] = (arg) => {
     const pref = store.timetablePref();
@@ -19316,6 +19588,24 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
     store.hidePost(arg);
     S.router.go("community");
     UI.toast("이 글을 숨겼어요");
+  };
+  /* 내가 쓴 글 삭제 (적은 사람 · 인권부 · 회장단 · 선생님) */
+  A["community-delete"] = (arg) => {
+    const p = store.post(arg);
+    if (!p) return;
+    if (!store.canDeletePost(p)) return UI.toast("이 글을 지울 권한이 없어요", "warn");
+    UI.confirm({
+      title: "이 글을 삭제할까요?",
+      desc: "댓글도 함께 사라지고 되돌릴 수 없어요.",
+      confirmLabel: "삭제",
+      danger: true,
+      onConfirm() {
+        const ok = store.removeCommunityPost(p.id);
+        if (ok) S.router.go("community");
+        S.app.refresh();
+        UI.toast(ok ? "글을 삭제했어요" : "글을 삭제하지 못했어요", ok ? undefined : "warn");
+      },
+    });
   };
   A["community-block"] = (arg) => {
     const p = store.post(arg);
@@ -19578,7 +19868,10 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
           </select>
           <div class="helper">‘${store.roleLabel("student")}’은 학생 앱만, ‘부원’은 학생회 워크스페이스까지 씁니다. ‘${store.roleLabel("teacher")}’은 학생회 부서 없이 전 부서를 열람·결재합니다.</div>
         </div>`,
-      footer: `<button class="btn btn-secondary" data-modal-close="1">취소</button><button class="btn" data-action="member-save" data-arg="${u.id}">저장</button>`,
+      footer: h`
+        ${store.canRemoveMember(u) ? h`<button class="btn btn-ghost btn-sm text-danger" data-action="member-del" data-arg="${u.id}">${icon("trash")} 구성원 삭제</button>` : ""}
+        <button class="btn btn-secondary" data-modal-close="1">취소</button>
+        <button class="btn" data-action="member-save" data-arg="${u.id}">저장</button>`,
     });
   };
   A["member-save"] = (arg) => {
@@ -19619,6 +19912,27 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
     UI.closeModal();
     S.app.refresh();
     UI.toast("구성원 정보를 저장했어요");
+  };
+  /* ── 구성원 삭제(내보내기) ─────────────────────────────
+     계정 문서를 지우면 앱에서 사라지고, 다시 로그인하면 가입 승인 대기로 돌아온다. */
+  A["member-del"] = (arg) => {
+    const u = store.user(arg);
+    if (!u) return;
+    if (!store.canRemoveMember(u)) {
+      return UI.toast("이 구성원을 지울 권한이 없어요(본인·최고 관리자 계정은 지울 수 없습니다)", "warn");
+    }
+    UI.closeAll();
+    UI.confirm({
+      title: `${u.name} 님을 구성원에서 지울까요?`,
+      desc: `${u.studentId ? u.studentId + " · " : ""}${store.roleDisplay(u)} 계정이 앱에서 빠집니다. 다시 로그인하면 가입 승인 대기로 돌아오고, 승인해야 다시 들어올 수 있어요.`,
+      confirmLabel: "구성원 삭제",
+      danger: true,
+      onConfirm() {
+        const ok = store.removeUser(u.id);
+        S.app.refresh();
+        UI.toast(ok ? `${u.name} 님을 구성원에서 지웠어요` : "구성원을 지우지 못했어요", ok ? undefined : "warn");
+      },
+    });
   };
   A["new-year-prepare"] = () => {
     UI.modal({

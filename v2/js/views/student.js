@@ -396,7 +396,7 @@
     const prefLabel = store.classLabel(pref);
     const gradePills = [1, 2, 3].map((g) => h`
       <button class="num-pill ${pref.grade === g ? "is-active" : ""}" data-action="tt-grade" data-arg="${g}" aria-pressed="${pref.grade === g ? "true" : "false"}">${g}</button>`);
-    const classPills = [1, 2, 3, 4, 5, 6].map((c) => h`
+    const classPills = [1, 2, 3, 4, 5].map((c) => h`
       <button class="num-pill ${pref.cls === c ? "is-active" : ""}" data-action="tt-class" data-arg="${c}" aria-pressed="${pref.cls === c ? "true" : "false"}">${c}</button>`);
 
     /* 월~금 다섯 칸을 늘 그리고, 받아 온 날만 채운다(받은 날이 적어도 칸이 줄지 않는다) */
@@ -573,6 +573,7 @@
                   <span class="dday-num ${U.ddayClass(Math.round((U.startOfDay(e.date) - U.startOfDay(new Date())) / U.DAY))}">${U.dday(e.date)}</span>
                   <span class="dday-body"><b>${e.title}</b><span>${e.type}${e.subject ? " · " + e.subject : ""}</span></span>
                   <button class="todo-check" data-action="dday-toggle" data-arg="${e.id}" aria-label="완료">${icon("check")}</button>
+                  <button class="btn-icon dday-del" style="width:26px;height:26px" data-action="dday-del" data-arg="${e.id}" aria-label="${e.title} 삭제">${icon("trash")}</button>
                 </div>`) : h`<p class="faint" style="font-size:11.5px">개인 일정을 추가해 보세요.</p>`}
             </div>
           </section>
@@ -1022,7 +1023,8 @@
             ${notice.images.length > 1 ? h`<span class="ni-photo-n">+${notice.images.length - 1}</span>` : ""}
           </button>` : ""}
         <span class="ni-side">
-          ${notice && store.canEditNotice(notice) ? h`<button class="ni-edit" data-action="notice-edit" data-arg="${id}" aria-label="공지 수정" title="수정">${icon("edit")}</button>` : ""}
+          ${notice && store.canEditNotice(notice) ? h`<button class="ni-edit" data-action="notice-edit" data-arg="${id}" aria-label="공지 수정" title="수정">${icon("edit")}</button>
+            <button class="ni-edit ni-del" data-action="notice-del" data-arg="${id}" aria-label="공지 삭제" title="삭제">${icon("trash")}</button>` : ""}
           <button class="ni-book ${bookmarked ? "is-on" : ""}" data-action="notice-bookmark" data-arg="${id}" aria-label="북마크" aria-pressed="${bookmarked ? "true" : "false"}">${icon("bookmark")}</button>
           <button class="ni-go" data-action="${action}" data-arg="${id}" aria-label="열기">${icon("chevronRight")}</button>
         </span>
@@ -1113,6 +1115,7 @@
         </div>`,
       footer: h`
         <button class="btn btn-secondary" data-modal-close="1">닫기</button>
+        ${canEdit ? h`<button class="btn btn-ghost btn-sm text-danger" data-action="notice-del" data-arg="${n.id}">${icon("trash")} 삭제</button>` : ""}
         ${canEdit ? h`<button class="btn" data-action="notice-edit" data-arg="${n.id}">${icon("edit")} 수정</button>` : ""}`,
     });
   };

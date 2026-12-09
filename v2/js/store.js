@@ -45,7 +45,8 @@
 
   /* ── 시간표 학급 선택 (이 기기에만 저장) ───────────────── */
   const TT_KEY = "smhs-plus.tt-class";
-  const CLASS_LIMITS = { grades: [1, 2, 3], classes: [1, 2, 3, 4, 5, 6] };
+  /* 우리 학교는 학년마다 1~5반까지다 — 저장된 선택값도 이 범위만 받는다. */
+  const CLASS_LIMITS = { grades: [1, 2, 3], classes: [1, 2, 3, 4, 5] };
 
   function parseClassLabel(label) {
     const m = /(\d)\s*학년\s*(\d)\s*반/.exec(String(label || ""));
@@ -801,6 +802,24 @@
       Object.assign(u, patch);
       this.save();
     },
+    /* ── 구성원 삭제(내보내기) ───────────────────────────────
+       계정 문서를 지우면 그 사람은 앱에서 사라지고, 다시 로그인하면
+       가입 승인 대기로 돌아온다(승인해야 다시 들어올 수 있다).
+       나 자신·최고 관리자 계정은 지우지 않는다. */
+    canRemoveMember(u) {
+      const me = this.me();
+      if (!me || me.status !== "approved" || this.isReadOnly()) return false;
+      if (!u || u.id === me.id) return false;
+      if (u.role === "admin") return false;
+      return this.canViewAll();
+    },
+    removeUser(id) {
+      const u = this.user(id);
+      if (!this.canRemoveMember(u)) return false;
+      state.users = state.users.filter((x) => x.id !== id);
+      this.save();
+      return true;
+    },
 
     /* ── 선도부 기록 ──────────────────────────────────── */
     addRecord({ studentId, type }) {
@@ -1164,6 +1183,16 @@
       a.answeredAt = new Date().toISOString();
       this.save();
     },
+    /* 답변 삭제 — 질문은 그대로 두고 답변만 지워 미답변 상태로 되돌린다. */
+    clearAskAnswer(id) {
+      const a = state.rights.asks.find((x) => x.id === id);
+      if (!a) return false;
+      a.answer = "";
+      a.answeredAt = null;
+      a.status = "new";
+      this.save();
+      return true;
+    },
     setAskStatus(id, status) {
       const a = state.rights.asks.find((x) => x.id === id);
       if (a) {
@@ -1173,6 +1202,15 @@
     },
 
     /* ── 홍보부 ───────────────────────────────────────── */
+    removePromoPost(id) {
+      state.promo = state.promo && typeof state.promo === "object" ? state.promo : {};
+      if (!Array.isArray(state.promo.posts)) state.promo.posts = [];
+      const before = state.promo.posts.length;
+      state.promo.posts = state.promo.posts.filter((p) => p.id !== id);
+      if (state.promo.posts.length === before) return false;
+      this.save();
+      return true;
+    },
     addPost({ title, channel, date }) {
       state.promo.posts.push({
         id: U.uid("po"),
@@ -1316,6 +1354,16 @@
       notice.updatedBy = me?.id || null;
       this.save();
       return notice;
+    },
+    /* ── 공지 삭제 ──────────────────────────────────────────
+       고칠 수 있는 사람(적은 사람·회장단·홍보부·선생님)이 지울 수 있다.
+       목록에서 빼면 Firestore 문서도 함께 지워진다(db.js 목록 동기화). */
+    removeNotice(id) {
+      const notice = state.studentNotices.find((n) => n.id === id);
+      if (!notice || !this.canEditNotice(notice)) return false;
+      state.studentNotices = state.studentNotices.filter((n) => n.id !== id);
+      this.save();
+      return true;
     },
 
     /* ── 총무부 · 물품 주문 보고서 ───────────────────────────
@@ -1689,6 +1737,19 @@
       state.sports.archive = state.sports.archive.filter((a) => !(a.year === year && a.date === date));
       this.save();
     },
+    /* 진행 보고서 삭제 — 그 부서를 고칠 수 있는 사람. 승인된 보고서는 전체 열람 권한만. */
+    canRemoveSportsReport(rep) {
+      if (!rep || this.isReadOnly()) return false;
+      if (!this.canEdit("sports")) return false;
+      if (rep.status === "approved" && !this.canViewAll()) return false;
+      return true;
+    },
+    removeSportsReportSafe(id) {
+      const rep = this.sportsReport(id);
+      if (!this.canRemoveSportsReport(rep)) return false;
+      this.removeSportsReport(id);
+      return true;
+    },
 
     /* ── 문예부 ───────────────────────────────────────── */
     posters() {
@@ -1876,6 +1937,20 @@
       p.updatedAt = p.submittedAt;
       this.save();
     },
+    /* 기획안 삭제 — 그 부서를 고칠 수 있는 사람. 승인된 기획안은 전체 열람 권한만. */
+    canRemoveProposal(p) {
+      if (!p || this.isReadOnly()) return false;
+      if (!this.canEdit(p.deptId)) return false;
+      if (p.status === "approved" && !this.canViewAll()) return false;
+      return true;
+    },
+    removeProposal(id) {
+      const p = this.proposal(id);
+      if (!this.canRemoveProposal(p)) return false;
+      state.planning.proposals = state.planning.proposals.filter((x) => x.id !== id);
+      this.save();
+      return true;
+    },
     reviewProposal(id, decision, text) {
       const p = this.proposal(id);
       if (!p) return;
@@ -1912,6 +1987,13 @@
         ev.done = !ev.done;
         this.save();
       }
+    },
+    removePersonalEvent(id) {
+      const before = state.personalEvents.length;
+      state.personalEvents = state.personalEvents.filter((e) => e.id !== id);
+      if (state.personalEvents.length === before) return false;
+      this.save();
+      return true;
     },
     personalUpcoming(limit = 3) {
       return [...state.personalEvents]
@@ -1958,6 +2040,17 @@
       const me = this.me();
       if (!me || !p) return false;
       return p.authorId ? p.authorId === me.id : false;
+    },
+    /* 내 글 삭제 — 적은 사람이거나, 인권부·회장단·선생님. */
+    canDeletePost(p) {
+      return !!p && (this.isMyPost(p) || this.canModerate());
+    },
+    removeCommunityPost(id) {
+      const p = this.post(id);
+      if (!this.canDeletePost(p)) return false;
+      state.community.posts = this.posts().filter((x) => x.id !== id);
+      this.save();
+      return true;
     },
     postLiked(p) {
       return !!(p && this.myCommunity().liked.includes(p.id));
@@ -2296,6 +2389,27 @@
     removeBannedWord(word) {
       state.community.bannedWords = (state.community.bannedWords || []).filter((w) => w !== word);
       this.save();
+    },
+
+    /* ── 자료실(아카이브) ─────────────────────────────── */
+    archiveDoc(id) {
+      return (state.archive || []).find((d) => d.id === id) || null;
+    },
+    /* 학생회 자료는 올린 부서 사람·회장단·선생님이 지울 수 있다. */
+    canRemoveArchive(d) {
+      const me = this.me();
+      if (!me || me.status !== "approved" || this.isReadOnly()) return false;
+      if (!d) return false;
+      if (Number(d.year) && state.meta && Number(d.year) < Number(state.meta.currentYear)) return false;
+      if (this.canViewAll()) return true;
+      return this.isCouncilMember() && (d.ownerId === me.id || d.deptId === me.deptId);
+    },
+    removeArchive(id) {
+      const d = this.archiveDoc(id);
+      if (!this.canRemoveArchive(d)) return false;
+      state.archive = (state.archive || []).filter((x) => x.id !== id);
+      this.save();
+      return true;
     },
 
     /* ── 시간표 학급 선택 ─────────────────────────────── */
