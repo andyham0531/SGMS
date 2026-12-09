@@ -559,11 +559,21 @@
   };
   A["student-profile"] = () => { UI.closeMenu(); S.views.studentProfileModal(); };
   A["student-profile-save"] = () => {
+    const me = store.me();
     const name = U.byId("spName")?.value.trim();
-    const id = U.byId("spId")?.value.trim();
-    const className = U.byId("spClass")?.value.trim();
     if (!name) return UI.toast("이름을 입력해 주세요", "warn");
-    store.setStudent({ name, studentId: id, className });
+    if (!me) return UI.toast("로그인하면 학생 정보를 저장할 수 있어요", "warn");
+    /* 이름은 계정과 개인 문서 양쪽에 남긴다(가입 승인 때 명렬표와 대조하는 이름).
+       학번은 계정에 묶인 값이라 화면에서 바꿀 수 없다.
+       학년·반은 학번에서 계산해 개인 문서에 함께 적어 둔다(예전 문서를 읽는 곳이 있어도 어그러지지 않게). */
+    const parsed = U.parseStudentId(me.studentId);
+    if (me.name !== name) store.updateUser(me.id, { name });
+    store.setStudent({
+      name,
+      studentId: me.studentId || "",
+      className: parsed ? parsed.label : "",
+      grade: parsed ? `${parsed.grade}학년` : "",
+    });
     UI.closeModal();
     UI.toast("학생 정보를 저장했어요");
     S.app.refresh();
@@ -1285,24 +1295,42 @@
       UI.toast(`${t.name} 선생님 가입을 승인했어요`);
       return;
     }
-    if (target.signupRole === "council") {
-      UI.confirm({
-        title: "부서 없이 승인할까요?",
-        desc: `${target.name}님은 가입할 때 학생회 부서(${store.dept(target.requestedDept)?.name || "미지정"})를 선택했어요. 지금 승인하면 일반 학생으로만 시작하고, 부서는 나중에 구성원 관리에서 배정할 수 있습니다.`,
-        confirmLabel: "일반 학생으로 승인",
-        onConfirm() {
-          const u = store.approve(arg, { verifyOnly: true });
-          UI.closeAll();
-          S.app.refresh();
-          UI.toast(`${u.name}님을 일반 학생으로 승인했어요 (부서 미배정)`);
-        },
+    /* 승인 버튼을 누른 순간에도 한 번 더 — 신청 이름이 명렬표와 다르거나 학번이 명렬표에 없으면
+       담당자가 그 사실을 알고 승인하게 한다(카드의 경고를 놓쳤을 때를 대비). */
+    const chk = store.rosterCheck(target);
+    if (chk.state === "mismatch" || chk.state === "missing") {
+      return UI.confirm({
+        title: chk.state === "mismatch" ? "명렬표 이름과 달라요" : "명렬표에 없는 학번이에요",
+        desc: chk.state === "mismatch"
+          ? "신청한 이름과 명렬표 이름이 달라요. 명렬표를 확인하고 승인해 주세요."
+          : "이 학번이 지금 명렬표에 없어요. 학번이 맞는지 확인한 뒤 승인해 주세요.",
+        body: S.views.rosterCheckBlock ? S.views.rosterCheckBlock(target) : "",
+        confirmLabel: "그대로 승인",
+        onConfirm() { approveNow(); },
       });
-      return;
     }
-    const u = store.approve(arg, { verifyOnly: true });
-    UI.closeAll();
-    S.app.refresh();
-    UI.toast(`${u.name}님을 일반 학생으로 승인하고 사진을 삭제했어요`);
+    approveNow();
+
+    function approveNow() {
+      if (target.signupRole === "council") {
+        UI.confirm({
+          title: "부서 없이 승인할까요?",
+          desc: `${target.name}님은 가입할 때 학생회 부서(${store.dept(target.requestedDept)?.name || "미지정"})를 선택했어요. 지금 승인하면 일반 학생으로만 시작하고, 부서는 나중에 구성원 관리에서 배정할 수 있습니다.`,
+          confirmLabel: "일반 학생으로 승인",
+          onConfirm() {
+            const u = store.approve(arg, { verifyOnly: true });
+            UI.closeAll();
+            S.app.refresh();
+            UI.toast(`${u.name}님을 일반 학생으로 승인했어요 (부서 미배정)`);
+          },
+        });
+        return;
+      }
+      const u = store.approve(arg, { verifyOnly: true });
+      UI.closeAll();
+      S.app.refresh();
+      UI.toast(`${u.name}님을 일반 학생으로 승인하고 사진을 삭제했어요`);
+    }
   };
   A["apply-find"] = () => {
     const id = U.byId("suId")?.value.trim();
@@ -1456,6 +1484,9 @@
       if (!isEmailLike(email)) return setFormError("signupError", "이메일 주소를 정확히 입력해 주세요. (예: teacher@example.com)");
     } else if (!/^\d{5}$/.test(d.studentId || "")) {
       return setFormError("signupError", "학번 5자리를 입력해 주세요.");
+    } else if (!U.isStudentId(d.studentId)) {
+      /* 학번이 곲 학년·반이므로, 읽히지 않는 학번은 가입 전에 돌려보낸다. */
+      return setFormError("signupError", "학번 5자리를 확인해 주세요. 20328처럼 학년(1~3)·반(01~05)·번호(01~99)로 읽혀야 해요.");
     }
     if (!d.name.trim()) return setFormError("signupError", "이름을 입력해 주세요.");
     if (!/^(?=.*[A-Za-z])(?=.*\d).{6,}$/.test(d.pw || "")) {
@@ -1916,9 +1947,10 @@
     if (!staff && id && id !== own) {
       return UI.toast("내 학번 기록만 볼 수 있어요", "warn");
     }
-    const res = store.penaltyOf(id || own);
+    const target = id || own;
+    const res = store.penaltyOf(target, target === own ? me.name : "");
     if (!res) return UI.toast("명렬표에서 학번을 찾지 못했어요", "warn");
-    S.ui.recordResult = { ...res, umbrella: store.umbrellaOf(id || own) };
+    S.ui.recordResult = { ...res, umbrella: store.umbrellaOf(target) };
     S.app.refresh();
   };
 
@@ -3515,9 +3547,10 @@
       body: h`
         <div class="row gap-10 mb-12">
           ${UI.avatar(u, "avatar-lg")}
-          <div><div class="strong">${u.name}</div><div class="faint" style="font-size:11.5px">${u.studentId} · ${u.email}</div></div>
+          <div><div class="strong">${u.name}</div><div class="faint" style="font-size:11.5px">${[u.studentId, U.studentClassLabel(u.studentId)].filter(Boolean).join(" · ")} · ${u.email}</div></div>
         </div>
-        <div class="field">
+        ${S.views.rosterCheckBlock ? S.views.rosterCheckBlock(u) : ""}
+        <div class="field mt-12">
           <label class="label" for="apDept">부서</label>
           <select class="select" id="apDept">
             ${store.state.departments.map((d) => h`<option value="${d.id}" ${u.requestedDept === d.id ? "selected" : ""}>${d.name}</option>`)}
@@ -3597,7 +3630,8 @@
       body: h`
         <div class="field"><label class="label" for="meStudentId">학번</label>
           <input class="input" id="meStudentId" inputmode="numeric" maxlength="5" value="${u.studentId || ""}" placeholder="예: 20328" autocomplete="off">
-          <div class="helper">학번을 바꾸면 그 학번으로 로그인해도 같은 계정으로 이어집니다(비밀번호 그대로).</div>
+          <div class="helper" id="meClassLabel">${U.parseStudentId(u.studentId) ? `${U.parseStudentId(u.studentId).full} · 학번으로 확인됨` : "학번을 넣으면 학년·반이 자동으로 표시됩니다"}</div>
+          <div class="helper">학번을 바꾸면 그 학번으로 로그인해도 같은 계정으로 이어집니다(비밀번호 그대로). 학년·반도 새 학번을 따라 바뀝니다.</div>
         </div>
         <div class="field"><label class="label" for="meDept">소속</label>
           <select class="select" id="meDept">
@@ -3633,6 +3667,10 @@
     const position = U.byId("mePosition").value.trim();
     const oldId = String(u?.studentId || "").trim();
     const typedId = (U.byId("meStudentId")?.value || "").replace(/\D/g, "").slice(0, 5);
+    /* 학번에는 학년·반이 실려 있다 — 읽히지 않는 5자리는 저장하지 않는다. */
+    if (typedId && !U.isStudentId(typedId)) {
+      return UI.toast("학번 5자리를 확인해 주세요 — 20328처럼 학년(1~3)·반(01~05)·번호(01~99)로 읽혀야 해요", "warn");
+    }
     /* 선생님 권한은 회장단·최고관리자·기존 교사만 줄 수 있다(화면에서 숨기는 것과 별개로 여기서도 막는다). */
     if (role === "teacher" && !store.canApproveTeacher()) {
       return UI.toast("선생님 권한은 회장단·선생님만 줄 수 있어요", "warn");
@@ -3705,11 +3743,25 @@
     const text = U.byId("rosterText")?.value || "";
     try {
       const map = U.parseRoster(text);
+      /* 붙여넣기에서 빠진 줄을 그대로 알려 준다 — 학번이 5자리 규칙(학년·반·번호)에
+         맞지 않으면 저장되지 않으므로, 조용히 사라지면 반·번호가 빈 학생이 생긴다. */
+      const examples = [];
+      if (!/^\s*[\[{]/.test(text)) {
+        text.split(/\r?\n/).forEach((line) => {
+          const raw = line.trim();
+          if (!raw || examples.length >= 6) return;
+          const m = raw.match(/^(\d{4,6})[\s,\t]+(.+)$/);
+          if (!m) { examples.push(`${raw.slice(0, 24)} — 형식 확인`); return; }
+          const name = String(m[2]).trim();
+          if (!U.isStudentId(m[1])) examples.push(`${m[1]} ${name} — 학번 확인(1~3학년 · 1~5반)`);
+          else if (!name || name.length > 20) examples.push(`${m[1]} — 이름 확인`);
+        });
+      }
       S.ui.rosterPreview = map;
       S.ui.rosterCsv = S.sheet.toCsv(map);
       S.ui.rosterMeta = {
         fileName: "", sheetName: "", kind: "text",
-        stats: { accepted: Object.keys(map).length, mode: "text", examples: [] },
+        stats: { accepted: Object.keys(map).length, mode: "text", examples },
       };
       S.app.refresh();
       UI.toast(`${Object.keys(map).length}명을 ‘학번,이름’ CSV로 정리했어요`);
@@ -3805,6 +3857,13 @@
   const rmId = (v) => String(v == null ? "" : v).replace(/[^\d]/g, "").slice(0, 5);
   const rmName = (v) => String(v == null ? "" : v).replace(/\s+/g, " ").trim().slice(0, 20);
   const rmSorted = (list) => list.sort((a, b) => String(a).localeCompare(String(b), "en", { numeric: true }));
+  /* 명렬표 학번은 5자리이면서 학년(1~3)·반(01~05)·번호(01~99)로 읽혀야 한다.
+     학번이 곲 학년·반이므로, 읽히지 않는 학번을 넣으면 그 학생은 반을 잃는다. */
+  function rmIdProblem(id) {
+    if (!/^\d{5}$/.test(id)) return "학번은 숫자 5자리로 넣어 주세요 (예: 20328)";
+    if (!U.isStudentId(id)) return "학번 5자리를 확인해 주세요 — 20328처럼 학년(1~3)·반(01~05)·번호(01~99)로 읽혀야 해요";
+    return "";
+  }
 
   /* 다시 그리기 전에 목록 스크롤 위치를 기억하고, 방금 바꾼 행은 그 자리로 데려간다. */
   function rmSnapScroll() {
@@ -3830,6 +3889,12 @@
     m.addName = name;
     if (!/^\d{5}$/.test(id)) {
       UI.toast("학번은 숫자 5자리로 넣어 주세요 (예: 20328)", "warn");
+      if (idEl) idEl.focus();
+      return;
+    }
+    const problem = rmIdProblem(id);
+    if (problem) {
+      UI.toast(problem, "warn");
       if (idEl) idEl.focus();
       return;
     }
@@ -3913,6 +3978,14 @@
       UI.toast("학번은 숫자 5자리로 넣어 주세요 (예: 20328)", "warn");
       if (idEl) idEl.focus();
       return;
+    }
+    if (id !== original) {
+      const problem = rmIdProblem(id);
+      if (problem) {
+        UI.toast(problem, "warn");
+        if (idEl) idEl.focus();
+        return;
+      }
     }
     if (id !== original && Object.prototype.hasOwnProperty.call(map, id)) {
       UI.toast(`${id} 학번은 이미 ${map[id]} 님으로 등록되어 있어요`, "warn");
@@ -4252,8 +4325,35 @@
     autoSaveDoc();
   }
 
+  /* 학번을 넣는 칸 옆에 학년·반을 바로 보여 준다.
+     학번 5자리 = 학년(1) + 반(2) + 번호(2) 라는 규칙을 화면에서 바로 확인시켜 주고,
+     규칙에 맞지 않는 학번은 그 자리에서 알려 준다(승인 화면까지 가지 않게). */
+  function paintIdHint(el) {
+    const target = {
+      suId: { id: "suIdHint", empty: "학번 5자리를 넣으면 학년·반이 자동으로 정해져요 (예: 20328 → 2학년 3반 28번)" },
+      meStudentId: { id: "meClassLabel", empty: "학번을 넣으면 학년·반이 자동으로 표시됩니다" },
+      rosterAddId: { id: "rosterAddHint", empty: "전학생·빠진 학생을 엑셀 없이 한 명씩 넣습니다. 학번 5자리와 이름을 적고 추가를 누르세요." },
+    }[el.id];
+    if (!target) return;
+    const id = String(el.value || "").replace(/\D/g, "").slice(0, 5);
+    if (el.value !== id) el.value = id;
+    const hint = U.byId(target.id);
+    if (!hint) return;
+    hint.classList.remove("ok", "err");
+    const parsed = U.parseStudentId(id);
+    if (!id) hint.textContent = target.empty;
+    else if (parsed) { hint.textContent = `${parsed.full} · 학번으로 확인됨`; hint.classList.add("ok"); }
+    else { hint.textContent = "학번 5자리를 확인해 주세요 — 학년 1~3 · 반 01~05 · 번호 01~99로 읽혀야 해요"; hint.classList.add("err"); }
+  }
+
   document.addEventListener("input", (e) => {
     const el = e.target;
+    /* 학번 칸 — 학년·반 안내를 바로 갱신하고, 가입 신청 초안도 함께 저장한다. */
+    if (["suId", "meStudentId", "rosterAddId"].includes(el.id)) {
+      paintIdHint(el);
+      if (el.id === "suId") captureSignupDraft();
+      return;
+    }
     if (el.id === "suPw" || el.id === "suPw2") {
       const pw = U.byId("suPw")?.value || "";
       const pw2 = U.byId("suPw2")?.value || "";
@@ -4346,7 +4446,10 @@
         }
       }
       if (lookup === "roster" && id.length === 5) {
-        setLookup(U.byId("rosterLookup"), !!name, name ? `${name} · 확인됨` : "명렬표에 없는 학번이에요");
+        const parsed = U.parseStudentId(id);
+        const cls = parsed ? parsed.label : "";
+        setLookup(U.byId("rosterLookup"), !!name,
+          name ? `${name}${cls ? " · " + cls : ""} · 확인됨` : `명렬표에 없는 학번이에요${cls ? " (" + cls + ")" : ""}`);
       }
       if (lookup === "studentProfile" && id.length === 5 && name) {
         setLookup(U.byId("spLookup"), true, `${name} · 확인됨`);

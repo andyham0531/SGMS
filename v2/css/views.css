@@ -1020,6 +1020,43 @@
 .approval-actions { display: flex; flex-direction: column; gap: 6px; flex: none; }
 .approval-actions .btn { width: 76px; }
 
+/* 승인 카드 — 신청 이름 ↔ 명렬표 이름 대조 결과 (승인 권한자 화면 전용) */
+.roster-check {
+  display: flex; align-items: flex-start; gap: 6px;
+  margin-top: 9px; padding: 7px 9px;
+  border-radius: var(--r-sm);
+  font-size: 11.5px; line-height: 1.5;
+}
+.roster-check svg { width: 14px; height: 14px; flex: none; margin-top: 1px; }
+.roster-check > div { min-width: 0; }
+.roster-check b { font-weight: 700; }
+.roster-check span { display: block; margin-top: 1px; }
+.roster-check.is-ok { background: var(--ok-soft); color: var(--ok); }
+.roster-check.is-warn { background: var(--warn-soft); color: var(--warn); }
+.roster-check.is-bad { background: var(--danger-soft); color: var(--danger); border: 1px solid #f0c9c2; }
+.roster-check.is-bad b { font-size: 12px; }
+.roster-check.is-ok span { color: var(--ok); opacity: .85; }
+
+/* 학번에서 바로 계산한 학년·반 읽기 전용 표시 */
+.class-readout {
+  display: block; padding: 10px 12px;
+  border: 1px dashed var(--line-strong); border-radius: var(--r-sm);
+  background: var(--surface-2);
+  font-size: 12.5px; font-weight: 600; color: var(--ink-2);
+}
+.class-readout.ok { color: var(--ok); }
+.class-readout.err { color: var(--danger); font-weight: 500; }
+
+/* 명렬표 목록 — 학번 옆에 학년-반 (학번이 곲 학년·반임을 한눈에) */
+.rm-cls {
+  margin-left: 5px; padding: 1px 4px;
+  border-radius: 4px;
+  background: var(--surface-3); color: var(--gray-40);
+  font-style: normal; font-size: 9.5px; font-weight: 600;
+  font-variant-numeric: tabular-nums; letter-spacing: 0;
+}
+.rm-cls.is-bad { background: var(--danger-soft); color: var(--danger); }
+
 .member-cell { display: flex; align-items: center; gap: 9px; }
 .member-cell .n { font-size: 13px; font-weight: 600; color: var(--ink); }
 .member-cell .e { font-size: 10.5px; color: var(--gray-40); }

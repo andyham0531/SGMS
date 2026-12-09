@@ -241,6 +241,7 @@
         <div class="field">
           <label class="label" for="suId">학번</label>
           <input class="input" id="suId" inputmode="numeric" maxlength="5" autocomplete="off" placeholder="학번 5자리" value="${val("studentId")}">
+          <div class="helper" id="suIdHint">${U.parseStudentId(val("studentId")) ? `${U.parseStudentId(val("studentId")).full} · 학번 5자리가 학년·반·번호예요` : "학번 5자리를 넣으면 학년·반이 자동으로 정해져요 (예: 20328 → 2학년 3반 28번)"}</div>
         </div>
         ${nameField}
         ${pwFields}
@@ -416,13 +417,24 @@
      ============================================================ */
   S.views.studentProfileModal = function () {
     const st = store.state.student;
+    const me = store.me();
+    /* 학년·반은 학번에서만 나온다 — 반을 따로 물어보는 칸은 없다(20328 → 2학년 3반).
+       학번은 로그인 계정과 묶여 있어 여기서 바꾸지 않는다(진급은 학생회가 일괄로 바꿔 준다). */
+    const name = me?.name || st.name || "";
+    const id = me?.studentId || st.studentId || "";
+    const parsed = U.parseStudentId(id);
     UI.modal({
       title: "학생 정보",
-      desc: "홈 인사와 시간표에 쓰이는 정보입니다.",
+      desc: "홈 인사와 시간표·내 벌점에 쓰이는 정보입니다.",
       body: h`
-        <div class="field"><label class="label" for="spName">이름</label><input class="input" id="spName" value="${st.name || ""}"></div>
-        <div class="field"><label class="label" for="spId">학번</label><input class="input" id="spId" inputmode="numeric" maxlength="5" value="${st.studentId || ""}"></div>
-        <div class="field"><label class="label" for="spClass">반</label><input class="input" id="spClass" value="${st.className || ""}" placeholder="예: 2학년 3반"></div>`,
+        <div class="field"><label class="label" for="spName">이름</label><input class="input" id="spName" value="${name}"></div>
+        <div class="field"><label class="label">학번</label>
+          <div class="class-readout">${id || "학번 없음"}</div>
+          <div class="helper">학번은 로그인 계정과 묶여 있어 여기서 바뀌지 않아요. 진급하면 학생회가 학번을 바꾸고, 학년·반도 그 학번을 따라 함께 바뀝니다.</div>
+        </div>
+        <div class="field"><label class="label">학년 · 반</label>
+          <div class="class-readout ${parsed ? "ok" : ""}">${parsed ? `${parsed.full} · 학번으로 확인됨` : "학번이 없어 학년·반을 알 수 없어요"}</div>
+        </div>`,
       footer: h`
         <button class="btn btn-secondary" data-modal-close="1">취소</button>
         <button class="btn" data-action="student-profile-save">저장</button>`,
@@ -433,14 +445,18 @@
     const u = store.user(userId);
     if (!u) return;
     const v = u.verification;
+    /* 학번에서 학년·반을 바로 보여 주고, 명렬표 이름과 대조한 결과도 함께 둔다. */
+    const cls = U.studentClassLabel(u.studentId);
     UI.modal({
       title: `${u.name} 재학생 인증`,
-      desc: `${u.studentId || "—"} · ${v?.type === "idcard" ? "학생증" : "학생증 · 리로스쿨"} · ${v?.uploadedAt ? U.relative(v.uploadedAt) : ""}`,
+      desc: `${[u.studentId || "—", cls].filter(Boolean).join(" · ")} · ${v?.type === "idcard" ? "학생증" : "학생증 · 리로스쿨"} · ${v?.uploadedAt ? U.relative(v.uploadedAt) : ""}`,
       size: "modal-lg",
-      body: v?.photo
-        ? h`<img src="${v.photo}" alt="재학생 인증 사진" style="width:100%;border-radius:12px;border:1px solid var(--line)">
-            <div class="callout mt-12">${icon("lock")}<div>확인 후 승인하면 이 사진은 <b>즉시 삭제</b>됩니다. 캡처·저장하지 마세요.</div></div>`
-        : h`<div class="empty">${icon("checkCircle")}<p>이미 승인되어 인증 사진이 삭제되었습니다.</p></div>`,
+      body: h`
+        ${v?.photo
+          ? h`<img src="${v.photo}" alt="재학생 인증 사진" style="width:100%;border-radius:12px;border:1px solid var(--line)">
+              <div class="callout mt-12">${icon("lock")}<div>확인 후 승인하면 이 사진은 <b>즉시 삭제</b>됩니다. 캡처·저장하지 마세요.</div></div>`
+          : h`<div class="empty">${icon("checkCircle")}<p>이미 승인되어 인증 사진이 삭제되었습니다.</p></div>`}
+        ${S.views.rosterCheckBlock ? S.views.rosterCheckBlock(u) : ""}`,
       footer: h`
         <button class="btn btn-secondary" data-modal-close="1">닫기</button>
         ${u.status === "pending" ? (u.signupRole === "teacher" ? h`

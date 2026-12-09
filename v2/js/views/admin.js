@@ -19,12 +19,43 @@
     return null;
   }
 
+  /* 가입 신청 이름 ↔ 명렬표 이름 대조 결과 — 승인 권한자 화면에서만 그린다.
+     명렬표(v2_roster)는 승인 권한이 있는 계정만 읽으므로 일반 학생에게는 나오지 않는다.
+     승인 카드와 ‘인증 사진 크게 보기’ 창이 같은 판단을 쓰도록 여기 한 곳에 둔다. */
+  function rosterCheckBlock(u) {
+    if (!u || u.signupRole === "teacher") return "";
+    const chk = store.rosterCheck(u);
+    if (!chk || chk.state === "none") return "";
+    if (chk.state === "match") {
+      return h`<div class="roster-check is-ok">${icon("checkCircle")}<div><b>명렬표 일치</b><span>${chk.rosterName}</span></div></div>`;
+    }
+    if (chk.state === "mismatch") {
+      return h`<div class="roster-check is-bad">${icon("alert")}<div>
+        <b>명렬표 이름과 달라요</b>
+        <span>신청: <b>${chk.signupName || "이름 없음"}</b> · 명렬표: <b>${chk.rosterName}</b></span>
+      </div></div>`;
+    }
+    if (chk.state === "missing") {
+      return h`<div class="roster-check is-warn">${icon("alert")}<div>
+        <b>명렬표에 없는 학번</b>
+        <span>${chk.studentId} 학번으로는 명렬표에서 이름을 찾지 못했어요. 학번을 확인하거나 명렬표를 먼저 올려 주세요.</span>
+      </div></div>`;
+    }
+    return h`<div class="roster-check is-warn">${icon("info")}<div>
+      <b>명렬표가 없어 대조할 수 없어요</b>
+      <span>관리자 콘솔 → 학년도 · 명렬표에서 명렬표를 올리면 이름이 자동으로 대조됩니다.</span>
+    </div></div>`;
+  }
+  S.views.rosterCheckBlock = rosterCheckBlock;
+
   function approvalCard(u) {
     const dept = store.dept(u.requestedDept);
     const v = u.verification;
     /* 교사 가입 신청 — 학생증 사진 대신 이메일로 확인하고, 승인은 회장단·선생님만.
        소속 부서는 학생회 부서가 아니라 학교 부서 이름(schoolDept)이다. */
     const isTeacher = u.signupRole === "teacher";
+    /* 학년·반은 학번에서 바로 나온다(20328 → 2학년 3반) — 따로 저장해 둔 값을 쓰지 않는다. */
+    const cls = isTeacher ? "" : U.studentClassLabel(u.studentId);
     const schoolDept = String(u.schoolDept || u.requestedDept || "").trim();
     const canTeacher = store.canApproveTeacher();
     return h`
@@ -39,7 +70,7 @@
           <div class="approval-name">${u.name}
             ${isTeacher
               ? h`<span class="badge badge-info">교사 신청</span>`
-              : h`<span class="faint" style="font-weight:400;font-size:11px">${u.studentId}</span>${v?.type ? h`<span class="badge badge-neutral">${v.type === "idcard" ? "학생증" : "리로스쿨"}</span>` : ""}`}
+              : h`<span class="faint" style="font-weight:400;font-size:11px">${[u.studentId, cls].filter(Boolean).join(" · ")}</span>${v?.type ? h`<span class="badge badge-neutral">${v.type === "idcard" ? "학생증" : "리로스쿨"}</span>` : ""}`}
           </div>
           <div class="approval-meta">
             <span>${u.email}</span><span class="dot-sep">·</span>
@@ -49,6 +80,7 @@
             <span>${U.relative(u.appliedAt)} 신청</span>
           </div>
           ${u.note ? h`<div class="approval-note">“${u.note}”</div>` : ""}
+          ${rosterCheckBlock(u)}
           <div class="verify-line">${isTeacher
             ? h`${icon("user")} 이메일·이름을 확인하면 승인됩니다. 소속 — <b>${schoolDept || "미입력"}</b>`
             : h`${icon("image")} 인증 사진 확인 후 승인하면 <b>즉시 삭제</b>됩니다${v?.size ? " · " + U.bytesLabel(v.size) : ""}`}</div>
@@ -412,10 +444,10 @@
     return m;
   }
 
-  /* 5자리 학번의 첫 숫자가 학년이다 (20328 → 2학년). 그 밖의 형식은 ‘기타’. */
+  /* 학년은 학번에서 나온다 (20328 → 2학년). 학번 규칙에 맞지 않는 값은 ‘기타’. */
   function gradeOf(id) {
-    const s = String(id || "");
-    return /^\d{5}$/.test(s) ? s.charAt(0) : "etc";
+    const p = U.parseStudentId(id);
+    return p ? String(p.grade) : "etc";
   }
 
   /* app.js의 버튼 동작(수정·추가·삭제)이 같은 상태와 규칙을 쓰도록 내보낸다. */
@@ -425,6 +457,8 @@
     const editing = !!m.edit && m.edit.original === rec.id;
     const asking = m.confirm === rec.id;
     const flash = m.flash === rec.id;
+    /* 학년·반은 학번에서 바로 나온다 — 저장된 별도 값을 쓰지 않는다. */
+    const parsed = U.parseStudentId(rec.id);
     if (editing) {
       return h`
         <div class="rm-row is-editing ${flash ? "is-flash" : ""}" data-row="${rec.id}" role="row">
@@ -440,7 +474,9 @@
     }
     return h`
       <div class="rm-row ${asking ? "is-confirm" : ""} ${flash ? "is-flash" : ""}" data-row="${rec.id}" role="row">
-        <span class="rm-id">${rec.id}</span>
+        <span class="rm-id">${rec.id}${parsed
+          ? h`<em class="rm-cls" title="${parsed.full}" aria-label="${parsed.full}">${parsed.grade}-${parsed.cls}</em>`
+          : h`<em class="rm-cls is-bad" title="학번 규칙에 맞지 않음" aria-label="학번 규칙에 맞지 않음">확인</em>`}</span>
         <span class="rm-name">${rec.name || h`<span class="faint">이름 없음</span>`}</span>
         <span class="rm-actions">
           ${asking
@@ -507,7 +543,7 @@
               <input class="input rm-add-name" id="rosterAddName" maxlength="20" autocomplete="off" placeholder="이름" value="${m.addName}" aria-label="추가할 학생 이름">
               <button class="btn btn-sm rm-add-btn" data-action="roster-add">${icon("plus")} 추가</button>
             </div>
-            <div class="helper mt-8">전학생·빠진 학생을 엑셀 없이 한 명씩 넣습니다. <b>학번 5자리</b>와 이름을 적고 <b>추가</b>를 누르세요.</div>
+            <div class="helper mt-8" id="rosterAddHint">전학생·빠진 학생을 엑셀 없이 한 명씩 넣습니다. <b>학번 5자리</b>와 이름을 적고 <b>추가</b>를 누르세요.</div>
           </div>
 
           <div class="rm-tools">

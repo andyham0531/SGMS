@@ -164,6 +164,37 @@
     return `background:${bg};color:${fg}`;
   };
 
+  /* ── 학번 ─────────────────────────────────────────────
+     학번 5자리는 `학년(1자리) + 반(2자리) + 번호(2자리)` 한 가지 규칙이다.
+       20328 → 2학년 3반 28번 / 30105 → 3학년 1반 5번
+     학년·반·번호를 따로 묻거나 따로 저장하지 않고, 앱의 모든 화면이 이 함수로만 읽는다.
+     (홈 인사 · 시간표 기본 학급 · 내 벌점 · 가입 승인 · 명렬표가 같은 값을 쓴다.) */
+  U.STUDENT_ID_RULES = { grades: [1, 2, 3], classes: [1, 2, 3, 4, 5], maxNumber: 99 };
+  U.parseStudentId = function (value) {
+    const s = String(value == null ? "" : value).replace(/\D/g, "");
+    if (!/^\d{5}$/.test(s)) return null;
+    const R = U.STUDENT_ID_RULES;
+    const grade = Number(s.charAt(0));
+    const cls = Number(s.slice(1, 3));
+    const number = Number(s.slice(3, 5));
+    if (!R.grades.includes(grade) || !R.classes.includes(cls)) return null;
+    if (!(number >= 1 && number <= R.maxNumber)) return null;
+    return {
+      studentId: s,
+      grade,
+      cls,
+      number,
+      label: `${grade}학년 ${cls}반`,
+      full: `${grade}학년 ${cls}반 ${number}번`,
+    };
+  };
+  /* 학년·반만 필요할 때 — 학번이 아니면 "" */
+  U.studentClassLabel = (value) => {
+    const p = U.parseStudentId(value);
+    return p ? p.label : "";
+  };
+  U.isStudentId = (value) => !!U.parseStudentId(value);
+
   /* ── 명렬표 파서 (기존 students-service.js 로직 이식) ───── */
   U.parseRoster = function (text) {
     const raw = String(text || "").trim();
@@ -211,12 +242,13 @@
     Object.entries(map).forEach(([id, name]) => {
       const key = String(id).trim();
       const value = String(name).trim();
-      if (!/^\d{4,6}$/.test(key)) return;
+      /* 학번 5자리(학년·반·번호)만 받는다 — 화면의 학년·반을 이 값에서 읽기 때문이다. */
+      if (!U.isStudentId(key)) return;
       if (!value || value.length > 20) return;
       cleaned[key] = value;
     });
     const count = Object.keys(cleaned).length;
-    if (!count) throw new Error("유효한 학번·이름 쌍이 없습니다.");
+    if (!count) throw new Error("유효한 학번·이름 쌍이 없습니다. 학번은 5자리(예: 20328 → 2학년 3반 28번)로 적어 주세요.");
     return cleaned;
   }
 

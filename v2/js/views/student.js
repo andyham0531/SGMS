@@ -215,7 +215,8 @@
   S.views.home = function () {
     const me = store.me();
     const guest = !me;
-    const student = store.state.student;
+    /* 학년·반은 학번에서만 나온다(20328 → 2학년 3반). 진급해 학번이 바뀌면 여기도 바로 바뀐다. */
+    const myClass = guest ? "" : store.myClassLabel();
     const { items: heroItems, pinned: heroPinned } = S.views.heroList();
     const heroIndex = heroItems.length ? mod(S.ui.heroIndex || 0, heroItems.length) : 0;
     /* 학교 생활 타일 — 순서는 사용자 지정(2026-12-07 #2332):
@@ -237,7 +238,7 @@
           <span class="hh-mark"><img src="assets/sahs-emblem.png" alt="" aria-hidden="true"></span>
           <div class="hh-text">
             <div class="hh-name">서울미술고등학교+</div>
-            <div class="hh-sub">${guest ? "로그인하면 내 기록까지 볼 수 있어요" : [me.name, String(student.className || "").trim()].filter(Boolean).join(" · ")}</div>
+            <div class="hh-sub">${guest ? "로그인하면 내 기록까지 볼 수 있어요" : [me.name, myClass].filter(Boolean).join(" · ")}</div>
           </div>
           ${guest
             ? h`<a class="hh-login" href="#/welcome">로그인 ${icon("logout")}</a>`
@@ -747,7 +748,9 @@
     const answered = asks.filter((a) => String(a.answer || "").trim());
     const open = asks.filter((a) => !String(a.answer || "").trim());
     const ticket = S.ui.askTicket;
-    const grade = store.state.student.grade?.replace("학년", "") || "";
+    /* 학년 표시 기본값도 학번에서 나온다 — 따로 저장해 둔 학년을 쓰지 않는다. */
+    const mine = store.myClass();
+    const grade = mine ? String(mine.grade) : "";
     /* 평균 답변 시간 — 실제로 답변이 달린 질문만으로 계산하고, 없으면 표시하지 않는다. */
     const spans = answered
       .map((a) => (a.createdAt && a.answeredAt ? (new Date(a.answeredAt) - new Date(a.createdAt)) / U.DAY : null))
@@ -859,10 +862,11 @@
     /* 로그인한 학생이면 자기 기록을 바로 보여 준다(학번을 다시 치지 않아도 된다).
        다른 학번을 조회할 때만 아래 입력칸을 쓴다. */
     const me = store.me();
-    const own = me && me.studentId ? store.penaltyOf(me.studentId) : null;
+    const own = me && me.studentId ? store.penaltyOf(me.studentId, me.name) : null;
     const staff = store.isCouncilMember() || store.isTeacher();
     const result = S.ui.recordResult || own;
-    const student = store.state.student;
+    /* 학급 표시는 조회한 학번에서 바로 계산한다(다른 학번을 조회해도 그 학생의 학급이 나온다). */
+    const resultClass = result ? U.studentClassLabel(result.studentId) : "";
     const umbrella = result ? (result.umbrella || store.umbrellaOf(result.studentId)) : null;
     const granted = result && Array.isArray(result.records) ? result.records : [];
     const waiting = result && Array.isArray(result.pending) ? result.pending : [];
@@ -893,7 +897,7 @@
           <button class="btn btn-block" data-action="record-lookup">조회하기</button>
           <p class="faint" style="font-size:11.5px;margin-top:8px;line-height:1.55">${staff
             ? "선도부·선생님은 학번을 바꿔 조회할 수 있어요."
-            : `로그인한 계정(${me.studentId}) 기록이에요.`} 명렬표 이름은 <b>${result ? result.name : own ? own.name : "—"}</b>로 표시돼요.</p>
+            : `로그인한 계정(${me.studentId}) 기록이에요.`} 이름은 <b>${result ? result.name : own ? own.name : "—"}</b>으로 표시돼요.</p>
           <div class="callout callout-muted mt-16">${icon("lock")}<div>다른 학생의 기록은 보이지 않아요. 선도부와 선생님만 확인합니다.</div></div>`}
         </section>
 
@@ -904,7 +908,7 @@
             </section>` : h`
             <section class="record-hero">
               <div>
-                <div class="kicker">${result.studentId} · ${student.className}</div>
+                <div class="kicker">${[result.studentId, resultClass].filter(Boolean).join(" · ")}</div>
                 <div class="record-name">${result.name}</div>
                 <div class="record-sub">${result.points > 0 ? "확정 벌점 " + result.points + "점" : "확정 벌점 없음"}${waitCount ? " · 부여 대기 " + waitCount + "건" : ""}</div>
               </div>

@@ -241,6 +241,12 @@
 
       if (!id) { stats.invalid++; pushExample(stats, i + 1, filled, "학번 없음"); continue; }
       if (!/^\d{5}$/.test(id)) { stats.invalid++; pushExample(stats, i + 1, filled, "학번이 5자리가 아님"); continue; }
+      /* 학번에서 학년·반을 읽으므로, 읽히지 않는 학번(학년 1~3·반 1~5·번호 1~99 밖)은 보내지 않는다. */
+      if (S.util && S.util.isStudentId && !S.util.isStudentId(id)) {
+        stats.invalid++;
+        pushExample(stats, i + 1, filled, "학년·반 확인(1~3학년 · 1~5반)");
+        continue;
+      }
       const nm = norm(name);
       if (!validName(nm)) { stats.invalid++; pushExample(stats, i + 1, filled, nm ? "이름 형식 확인" : "이름 없음"); continue; }
       if (Object.prototype.hasOwnProperty.call(map, id)) stats.dupes++;

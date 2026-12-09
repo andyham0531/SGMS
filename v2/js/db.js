@@ -667,10 +667,17 @@
     await Promise.all(SCHEMA.filter((e) => e !== usersEntry).map((e) => loadEntry(e)));
     if (S.store && S.store.rememberMe) S.store.rememberMe((appState.users || []).find((x) => x.id === u.uid) || null);
 
-    /* 개인 화면 문서가 없으면 계정 정보로 만들어 둔다 (학생 홈 인사·시간표에 사용) */
+    /* 개인 화면 문서가 없으면 계정 정보로 만들어 둔다 (학생 홈 인사·시간표에 사용)
+       학년·반은 학번에서 바로 나온다(20328 → 2학년 3반) — 빈 값을 따로 넣지 않는다. */
     const prof = SCHEMA.find((e) => e.k === "profile");
     if (rec && prof && !raws.profile) {
-      appState.student = { studentId: rec.studentId || "", name: rec.name || "", className: "", grade: "" };
+      const parsed = S.util && S.util.parseStudentId ? S.util.parseStudentId(rec.studentId) : null;
+      appState.student = {
+        studentId: rec.studentId || "",
+        name: rec.name || "",
+        className: parsed ? parsed.label : "",
+        grade: parsed ? `${parsed.grade}학년` : "",
+      };
       try { await pushEntry(prof, entryValue(prof)); } catch (e) { /* 무시 */ }
     }
 

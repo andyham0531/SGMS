@@ -48,11 +48,16 @@
   /* 우리 학교는 학년마다 1~5반까지다 — 저장된 선택값도 이 범위만 받는다. */
   const CLASS_LIMITS = { grades: [1, 2, 3], classes: [1, 2, 3, 4, 5] };
 
+  /* 나이스가 돌려주는 학급 이름("2학년 3반")을 읽는 함수.
+     학생의 학년·반은 이 함수가 아니라 학번(20328)에서 나온다 — 아래 timetableMine 참고. */
   function parseClassLabel(label) {
     const m = /(\d)\s*학년\s*(\d)\s*반/.exec(String(label || ""));
     return m ? { grade: Number(m[1]), cls: Number(m[2]) } : null;
   }
 
+  /* 저장한 시간표 학급 선택 — 누가 골랐는지(studentId)도 함께 남긴다.
+     같은 기기에 다른 학생이 로그인하거나 진급해 학번이 바뀌면 그 값을 버리고
+     새 학번의 학급을 기본값으로 쓴다. */
   function readTtPref() {
     try {
       const raw = localStorage.getItem(TT_KEY);
@@ -61,7 +66,7 @@
       const grade = Number(p && p.grade);
       const cls = Number(p && p.cls);
       if (CLASS_LIMITS.grades.includes(grade) && CLASS_LIMITS.classes.includes(cls)) {
-        return { grade, cls };
+        return { grade, cls, studentId: String((p && p.studentId) || "").trim() };
       }
     } catch (e) {
       /* 저장값이 없거나 망가졌으면 기본값을 쓴다. */
@@ -380,6 +385,23 @@
     nameOf(studentId) {
       return state.roster[String(studentId || "").trim()] || null;
     },
+    /* 가입 신청 이름 ↔ 명렬표 이름 대조 — 가입 승인 화면에서만 보여 준다.
+       · match    : 이름이 같다(앞뒤 공백은 빼고 비교)
+       · mismatch : 같은 학번인데 이름이 다르다 → 신청·명렬표 이름을 함께 보여 준다
+       · missing  : 명렬표에 그 학번이 없다
+       · noroster : 명렬표가 아직 비어 있어 대조할 수 없다
+       · none     : 학번이 없는 계정(선생님) */
+    rosterCheck(user) {
+      const id = String((user && user.studentId) || "").trim();
+      const signupName = String((user && user.name) || "").trim();
+      if (!id) return { state: "none", studentId: "", signupName };
+      const entries = Object.keys(state.roster || {}).length;
+      if (!entries) return { state: "noroster", studentId: id, signupName };
+      const rosterName = String(this.nameOf(id) || "").trim();
+      if (!rosterName) return { state: "missing", studentId: id, signupName };
+      if (rosterName === signupName) return { state: "match", studentId: id, signupName, rosterName };
+      return { state: "mismatch", studentId: id, signupName, rosterName };
+    },
     /* 부서 8개 · 기본 채널(전체 공지 + 부서 8)을 빠짐없이 채운다.
        Firestore가 비었거나 일부만 있어도 앱은 늘 같은 틀로 동작한다. */
     ensureBase() {
@@ -435,6 +457,25 @@
       return this.notices().filter((n) => !n.read).length;
     },
 
+    /* ── 학번 → 학년·반·번호 (한 곳에서만 계산) ───────────────
+       학번 5자리는 학년(1) + 반(2) + 번호(2)다(20328 → 2학년 3반 28번).
+       홈 인사·시간표·내 벌점·가입 승인·명렬표가 모두 이 함수를 거친다. */
+    parseStudentId(value) {
+      return U.parseStudentId(value);
+    },
+    /* 로그인한 학생의 학번 — 선생님·게스트는 "" */
+    myStudentId() {
+      const me = this.me();
+      return String((me && me.studentId) || "").trim();
+    },
+    /* 내 학급 — 학번에서 파생한다(따로 저장해 둔 값을 쓰지 않는다). */
+    myClass() {
+      return U.parseStudentId(this.myStudentId());
+    },
+    myClassLabel() {
+      const p = this.myClass();
+      return p ? p.label : "";
+    },
     /* ── 전교생 앱 ────────────────────────────────────── */
     student() {
       return state.student;
@@ -576,9 +617,11 @@
        · pending(선생님 부여 대기) : 아침선도 기록 중 아직 settledAt 이 없는 것
        · lunchNow : 급식선도 누적 횟수(2회당 1점) — 아직 부여 전인 대기분
        같은 학번으로 여러 번 조회해도 항상 같은 기준을 쓰도록 여기서만 계산한다. */
-    penaltyOf(studentId) {
+    penaltyOf(studentId, fallbackName = "") {
       const id = String(studentId || "").trim();
-      const name = this.nameOf(id);
+      /* 본인 기록은 계정 이름으로도 열어 준다 — 진급해 새 학번이 되고 새 명렬표가
+         올라오기 전 사이에도 자기 기록을 볼 수 있게. */
+      const name = this.nameOf(id) || String(fallbackName || "").trim();
       if (!name) return null;
       const records = (state.seondo.records || [])
         .filter((r) => String(r.studentId || "").trim() === id)
@@ -2416,14 +2459,25 @@
     timetableDemo() {
       return parseClassLabel(state.timetable?.className) || { grade: 1, cls: 1 };
     },
-    /* 내 반 — 로그인한 학생의 반. 게스트는 반이 없으므로 비워 두고 기본값으로 채운다. */
+    /* 내 반 — 학번에서 바로 나온다(20328 → 2학년 3반).
+       진급·학번 수정으로 학번이 바뀌면 저장해 둔 값과 상관없이 새 학급이 된다. */
     timetableMine() {
       const me = this.me();
       if (!me || me.status !== "approved") return null;
-      return parseClassLabel(me.className) || parseClassLabel(state.student?.className) || null;
+      const mine = U.parseStudentId(me.studentId);
+      return mine ? { grade: mine.grade, cls: mine.cls } : null;
     },
+    /* 시간표에 보여 줄 학급 — ① 내가(같은 학번으로) 고른 학급 ② 내 학번의 학급 ③ 1학년 1반.
+       학번이 바뀌었거나 다른 학생이 로그인했으면 ①은 버린다(이전 학년으로 고정되던 문제). */
     timetablePref() {
-      return readTtPref() || this.timetableMine() || { grade: 1, cls: 1 };
+      const mine = this.timetableMine();
+      const saved = readTtPref();
+      if (saved) {
+        const guest = !mine;
+        const owner = String(saved.studentId || "");
+        if (guest || owner === this.myStudentId()) return { grade: saved.grade, cls: saved.cls };
+      }
+      return mine || { grade: 1, cls: 1 };
     },
     isDemoTimetable() {
       const p = this.timetablePref();
@@ -2435,7 +2489,7 @@
       const c = Number(cls);
       if (!CLASS_LIMITS.grades.includes(g) || !CLASS_LIMITS.classes.includes(c)) return null;
       try {
-        localStorage.setItem(TT_KEY, JSON.stringify({ grade: g, cls: c }));
+        localStorage.setItem(TT_KEY, JSON.stringify({ grade: g, cls: c, studentId: this.myStudentId() }));
       } catch (e) {
         /* 저장이 막힌 환경에서는 이번 화면에서만 적용 */
       }
