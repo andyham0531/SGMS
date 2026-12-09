@@ -107,7 +107,10 @@
 
 html {
   -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
   scroll-behavior: smooth;
+  /* 더블탭 확대를 막는다(핀치 확대는 허용). 스크롤은 그대로. */
+  touch-action: manipulation;
 }
 
 html {
@@ -120,6 +123,7 @@ body {
   margin: 0;
   min-height: 100vh;
   background: transparent;
+  touch-action: manipulation;
   color: var(--ink);
   font-family: var(--font-sans);
   font-size: 14.5px;
@@ -357,6 +361,29 @@ button:disabled { cursor: not-allowed; }
     transition-duration: .001ms !important;
     transition-delay: 0 !important;
     scroll-behavior: auto !important;
+  }
+}
+
+/* ── 모바일 화면 확대 고정 (2026-12-09) ─────────────────
+   사용자 요청: "핸드폰에서 사용하다보면 자꾸 화면이 확대됨"
+   ① 핀치·더블탭 확대 — index.html의 viewport(maximum-scale=1, user-scalable=no)와
+      위 html/body의 touch-action: manipulation이 막는다.
+   ② 입력칸 포커스 자동 확대 — iOS Safari는 16px 미만 입력 요소에 포커스를 주면
+      화면을 확대한다. 터치 기기·좁은 화면에서 input/textarea/select 글자를
+      16px 이상으로 올려 막는다. max()라서 원래 더 크던 글자는 줄지 않는다.
+   ──────────────────────────────────────────────────────── */
+@media (max-width: 900px), (pointer: coarse) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not([type="color"]),
+  textarea,
+  select {
+    font-size: max(16px, 1em) !important;
+  }
+  /* 16px 글자가 위아래로 잘리지 않게 — 줄 높이는 그대로 두고 세로 여백만 줄인다 */
+  .rm-edit .input,
+  .rm-add .input,
+  .rm-search .input {
+    padding-top: 4px !important;
+    padding-bottom: 4px !important;
   }
 }
 
