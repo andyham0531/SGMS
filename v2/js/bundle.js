@@ -5729,8 +5729,19 @@
     const to = new Date(now.getFullYear(), now.getMonth() + months, 0);
     try {
       const list = await api.schedule(ymdOf(from), ymdOf(to));
-      const kept = (st.state.schoolSchedule || []).filter((e) => !String(e.id || "").startsWith("neis-"));
-      st.state.schoolSchedule = [...list, ...kept];
+      /* 나이스에서 온 일정은 늘 새로 받은 것으로 갈아 끼우고, 직접 넣은 학교 일정만 남긴다. */
+      const kept = (st.state.schoolSchedule || []).filter((e) => !String(e.id || "").startsWith("neis-") && e.source !== "neis");
+      const merged = [...list, ...kept];
+      /* 같은 이름·같은 시작일이 겹쳐 들어온 경우(예전 부분 동기화의 흔적)는 기간이 긴 쪽만 남긴다. */
+      const byKey = new Map();
+      merged.forEach((e) => {
+        const k = `${String(e.title || "").trim()}|${String(e.start || "").slice(0, 10)}`;
+        const prev = byKey.get(k);
+        if (!prev) { byKey.set(k, e); return; }
+        const endOf = (x) => String(x.end || x.start || "").slice(0, 10);
+        if (endOf(e) > endOf(prev)) byKey.set(k, e);
+      });
+      st.state.schoolSchedule = Array.from(byKey.values());
       st.save();
       api.lastSync = new Date().toISOString();
       api.lastError = null;
@@ -5784,7 +5795,9 @@
     } catch (e) { /* 무시 */ }
     api.ready = true;
     if (!(st.state.meals || []).length) syncMeals({ silent: true });
-    if (!(st.state.schoolSchedule || []).length) syncSchedule({ silent: true });
+    /* 학사일정은 매번 조용히 한 번 맞춘다 — 12시간 캐시가 남아 있으면 요청 없이
+       저장된 목록을 다시 정리(중복·부분 동기화 제거)하고, 오래됐을 때만 새로 받는다. */
+    syncSchedule({ silent: true });
     /* 급식선도는 "급식 있는 날"만 서므로 이번 달·다음 달 급식을 미리 받아 둔다 */
     const thisMonth = new Date();
     api.ensureLunchMonth(ymdOf(thisMonth));
