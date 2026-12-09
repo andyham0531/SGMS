@@ -7536,6 +7536,7 @@
       </div>
       <div class="nav-section">
         <div class="nav-section-label">학생 화면</div>
+        <a class="nav-item ${route.name === "admin" && route.param === "approvals" ? "is-active" : ""}" href="#/admin/approvals">${icon("userPlus")}<span class="nav-label">가입 승인</span>${pendingUsers ? h`<span class="nav-count accent">${pendingUsers}</span>` : ""}</a>
         <a class="nav-item ${route.name === "notices" ? "is-active" : ""}" href="#/notices">${icon("megaphone")}<span class="nav-label">공지사항</span></a>
         <a class="nav-item ${route.name === "admin" && route.param === "years" ? "is-active" : ""}" href="#/admin/roster">${icon("users")}<span class="nav-label">명렬표</span></a>
         <a class="nav-item ${route.name === "archive" ? "is-active" : ""}" href="#/archive">${icon("archive")}<span class="nav-label">아카이브</span></a>
