@@ -14600,26 +14600,21 @@
               <a class="btn btn-sm" href="#/dept/budget/summary">${icon("chart")} 예산 합산</a>
             </div>
           </div>
-          <div class="card table-wrap">
-            <table class="table">
-              <thead><tr><th>날짜</th><th>행사</th><th>내용</th><th>구분</th><th class="num">금액</th></tr></thead>
-              <tbody>
-                ${rows.length
-                  ? rows.map((r) => h`
-                    <tr>
-                      <td>${U.dateLabel(r.date)}</td>
-                      <td class="t-strong">${r.event}</td>
-                      <td>${r.label}</td>
-                      <td><span class="badge badge-neutral">${r.kind}</span></td>
-                      <td class="num">${UI.money(r.amount)}</td>
-                    </tr>`)
-                  : h`<tr><td colspan="5" style="padding:18px"><span class="faint">아직 남긴 집행 기록이 없어요. 예산안에 품목을 담으면 날짜·행사·금액별로 여기에 모입니다.</span></td></tr>`}
-              </tbody>
-              ${rows.length ? h`<tfoot><tr>
-                <td class="t-strong" colspan="4">합계</td>
-                <td class="num t-strong">${UI.money(sum)}</td>
-              </tr></tfoot>` : ""}
-            </table>
+          <div class="card exp-card">
+            ${rows.length
+              ? rows.map((r) => h`
+                <div class="list-row exp-row">
+                  <div class="main">
+                    <div class="title">${r.event}</div>
+                    <div class="sub">${r.label}</div>
+                  </div>
+                  <div class="exp-end">
+                    <b class="exp-amt">${UI.money(r.amount)}</b>
+                    <span class="faint">${U.dateLabel(r.date)} · ${r.kind}</span>
+                  </div>
+                </div>`)
+              : h`<div class="card-pad" style="padding:18px"><span class="faint">아직 남긴 집행 기록이 없어요. 예산안에 품목을 담으면 날짜·행사·금액별로 여기에 모입니다.</span></div>`}
+            ${rows.length ? h`<div class="exp-foot"><span>합계</span><b>${UI.money(sum)}</b></div>` : ""}
           </div>
           <div class="callout mt-16">${icon("info")}<div>예산안(물품 주문 보고서)의 품목과 따로 남긴 지출 기록을 날짜순으로 모은 목록입니다. 인쇄가 필요하면 <a class="sec-link" href="#/dept/budget/summary">예산 합산</a>에서 인쇄 / PDF를 쓰세요.</div></div>
         `;
