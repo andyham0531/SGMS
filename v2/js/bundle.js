@@ -2897,9 +2897,12 @@
         desc: "체육제를 총괄하고 매년 기록을 인수인계합니다.", purpose: "체육 행사 운영과 연도별 아카이브", leadId: null },
     ];
 
-    /* 기본 채널 틀 — 전체 공지 1개 + 부서 8개. 대화는 비어 있다. */
+    /* 기본 채널 틀 — 학생 전체방 1개 + 전체 공지(학생·선생님) 1개 + 부서 8개. 대화는 비어 있다.
+       · students : 학생만 있는 방(선생님에게는 목록에도 열리지 않는다). 학생의 메인방.
+       · general  : 학생과 선생님이 함께 있는 방. 선생님의 메인방. */
     const channels = [
-      { id: "general", name: "전체 공지", type: "all", desc: "학생회 공지" },
+      { id: "students", name: "학생 전체방", type: "all", studentsOnly: true, desc: "학생만 보는 방" },
+      { id: "general", name: "전체 공지", type: "all", desc: "학생·선생님 공지" },
       ...departments.map((d) => ({
         id: "dept-" + d.id,
         name: d.name,
@@ -3588,19 +3591,30 @@
       this.ensureBase();
       return state.channels.find((c) => c.id === id) || null;
     },
-    /* 어디로 들어와도 열 수 있는 첫 채널 — 전체 공지 → 첫 부서 순 */
+    /* 메시지방의 주인 — 학생은 “학생만 있는 방”, 선생님은 “학생·선생님 함께 방”.
+       그 방이 없으면 예전처럼 전체 공지 → 첫 채널 순으로 연다. */
+    mainChannel() {
+      this.ensureBase();
+      const me = this.me();
+      const visible = state.channels.filter((c) => this.canSeeChannel(c));
+      const alls = visible.filter((c) => c.type === "all");
+      if (me && me.role === "teacher") return alls.find((c) => !c.studentsOnly) || alls[0] || null;
+      return alls.find((c) => c.studentsOnly) || alls.find((c) => c.id === "general") || alls[0] || null;
+    },
+    /* 어디로 들어와도 열 수 있는 첫 채널 */
     defaultChannel() {
       this.ensureBase();
       const visible = state.channels.filter((c) => this.canSeeChannel(c));
-      return state.channels.find((c) => c.id === "general" && this.canSeeChannel(c)) || visible[0] || null;
+      return this.mainChannel() || visible[0] || null;
     },
     /* 채널이 보이는 범위 — 전체는 모두, 부서 채널은 내 소속 부서만(선생님은 전체),
-       1:1·프로젝트 그룹방은 참여자만. 다른 부서 채널은 목록에도 열리지 않는다. */
+       1:1·프로젝트 그룹방은 참여자만. 다른 부서 채널은 목록에도 열리지 않는다.
+       학생만 있는 방(studentsOnly)은 선생님에게 보이지 않는다. */
     canSeeChannel(channel) {
       const c = channel;
       const me = this.me();
       if (!c || !me) return false;
-      if (c.type === "all") return true;
+      if (c.type === "all") return c.studentsOnly ? me.role !== "teacher" : true;
       if (c.type === "dept") {
         if (me.role === "teacher") return true;
         return !!me.deptId && me.deptId === c.deptId;
@@ -5530,6 +5544,9 @@
     sendMessage(channelId, text) {
       const me = this.me();
       if (!me || !text.trim()) return null;
+      /* 볼 수 없는 방(학생 전용방에 들어온 선생님 등)에는 쓰지 않는다. */
+      const target = this.channel(channelId);
+      if (target && !this.canSeeChannel(target)) return null;
       const msg = { id: U.uid("m"), userId: me.id, text: text.trim(), at: new Date().toISOString() };
       (state.messages[channelId] = state.messages[channelId] || []).push(msg);
       state.readAt[channelId] = Date.now() + 1000;
@@ -5643,7 +5660,11 @@
     },
     channelMembers(channel) {
       if (!channel) return [];
-      if (channel.type === "all") return this.approvedUsers();
+      if (channel.type === "all") {
+        const list = this.approvedUsers();
+        /* 학생만 있는 방 — 선생님은 구성원도 아니다(알림도 가지 않는다). */
+        return channel.studentsOnly ? list.filter((u) => u.role !== "teacher") : list;
+      }
       if (channel.type === "dept") return this.usersInDept(channel.deptId);
       return this.participants(channel).map((id) => this.user(id)).filter(Boolean);
     },
@@ -7472,7 +7493,7 @@
     const who = (sender && sender.name) || "학생회";
     const title =
       channel.type === "dm" ? who + " 님의 새 메시지"
-        : channel.type === "all" ? "전체 공지 새 메시지"
+        : channel.type === "all" && !channel.studentsOnly ? "전체 공지 새 메시지"
           : (S.store.channelTitle(channel) || "메시지") + " 새 메시지";
     return fanout(subs, {
       title,
@@ -8473,10 +8494,12 @@
     const notices = store.unreadNotices();
     const unread = me ? store.totalUnread() : 0;
     /* 학생회 임원은 머리끝 오른쪽 프로필이 공간 전환 토글이 된다.
-       학생 홈은 홈 머리끝에 같은 토글이 있으므로 여기서는 겹치지 않게 둔다.
-       선생님은 학생·학생회 공간을 오가지 않으므로 전환 알약 없이
+       학생 홈·학생회 홈은 화면 자체 머리글에 같은 토글이 있으므로 여기서는 겹치지 않게 둔다.
+       선생님은 학생·선생회 공간을 오가지 않으므로 전환 알약 없이
        일반 학생과 똑같은 프로필 버튼(아바타)만 둔다. */
-    const spacePill = me && store.isCouncilMember() && !store.isTeacher() && S.router.current().name !== "home";
+    const here = S.router.current();
+    const ownHead = here.name === "home" || (here.name === "council" && !here.param);
+    const spacePill = me && store.isCouncilMember() && !store.isTeacher() && !ownHead;
     return h`
       <header class="topbar">
         <div class="topbar-left">
@@ -10972,12 +10995,6 @@
     return a === b ? "" : `${Number(a.slice(5, 7))}/${Number(a.slice(8, 10))}–${Number(b.slice(5, 7))}/${Number(b.slice(8, 10))}`;
   };
 
-  /* 급식선도 당번 — 근무 일정의 A~H조 편성에서 가져오되, 급식이 없는 날은 비운다(duty.js 규칙). */
-  function dutyOn(dateKey) {
-    const duty = S.duty.dutyOn(dateKey);
-    return duty && duty.serving ? duty : null;
-  }
-
   function monthCursor() {
     if (!S.ui.csMonth) {
       const now = new Date();
@@ -10986,7 +11003,7 @@
     return S.ui.csMonth;
   }
 
-  /* 날짜 창 — 통합 일정 창(학사일정 · 급식선도 당번 · 학생회 일정 + 등록·수정·삭제)으로 넘긴다. */
+  /* 날짜 창 — 통합 일정 창(학사일정 · 학생회 일정 + 등록·수정·삭제)으로 넘긴다. */
   S.views.scheduleDayModal = function (dateKey) {
     S.views.dayScheduleModal(dateKey, { context: "council" });
   };
@@ -11042,7 +11059,7 @@
       ${UI.pageHead({
         eyebrow: "학생회 워크스페이스 · 일정",
         title: "학생회 일정",
-        sub: "학사일정(학교 기본)과 급식선도 당번 위에 학생회 일정을 얹어 함께 봅니다. 학생회 일정만 추가·수정·삭제할 수 있어요.",
+        sub: "학사일정(학교 기본) 위에 학생회 일정을 얹어 함께 봅니다. 학생회 일정만 추가·수정·삭제할 수 있어요.",
         actions: h`
           <a class="btn btn-secondary btn-sm" href="#/calendar">${icon("calendar")} 학사일정 전체</a>
           <button class="btn btn-sm" data-action="cs-new">${icon("plus")} 새 일정</button>`,
@@ -11070,28 +11087,23 @@
             const schoolItems = schoolByDate[key] || [];
             const isToday = key === todayKey;
             const wd = date.getDay();
-            const duty = dutyOn(key);
-            const total = items.length + schoolItems.length + (duty ? 1 : 0);
+            const total = items.length + schoolItems.length;
             const shown = [];
             if (schoolItems.length) shown.push({ kind: "school", e: schoolItems[0] });
-            if (duty) shown.push({ kind: "duty", duty });
             items.slice(0, Math.max(0, 2 - shown.length)).forEach((e) => shown.push({ kind: "council", e }));
             return h`
               <button class="cal-cell ${inMonth ? "" : "is-out"} ${isToday ? "is-today" : ""} ${total ? "has-event" : ""} ${schoolItems.length ? "has-school" : ""}"
-                data-action="cs-day" data-arg="${key}" aria-label="${date.getMonth() + 1}월 ${date.getDate()}일 · 학사 ${schoolItems.length}건 · 급식 ${duty ? 1 : 0}건 · 학생회 ${items.length}건">
+                data-action="cs-day" data-arg="${key}" aria-label="${date.getMonth() + 1}월 ${date.getDate()}일 · 학사 ${schoolItems.length}건 · 학생회 ${items.length}건">
                 <span class="cal-d ${wd === 0 ? "sun" : wd === 6 ? "sat" : ""}">${date.getDate()}</span>
-                ${shown.map(({ kind, e, duty: d }) => (kind === "school"
+                ${shown.map(({ kind, e }) => (kind === "school"
                   ? h`<span class="cal-chip is-school" title="학사일정 · ${e.title}">${e.title}</span>`
-                  : kind === "duty"
-                    ? h`<span class="cal-chip is-duty" title="급식선도 ${d.team} · ${d.members.map((m) => m.name).join(" ") || "조원 미배정"}">${d.team}</span>`
-                    : h`<span class="cal-chip ${e.place ? "" : "is-plain"}" title="학생회 일정 · ${e.title}">${e.title}</span>`))}
+                  : h`<span class="cal-chip ${e.place ? "" : "is-plain"}" title="학생회 일정 · ${e.title}">${e.title}</span>`))}
                 ${total > shown.length ? h`<span class="cal-more">+${total - shown.length}</span>` : ""}
               </button>`;
           })}
         </div>
         <div class="cal-legend">
           <span><i class="lg-dot is-school"></i>학사일정</span>
-          <span><i class="lg-dot is-duty"></i>급식선도 당번 <span class="cal-lock-note">(자동)</span></span>
           <span><i class="lg-dot is-council"></i>학생회 일정</span>
           <span><i class="lg-dot is-today"></i>오늘</span>
           <span class="cal-help">${icon("info")} 칸을 누르면 그날 일정을 봐요</span>
@@ -11150,36 +11162,60 @@
   /* 학생회 홈 상단 인사 히어로 — 학생 홈 머리글의 “교표 + 이름 인사”를
      학생회 공간의 히어로로 키웠다. 카드 오른쪽 아래에 교표를 옅게 깔고,
      앞에는 오늘 날짜·이름 인사·직책/부서 칩만 둔다. */
-  function councilHero({ me, dept, isReadOnly, pendingCount }) {
+  /* 학생회 홈 머리글 — 학생 홈 머리글과 같은 틀(교표 · 이름 · 역할/부서 · 오른쪽 프로필 알약).
+     학생 홈은 흰 바탕, 학생회는 네이비 바탕이라 글자색만 뒤집는다. */
+  function councilHead({ me, dept }) {
     const teacher = store.isTeacher();
-    const role = store.roleDisplay(me);
-    const second = teacher ? me.position : dept ? dept.name : "";
-    const sub = isReadOnly
-      ? "지난 학년도 기록을 읽기 전용으로 보고 있어요."
-      : teacher
-        ? "오늘의 선도 기록과 부서별 결재를 한자리에서 확인하세요."
-        : "모든 부서가 함께 보는 일정과 오늘의 선도를 모았어요.";
+    const sub = [me.name, store.roleDisplay(me), dept ? dept.name : ""].filter(Boolean).join(" · ");
     return h`
-      <section class="ch-hero council-shared" aria-label="학생회 홈 인사">
-        <img class="ch-watermark" src="assets/sahs-emblem.png" alt="" aria-hidden="true" draggable="false">
-        <div class="ch-main">
-          <span class="ch-mark"><img src="assets/sahs-emblem.png" alt="서울미술고등학교 교표" draggable="false"></span>
-          <div class="ch-text">
-            <div class="ch-eyebrow">${U.dateFull(new Date())} · 학생회 워크스페이스</div>
-            <h1 class="ch-greet">${me.name} 님, 안녕하세요!</h1>
-            <div class="ch-chips">
-              <span class="ch-chip is-role">${role}</span>
-              ${second ? h`<span class="ch-chip" ${dept && !teacher ? h`data-dept="${dept.id}"` : ""}><span class="ch-dot"></span>${second}</span>` : ""}
-              ${isReadOnly ? h`<span class="ch-chip is-quiet">${store.state.meta.viewYear}학년도 기록</span>` : ""}
-            </div>
-            <p class="ch-sub">${sub}</p>
-          </div>
+      <header class="home-head council-head">
+        <span class="hh-mark"><img src="assets/sahs-emblem-white.png" alt="" aria-hidden="true"></span>
+        <div class="hh-text">
+          <div class="hh-name">서울미술고등학교+</div>
+          <div class="hh-sub">${sub}</div>
         </div>
-        ${store.canApprove() && pendingCount ? h`
-          <div class="ch-actions">
-            <a class="btn btn-sm" href="#/admin/approvals">${icon("userPlus")} 가입 승인 ${pendingCount}건</a>
-          </div>` : ""}
-      </section>`;
+        ${teacher
+          ? h`<button class="hh-profile" data-action="account-menu">${UI.avatar(me, "avatar-sm")}<span>${me.name}</span></button>`
+          : UI.profileSwitch(me, "council")}
+      </header>`;
+  }
+
+  /* 학생회 홈 인사 배너 — 학생 홈의 인사 배너(라벨 · 큰 인사 · 오른쪽 요약 박스 · 바닥 줄)와
+     같은 비율·배치로 맞춘다. 오른쪽 요약 박스에는 오늘/다음 급식선도를 넣는다. */
+  function councilBanner({ me, dept, isReadOnly, pendingCount }) {
+    const teacher = store.isTeacher();
+    const plan = S.duty.todayPlan();
+    const lunch = plan.lunch;
+    const next = plan.nextServing;
+    const DOW = ["일", "월", "화", "수", "목", "금", "토"];
+    const box = lunch.serving
+      ? { text: "오늘 급식선도", badge: lunch.pair, sub: `${lunch.start} – ${lunch.end}` }
+      : next
+        ? {
+            text: "다음 급식선도",
+            badge: `${Number(next.date.slice(5, 7))}/${Number(next.date.slice(8, 10))}`,
+            sub: `${DOW[next.day.getDay()]}요일 · ${next.pair}`,
+          }
+        : { text: "급식선도", badge: "—", sub: "다음 수업일" };
+    const chip = [store.roleDisplay(me), dept ? dept.name : ""].filter(Boolean).join(" · ");
+    return h`
+      <section class="hero-news hero-greet council-hero" aria-label="학생회 홈 인사">
+        <div class="hg-main">
+          <span class="hn-label">${icon("sparkle")} 서울미술고등학교+ · 학생회</span>
+          <span class="hn-title">${me.name}님, 안녕하세요</span>
+        </div>
+        <div class="hg-dday council-dday">
+          <span class="hg-dday-text">${box.text}</span>
+          <span class="hg-dday-badge">${box.badge}</span>
+          <span class="hg-dday-date">${box.sub}</span>
+        </div>
+        <span class="hn-foot">
+          <span class="hn-count">${isReadOnly ? `${store.state.meta.viewYear}학년도 기록` : chip || (teacher ? "선생님" : "학생회")}</span>
+          <a class="hn-more" href="#/council/lunch">오늘의 선도 ${icon("chevronRight")}</a>
+        </span>
+      </section>
+      ${store.canApprove() && pendingCount ? h`
+        <a class="council-approve" href="#/admin/approvals">${icon("userPlus")} 가입 승인 ${pendingCount}건 대기 중</a>` : ""}`;
   }
 
   S.views.council = function () {
@@ -11218,7 +11254,8 @@
     const canAll = store.canViewAll();
 
     return h`
-      ${councilHero({ me, dept: myDept, isReadOnly, pendingCount })}
+      ${councilHead({ me, dept: myDept })}
+      ${councilBanner({ me, dept: myDept, isReadOnly, pendingCount })}
       ${isReadOnly ? h`<div class="readonly-bar">${icon("lock")}<div>${st.meta.viewYear}학년도 기록을 읽기 전용으로 보고 있어요. 새 기록은 지금 학년도에서만 남길 수 있습니다.</div><button class="btn btn-secondary btn-sm" data-action="year-current">${st.meta.currentYear}학년도로</button></div>` : ""}
 
       <div class="stack-16 council-shared">
@@ -11926,9 +11963,10 @@
 /* ===== js/views/schedule-modal.js ===== */
 /* ============================================================
    SGMS v2 — 일정 날짜 창 (원본 SGMS schedule.html · schedule.js 흐름)
-   · 그날 일정 목록: 학사일정(빨강) · 급식선도 당번(자동) · 학생회 일정
+   · 그날 일정 목록: 학사일정(빨강) · 학생회 일정
    · 아래에 학생회 일정 등록/수정 폼
    · 학사일정(나이스)은 읽기 전용 — 학생회는 학생회 일정만 등록·수정·삭제한다
+   · 급식선도(급식지도)는 달력에서 빼고 전용 메뉴(#/council/lunch · 선도부)에서만 본다.
    ============================================================ */
 (function () {
   const S = (window.SGMS = window.SGMS || {});
@@ -11939,7 +11977,6 @@
   const icon = S.icon;
 
   const WEEK = ["일", "월", "화", "수", "목", "금", "토"];
-  const pad2 = (n) => String(n).padStart(2, "0");
 
   S.ui.schedEdit = S.ui.schedEdit || null;   // { kind: "school" | "council", id }
   S.ui.schedType = "council";
@@ -11948,20 +11985,6 @@
     const a = String(e.start).slice(0, 10);
     const b = String(e.end).slice(0, 10);
     return a === b ? "" : `${Number(a.slice(5, 7))}/${Number(a.slice(8, 10))}–${Number(b.slice(5, 7))}/${Number(b.slice(8, 10))}`;
-  }
-
-  function dutyOn(dateKey) {
-    const duty = S.duty.dutyOn(dateKey);
-    return duty && duty.serving ? duty : null;
-  }
-
-  /* 급식이 없는 수업일 — 왜 선도가 없는지 한 줄로 알려 준다. */
-  function mealOff(dateKey) {
-    const d = new Date(dateKey + "T00:00:00");
-    const dow = d.getDay();
-    if (dow < 1 || dow > 5) return null;
-    const meal = S.duty.mealInfo(dateKey);
-    return meal.lunch ? null : meal;
   }
 
   function canEdit() {
@@ -11974,13 +11997,10 @@
     const editSchool = editing && editing.kind === "school" ? store.schoolEvent(editing.id) : null;
     const editCouncil = editing && editing.kind === "council" ? store.event(editing.id) : null;
     const editingEv = editSchool || editCouncil || null;
-    const type = editingEv ? (editSchool ? "school" : "council") : S.ui.schedType;
-    /* 학생용 창은 학사일정만 — 학생회 일정·급식선도 당번은 학생회 워크스페이스에서만 보인다. */
+    /* 학생용 창은 학사일정만 — 학생회 일정은 학생회 워크스페이스에서만 보인다. */
     const canWrite = context === "council" && canEdit();
     const school = store.schoolEventsOn(dateKey);
     const council = context === "council" ? store.eventsOn(dateKey) : [];
-    const duty = context === "council" ? dutyOn(dateKey) : null;
-    const mealSkipped = context === "council" ? mealOff(dateKey) : null;
     const d = new Date(dateKey + "T00:00:00");
     const label = `${d.getFullYear()}년 ${d.getMonth() + 1}월 ${d.getDate()}일 (${WEEK[d.getDay()]})`;
     const draft = S.ui.schedDraft || {};
@@ -11992,7 +12012,7 @@
     UI.modal({
       title: label,
       desc: context === "council"
-        ? `학사일정 ${school.length}건 · 학생회 일정 ${council.length}건${duty ? " · 급식선도 " + duty.team : mealSkipped ? " · 급식 없음" : ""}`
+        ? `학사일정 ${school.length}건 · 학생회 일정 ${council.length}건`
         : `학사일정 ${school.length}건`,
       size: "modal-lg",
       body: h`
@@ -12011,29 +12031,6 @@
               <span class="sch-lock">${icon("lock")} 학교 일정</span>
             </article>`)}
 
-          ${duty ? h`
-            <article class="sch-item is-duty">
-              <div class="sch-main">
-                <div class="sch-title"><span class="sch-type is-duty">급식선도</span>${duty.team}${duty.friday ? " · 금요일 8주 순환" : ""}</div>
-                <div class="sch-meta">
-                  <span>${icon("clock")} ${store.state.seondo.duty.lunch.start} – ${store.state.seondo.duty.lunch.end}</span>
-                  <span>${icon("users")} ${duty.members.length ? duty.members.map((m) => m.name).join(" · ") : "조원 미배정"}</span>
-                </div>
-              </div>
-              <span class="sch-lock">${icon("refresh")} 자동</span>
-            </article>` : ""}
-
-          ${mealSkipped ? h`
-            <article class="sch-item is-duty is-off">
-              <div class="sch-main">
-                <div class="sch-title"><span class="sch-type is-duty">급식선도</span>급식 없음</div>
-                <div class="sch-meta">
-                  <span>${icon("info")} ${mealSkipped.note ? mealSkipped.note + "로 " : ""}이 날은 급식이 없어 선도가 없어요.</span>
-                </div>
-              </div>
-              <span class="sch-lock">${icon("refresh")} 자동</span>
-            </article>` : ""}
-
           ${council.map((e) => h`
             <article class="sch-item is-council ${editCouncil && editCouncil.id === e.id ? "is-editing" : ""}">
               <div class="sch-main">
@@ -12051,7 +12048,7 @@
               </div>` : ""}
             </article>`)}
 
-          ${!school.length && !council.length && !duty && !mealSkipped ? h`<p class="sch-empty">${icon("calendar")} 이 날짜에 등록된 일정이 없어요.</p>` : ""}
+          ${!school.length && !council.length ? h`<p class="sch-empty">${icon("calendar")} 이 날짜에 등록된 일정이 없어요.</p>` : ""}
         </div>
 
         ${canWrite ? h`
@@ -12065,19 +12062,18 @@
               <input class="input" id="schTitle" value="${v("title")}" placeholder="예: 학생회 정기회의" autocomplete="off">
             </div>
             <div class="field-row">
-                <div class="field">
-                  <label class="label" for="schTime">시간 · 메모</label>
-                  <input class="input" id="schTime" value="${v("time")}" placeholder="예: 16:30" autocomplete="off">
-                </div>
-                <div class="field">
-                  <label class="label" for="schPlace">장소</label>
-                  <input class="input" id="schPlace" value="${v("place")}" placeholder="예: 도서관 세미나실" autocomplete="off">
-                </div>
+              <div class="field">
+                <label class="label" for="schTime">시간 · 메모</label>
+                <input class="input" id="schTime" value="${v("time")}" placeholder="예: 16:30" autocomplete="off">
               </div>
               <div class="field">
-                <label class="label" for="schOwner">담당</label>
-                <input class="input" id="schOwner" value="${v("owner")}" placeholder="예: 박소윤 · 기획부" autocomplete="off">
+                <label class="label" for="schPlace">장소</label>
+                <input class="input" id="schPlace" value="${v("place")}" placeholder="예: 도서관 세미나실" autocomplete="off">
               </div>
+            </div>
+            <div class="field">
+              <label class="label" for="schOwner">담당</label>
+              <input class="input" id="schOwner" value="${v("owner")}" placeholder="예: 박소윤 · 기획부" autocomplete="off">
             </div>
             <div class="field">
               <label class="label" for="schMemo">상세 메모</label>
@@ -12167,9 +12163,11 @@
     const dept = store.dept(ch.deptId);
     const isDm = ch.type === "dm";
     const isGroup = ch.type === "group";
+    /* 모바일에서 화살표로 돌아온 목록 화면 — 어느 방도 열려 있지 않다. */
+    const listMode = !channelId;
 
-    /* 읽음 처리 */
-    store.markRead(ch.id);
+    /* 읽음 처리 (방을 실제로 열었을 때만) */
+    if (!listMode) store.markRead(ch.id);
 
     let lastDay = "";
     let lastUser = "";
@@ -12192,13 +12190,13 @@
           <div class="chan-scroll">
             ${groups.map((g) => h`
               <div class="chan-group">${g.label}</div>
-              ${g.items.map((c) => channelRow(c, c.id === ch.id))}`)}
+              ${g.items.map((c) => channelRow(c, !listMode && c.id === ch.id))}`)}
           </div>
         </aside>
 
         <section class="chat">
           <header class="chat-head">
-            <a class="icon-btn mobile-chat-back" href="#/messages" aria-label="채널 목록" style="display:none">${icon("chevronLeft")}</a>
+            <a class="icon-btn mobile-chat-back" href="#/messages" data-action="chat-back" aria-label="방 목록으로" style="display:none">${icon("chevronLeft")}</a>
             <div class="grow" style="min-width:0">
               <div class="chat-title">
                 ${ch.type === "all" ? h`<span class="hash">#</span>` : ""}
@@ -12221,9 +12219,11 @@
 
           <div class="chat-body" id="chatBody">
             <div class="chat-intro">
-              <h3>${ch.type === "all" ? "전체 공지" : title}</h3>
+              <h3>${ch.type === "all" ? ch.name : title}</h3>
               <p>${ch.type === "all"
-                ? "모든 학생회 임원이 함께 보는 공간이에요."
+                ? ch.studentsOnly
+                  ? "학생만 보는 방이에요. 선생님에게는 보이지 않아요."
+                  : "학생과 선생님이 함께 보는 방이에요."
                 : ch.type === "dept"
                   ? "부서 업무 논의와 파일 공유"
                   : isDm
@@ -17854,12 +17854,18 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
       }
     }
 
-    /* #/messages — 방을 고르지 않고 들어오면 기본 방(전체 공지)을 연다. */
-    if (route.name === "messages" && !route.param) {
-      const ch = store.defaultChannel ? store.defaultChannel() : null;
-      S.router.go("messages/" + (ch?.id || "general"), { replace: true });
-      return;
+    /* #/messages — 방을 고르지 않고 들어오면 기본 방(학생은 학생 전체방 · 선생님은 학생·선생님 방)을 연다.
+       단, 대화 화면에서 방 목록으로 돌아온 경우(S.ui.msgList)에는 목록을 그대로 보여 준다. */
+    if (route.name === "messages") {
+      if (route.param) S.ui.msgList = false;
+      else if (!S.ui.msgList) {
+        const ch = store.defaultChannel ? store.defaultChannel() : null;
+        S.router.go("messages/" + (ch?.id || "general"), { replace: true });
+        return;
+      }
     }
+    /* 메시지를 벗어나면 목록 상태는 풀어 둔다 — 다시 들어올 때는 메인방부터. */
+    if (!sameRoute && route.name !== "messages") S.ui.msgList = false;
 
     /* 재학생 전용 화면(우산·인권 Ask·커뮤니티)로 비로그인 상태에서 바로 들어왔으면
        로그인 뒤 이 화면으로 돌아오게 적어 둔다(학생회실 앞 QR → #/umbrella). */
@@ -17932,7 +17938,9 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
     }
 
     document.title = `${TITLES[route.name] || "서울미술고등학교+"} · 서울미술고등학교 학생회`;
-    document.body.dataset.appscreen = ["home", "community", "notices", "timetable", "teacher-home"].includes(route.name) ? route.name : "";
+    document.body.dataset.appscreen = ["home", "community", "notices", "timetable", "teacher-home"].includes(route.name)
+      ? route.name
+      : route.name === "council" && !route.param ? "council" : "";
     /* 학생회 공간에서는 워크스페이스 테마(소프트 딥 인디고).
        선생님은 학생회 공간의 화면을 열어도 밝은 선생님 톤을 유지한다
        (선생님 홈 · 아침선도 · 급식선도와 같은 흰 배경). */
@@ -20972,6 +20980,13 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
   }
   A["msg-send"] = (arg) => sendMessage(arg);
   A.chat = (arg) => sendMessage(arg);
+  /* 모바일 대화 화면 왼쪽 화살표 — 방 목록으로 돌아간다.
+     #/messages 로만 가면 render()가 “기본 방”으로 되돌려 보내 화살표가 듣지 않던 문제를
+     목록 표시 상태(S.ui.msgList)로 구분해 고친다. */
+  A["chat-back"] = () => {
+    S.ui.msgList = true;
+    S.router.go("messages");
+  };
   A["chat-info"] = (arg) => S.views.chatInfoModal(arg);
   /* 방별 알림 끄기/켜기 · 브라우저 알림 허용 */
   A["chat-mute"] = (arg) => {

@@ -280,7 +280,7 @@
     const who = (sender && sender.name) || "학생회";
     const title =
       channel.type === "dm" ? who + " 님의 새 메시지"
-        : channel.type === "all" ? "전체 공지 새 메시지"
+        : channel.type === "all" && !channel.studentsOnly ? "전체 공지 새 메시지"
           : (S.store.channelTitle(channel) || "메시지") + " 새 메시지";
     return fanout(subs, {
       title,

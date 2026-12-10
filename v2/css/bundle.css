@@ -403,10 +403,21 @@ svg { flex: none; }
 
 /* ── 카드 · 패널 ──────────────────────────────────────── */
 .card {
+  --card-r: var(--r-xl);
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: var(--r-xl);
+  border-radius: var(--card-r);
   box-shadow: var(--shadow-card);
+}
+/* 카드 첫·마지막 블록이 회색 바닥(panel-foot 등)을 칠해도 카드의 둥근 모서리를
+   뚫고 직각으로 튀어나오지 않게, 같은 곡률을 안쪽 모서리에 맞춰 준다. */
+.card > :first-child {
+  border-top-left-radius: calc(var(--card-r) - 1px);
+  border-top-right-radius: calc(var(--card-r) - 1px);
+}
+.card > :last-child {
+  border-bottom-left-radius: calc(var(--card-r) - 1px);
+  border-bottom-right-radius: calc(var(--card-r) - 1px);
 }
 .card-pad { padding: 20px; }
 .card-pad-lg { padding: 24px; }
@@ -1112,8 +1123,10 @@ kbd {
   white-space: nowrap; text-align: left;
   transition: left .34s cubic-bezier(.34, 1.16, .4, 1), right .34s cubic-bezier(.34, 1.16, .4, 1);
 }
-.profile-switch.is-on .ps-avatar { left: calc(100% - 31px); box-shadow: 0 0 0 2px rgba(255, 255, 255, .62); }
-.profile-switch.is-on .ps-label { left: 12px; right: 38px; }
+/* 공간이 바뀌어도 알약 순서는 늘 [아바타] 이름 — 학생 홈과 같은 순서로 통일(2026-12-10).
+   학생회 공간에서는 색으로만 구분한다. */
+.profile-switch.is-on .ps-avatar { left: 3px; box-shadow: 0 0 0 2px rgba(255, 255, 255, .45); }
+.profile-switch.is-on .ps-label { left: 38px; right: 12px; }
 
 /* 알약이 있으면 머리끝의 계정 동그라미는 숨긴다(계정 메뉴는 사이드바 사용자 칸에 그대로 있다) */
 .topbar-avatar.has-switch { display: none; }
@@ -3840,6 +3853,11 @@ details.faq p { padding: 8px 0 4px 24px; font-size: 11.5px; color: var(--gray-70
   .mobile-chat-back { display: flex !important; }
   /* 모바일에서 대화를 보고 있을 때도 새 대화를 바로 열 수 있게 머리에 + 버튼 */
   .mobile-chat-new { display: flex !important; }
+  /* 좁은 머리끝 — 방 이름·인원이 두 줄로 꺾이지 않게 아바타 묶음은 숨긴다(인원은 아래 줄에 있음) */
+  .chat-head { gap: 6px; padding: 10px 12px; }
+  .chat-head .avatar-stack { display: none; }
+  .chat-title { font-size: 13.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .chat-sub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .dept-status-grid { grid-template-columns: minmax(0, 1fr); }
   .guide-hero { flex-direction: column; padding: 22px; }
   .guide-hero-side { width: 100%; flex-direction: row; justify-content: flex-start; }
@@ -7621,3 +7639,45 @@ a.tc-card:hover { transform: translateY(-2px); box-shadow: var(--shadow-md); bor
 }
 .duty-rules summary::-webkit-details-marker { color: var(--gray-40); }
 .duty-rules[open] summary { margin-bottom: 6px; }
+
+/* ── 학생회 홈: 학생 홈 틀(머리글 · 인사 배너) 통일 ──────────
+   같은 머리글·배너 골격을 쓰고 바탕만 학생(화이트)·학생회(네이비)로 가른다. */
+@media (max-width: 900px) {
+  body[data-appscreen="council"] .topbar { display: none; }
+  body[data-appscreen="council"] .content { padding-top: calc(12px + env(safe-area-inset-top, 0px)); }
+  body[data-appscreen="council"] .page { padding-top: 0; }
+}
+.council-head { padding-bottom: 16px; }
+.council-head .hh-mark {
+  background: rgba(255, 255, 255, .1);
+  border-color: rgba(255, 255, 255, .18);
+  box-shadow: none;
+}
+.council-head .hh-name { color: #fff; }
+.council-head .hh-sub { color: rgba(255, 255, 255, .62); }
+.council-head .hh-profile {
+  background: rgba(255, 255, 255, .12);
+  border-color: rgba(255, 255, 255, .2);
+  color: #fff;
+}
+/* 배너 — 학생 홈 인사 배너와 같은 비율, 색만 학생회 네이비에 맞춘 포인트 그라데이션 */
+.council-hero {
+  background:
+    radial-gradient(120% 140% at 92% -20%, rgba(140, 152, 255, .45) 0%, rgba(255, 255, 255, 0) 60%),
+    linear-gradient(150deg, #3d4699 0%, #323a86 55%, #262c6b 100%);
+  cursor: default;
+}
+.council-hero:hover { transform: none; box-shadow: 0 14px 30px -18px rgba(20, 24, 58, .85); }
+.council-hero .hn-more { text-decoration: none; }
+.council-dday { background: rgba(255, 255, 255, .14); border-color: rgba(255, 255, 255, .22); }
+/* 가입 승인 대기 — 배너 아래 한 줄 */
+.council-approve {
+  display: flex; align-items: center; gap: 7px;
+  margin: -4px 0 16px;
+  padding: 10px 14px;
+  border-radius: var(--r-lg);
+  background: rgba(255, 255, 255, .1);
+  border: 1px solid rgba(255, 255, 255, .18);
+  font-size: 12.5px; font-weight: 700; color: #fff;
+}
+.council-approve svg { width: 15px; height: 15px; }

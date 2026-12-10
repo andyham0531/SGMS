@@ -318,10 +318,12 @@
     const notices = store.unreadNotices();
     const unread = me ? store.totalUnread() : 0;
     /* 학생회 임원은 머리끝 오른쪽 프로필이 공간 전환 토글이 된다.
-       학생 홈은 홈 머리끝에 같은 토글이 있으므로 여기서는 겹치지 않게 둔다.
-       선생님은 학생·학생회 공간을 오가지 않으므로 전환 알약 없이
+       학생 홈·학생회 홈은 화면 자체 머리글에 같은 토글이 있으므로 여기서는 겹치지 않게 둔다.
+       선생님은 학생·선생회 공간을 오가지 않으므로 전환 알약 없이
        일반 학생과 똑같은 프로필 버튼(아바타)만 둔다. */
-    const spacePill = me && store.isCouncilMember() && !store.isTeacher() && S.router.current().name !== "home";
+    const here = S.router.current();
+    const ownHead = here.name === "home" || (here.name === "council" && !here.param);
+    const spacePill = me && store.isCouncilMember() && !store.isTeacher() && !ownHead;
     return h`
       <header class="topbar">
         <div class="topbar-left">

@@ -72,9 +72,11 @@
     const dept = store.dept(ch.deptId);
     const isDm = ch.type === "dm";
     const isGroup = ch.type === "group";
+    /* 모바일에서 화살표로 돌아온 목록 화면 — 어느 방도 열려 있지 않다. */
+    const listMode = !channelId;
 
-    /* 읽음 처리 */
-    store.markRead(ch.id);
+    /* 읽음 처리 (방을 실제로 열었을 때만) */
+    if (!listMode) store.markRead(ch.id);
 
     let lastDay = "";
     let lastUser = "";
@@ -97,13 +99,13 @@
           <div class="chan-scroll">
             ${groups.map((g) => h`
               <div class="chan-group">${g.label}</div>
-              ${g.items.map((c) => channelRow(c, c.id === ch.id))}`)}
+              ${g.items.map((c) => channelRow(c, !listMode && c.id === ch.id))}`)}
           </div>
         </aside>
 
         <section class="chat">
           <header class="chat-head">
-            <a class="icon-btn mobile-chat-back" href="#/messages" aria-label="채널 목록" style="display:none">${icon("chevronLeft")}</a>
+            <a class="icon-btn mobile-chat-back" href="#/messages" data-action="chat-back" aria-label="방 목록으로" style="display:none">${icon("chevronLeft")}</a>
             <div class="grow" style="min-width:0">
               <div class="chat-title">
                 ${ch.type === "all" ? h`<span class="hash">#</span>` : ""}
@@ -126,9 +128,11 @@
 
           <div class="chat-body" id="chatBody">
             <div class="chat-intro">
-              <h3>${ch.type === "all" ? "전체 공지" : title}</h3>
+              <h3>${ch.type === "all" ? ch.name : title}</h3>
               <p>${ch.type === "all"
-                ? "모든 학생회 임원이 함께 보는 공간이에요."
+                ? ch.studentsOnly
+                  ? "학생만 보는 방이에요. 선생님에게는 보이지 않아요."
+                  : "학생과 선생님이 함께 보는 방이에요."
                 : ch.type === "dept"
                   ? "부서 업무 논의와 파일 공유"
                   : isDm

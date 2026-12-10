@@ -564,19 +564,30 @@
       this.ensureBase();
       return state.channels.find((c) => c.id === id) || null;
     },
-    /* 어디로 들어와도 열 수 있는 첫 채널 — 전체 공지 → 첫 부서 순 */
+    /* 메시지방의 주인 — 학생은 “학생만 있는 방”, 선생님은 “학생·선생님 함께 방”.
+       그 방이 없으면 예전처럼 전체 공지 → 첫 채널 순으로 연다. */
+    mainChannel() {
+      this.ensureBase();
+      const me = this.me();
+      const visible = state.channels.filter((c) => this.canSeeChannel(c));
+      const alls = visible.filter((c) => c.type === "all");
+      if (me && me.role === "teacher") return alls.find((c) => !c.studentsOnly) || alls[0] || null;
+      return alls.find((c) => c.studentsOnly) || alls.find((c) => c.id === "general") || alls[0] || null;
+    },
+    /* 어디로 들어와도 열 수 있는 첫 채널 */
     defaultChannel() {
       this.ensureBase();
       const visible = state.channels.filter((c) => this.canSeeChannel(c));
-      return state.channels.find((c) => c.id === "general" && this.canSeeChannel(c)) || visible[0] || null;
+      return this.mainChannel() || visible[0] || null;
     },
     /* 채널이 보이는 범위 — 전체는 모두, 부서 채널은 내 소속 부서만(선생님은 전체),
-       1:1·프로젝트 그룹방은 참여자만. 다른 부서 채널은 목록에도 열리지 않는다. */
+       1:1·프로젝트 그룹방은 참여자만. 다른 부서 채널은 목록에도 열리지 않는다.
+       학생만 있는 방(studentsOnly)은 선생님에게 보이지 않는다. */
     canSeeChannel(channel) {
       const c = channel;
       const me = this.me();
       if (!c || !me) return false;
-      if (c.type === "all") return true;
+      if (c.type === "all") return c.studentsOnly ? me.role !== "teacher" : true;
       if (c.type === "dept") {
         if (me.role === "teacher") return true;
         return !!me.deptId && me.deptId === c.deptId;
@@ -2506,6 +2517,9 @@
     sendMessage(channelId, text) {
       const me = this.me();
       if (!me || !text.trim()) return null;
+      /* 볼 수 없는 방(학생 전용방에 들어온 선생님 등)에는 쓰지 않는다. */
+      const target = this.channel(channelId);
+      if (target && !this.canSeeChannel(target)) return null;
       const msg = { id: U.uid("m"), userId: me.id, text: text.trim(), at: new Date().toISOString() };
       (state.messages[channelId] = state.messages[channelId] || []).push(msg);
       state.readAt[channelId] = Date.now() + 1000;
@@ -2619,7 +2633,11 @@
     },
     channelMembers(channel) {
       if (!channel) return [];
-      if (channel.type === "all") return this.approvedUsers();
+      if (channel.type === "all") {
+        const list = this.approvedUsers();
+        /* 학생만 있는 방 — 선생님은 구성원도 아니다(알림도 가지 않는다). */
+        return channel.studentsOnly ? list.filter((u) => u.role !== "teacher") : list;
+      }
       if (channel.type === "dept") return this.usersInDept(channel.deptId);
       return this.participants(channel).map((id) => this.user(id)).filter(Boolean);
     },

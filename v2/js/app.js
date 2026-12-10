@@ -187,12 +187,18 @@
       }
     }
 
-    /* #/messages — 방을 고르지 않고 들어오면 기본 방(전체 공지)을 연다. */
-    if (route.name === "messages" && !route.param) {
-      const ch = store.defaultChannel ? store.defaultChannel() : null;
-      S.router.go("messages/" + (ch?.id || "general"), { replace: true });
-      return;
+    /* #/messages — 방을 고르지 않고 들어오면 기본 방(학생은 학생 전체방 · 선생님은 학생·선생님 방)을 연다.
+       단, 대화 화면에서 방 목록으로 돌아온 경우(S.ui.msgList)에는 목록을 그대로 보여 준다. */
+    if (route.name === "messages") {
+      if (route.param) S.ui.msgList = false;
+      else if (!S.ui.msgList) {
+        const ch = store.defaultChannel ? store.defaultChannel() : null;
+        S.router.go("messages/" + (ch?.id || "general"), { replace: true });
+        return;
+      }
     }
+    /* 메시지를 벗어나면 목록 상태는 풀어 둔다 — 다시 들어올 때는 메인방부터. */
+    if (!sameRoute && route.name !== "messages") S.ui.msgList = false;
 
     /* 재학생 전용 화면(우산·인권 Ask·커뮤니티)로 비로그인 상태에서 바로 들어왔으면
        로그인 뒤 이 화면으로 돌아오게 적어 둔다(학생회실 앞 QR → #/umbrella). */
@@ -265,7 +271,9 @@
     }
 
     document.title = `${TITLES[route.name] || "서울미술고등학교+"} · 서울미술고등학교 학생회`;
-    document.body.dataset.appscreen = ["home", "community", "notices", "timetable", "teacher-home"].includes(route.name) ? route.name : "";
+    document.body.dataset.appscreen = ["home", "community", "notices", "timetable", "teacher-home"].includes(route.name)
+      ? route.name
+      : route.name === "council" && !route.param ? "council" : "";
     /* 학생회 공간에서는 워크스페이스 테마(소프트 딥 인디고).
        선생님은 학생회 공간의 화면을 열어도 밝은 선생님 톤을 유지한다
        (선생님 홈 · 아침선도 · 급식선도와 같은 흰 배경). */
@@ -3305,6 +3313,13 @@
   }
   A["msg-send"] = (arg) => sendMessage(arg);
   A.chat = (arg) => sendMessage(arg);
+  /* 모바일 대화 화면 왼쪽 화살표 — 방 목록으로 돌아간다.
+     #/messages 로만 가면 render()가 “기본 방”으로 되돌려 보내 화살표가 듣지 않던 문제를
+     목록 표시 상태(S.ui.msgList)로 구분해 고친다. */
+  A["chat-back"] = () => {
+    S.ui.msgList = true;
+    S.router.go("messages");
+  };
   A["chat-info"] = (arg) => S.views.chatInfoModal(arg);
   /* 방별 알림 끄기/켜기 · 브라우저 알림 허용 */
   A["chat-mute"] = (arg) => {

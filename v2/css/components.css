@@ -4,10 +4,21 @@
 
 /* ── 카드 · 패널 ──────────────────────────────────────── */
 .card {
+  --card-r: var(--r-xl);
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: var(--r-xl);
+  border-radius: var(--card-r);
   box-shadow: var(--shadow-card);
+}
+/* 카드 첫·마지막 블록이 회색 바닥(panel-foot 등)을 칠해도 카드의 둥근 모서리를
+   뚫고 직각으로 튀어나오지 않게, 같은 곡률을 안쪽 모서리에 맞춰 준다. */
+.card > :first-child {
+  border-top-left-radius: calc(var(--card-r) - 1px);
+  border-top-right-radius: calc(var(--card-r) - 1px);
+}
+.card > :last-child {
+  border-bottom-left-radius: calc(var(--card-r) - 1px);
+  border-bottom-right-radius: calc(var(--card-r) - 1px);
 }
 .card-pad { padding: 20px; }
 .card-pad-lg { padding: 24px; }
@@ -713,8 +724,10 @@ kbd {
   white-space: nowrap; text-align: left;
   transition: left .34s cubic-bezier(.34, 1.16, .4, 1), right .34s cubic-bezier(.34, 1.16, .4, 1);
 }
-.profile-switch.is-on .ps-avatar { left: calc(100% - 31px); box-shadow: 0 0 0 2px rgba(255, 255, 255, .62); }
-.profile-switch.is-on .ps-label { left: 12px; right: 38px; }
+/* 공간이 바뀌어도 알약 순서는 늘 [아바타] 이름 — 학생 홈과 같은 순서로 통일(2026-12-10).
+   학생회 공간에서는 색으로만 구분한다. */
+.profile-switch.is-on .ps-avatar { left: 3px; box-shadow: 0 0 0 2px rgba(255, 255, 255, .45); }
+.profile-switch.is-on .ps-label { left: 38px; right: 12px; }
 
 /* 알약이 있으면 머리끝의 계정 동그라미는 숨긴다(계정 메뉴는 사이드바 사용자 칸에 그대로 있다) */
 .topbar-avatar.has-switch { display: none; }
