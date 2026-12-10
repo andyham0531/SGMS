@@ -462,7 +462,7 @@
                   const isToday = w.ymd === todayYmd;
                   const isNow = isToday && period - 1 === nowIdx;
                   return h`<div class="ttg-cell ${cell ? "" : "is-empty"} ${isToday ? "is-today" : ""} ${isNow ? "is-now" : ""}">
-                    ${cell ? h`<b>${cell.subject}</b>${cell.room ? h`<span>${cell.room}</span>` : ""}${cell.moving ? h`<em>이동</em>` : ""}` : ""}
+                    ${cell ? h`<b>${cell.subjectFirst || cell.subject}</b>${cell.subjectAlt ? h`<span class="ttg-alt">${cell.subjectAlt}</span>` : cell.room ? h`<span>${cell.room}</span>` : ""}${cell.moving ? h`<em>이동</em>` : ""}` : ""}
                   </div>`;
                 })}
               </div>`)}

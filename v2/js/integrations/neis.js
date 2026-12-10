@@ -295,7 +295,8 @@
   /* NEIS 응답 → [{date, periods:[{period, subject, time}]}]
      · 같은 교시가 두 줄로 오는 날이 있다 — 2학년 3반처럼 한 반이 선택과목으로
        갈라지면(여행지리 / 윤리문제 탐구) 같은 PERIO 가 두 번 내려온다.
-       한 칸에 두 과목을 "/"로 이어 적어 어느 한쪽만 남지 않게 한다.
+       한 과목만 남기면 나머지 쪽 학생에게는 틀린 시간표가 되므로 둘 다 남긴다.
+       화면은 첫 과목을 크게, 나머지를 작은 줄로 적는다(좁은 폰에서도 칸이 안 넘치게).
      · 같은 과목이 그대로 두 번 온 경우(중복 등록)는 한 번만 남긴다. */
   function timetableDays(rows) {
     const byDate = {};
@@ -321,6 +322,8 @@
           .map((p) => ({
             period: p.period,
             subject: p.subjects.join(" / "),
+            subjectFirst: p.subjects[0],
+            subjectAlt: p.subjects.slice(1).join(" / "),
             room: p.room,
             teacher: p.teacher,
             moving: p.moving,

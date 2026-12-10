@@ -482,6 +482,12 @@
   word-break: keep-all;
 }
 .ttg-cell span { font-size: 9.5px; color: var(--gray-40); }
+/* 같은 교시에 선택과목 분반이 둘일 때(예: 여행지리 / 윤리문제 탐구) — 두 번째 과목은
+   작은 줄로 내려 적어 좁은 폰 칸에서도 "/"만 덜렁 남거나 칸이 넘치지 않게 한다. */
+.ttg-cell .ttg-alt {
+  font-size: 9px; font-weight: 600; line-height: 1.25; color: var(--gray-40);
+  word-break: keep-all;
+}
 .ttg-cell em {
   display: inline-block; margin-top: 2px;
   font-style: normal; font-size: 8.5px; font-weight: 700;
@@ -503,6 +509,7 @@
   .ttg-cell { min-height: 56px; padding: 6px 4px; border-radius: 10px; }
   .ttg-cell b { font-size: 10.5px; }
   .ttg-cell span { font-size: 9px; }
+  .ttg-cell .ttg-alt { font-size: 8.5px; }
 }
 
 /* 모바일: 홈만 화면 자체 머리글(홈 헤드)을 쓴다. 나머지 앱 화면(시간표·공지·커뮤니티)은
