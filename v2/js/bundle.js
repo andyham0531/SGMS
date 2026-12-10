@@ -88,7 +88,7 @@
     { k: "posters", p: ["arts", "posters"], col: "v2_posters", kind: "list", need: "public" },
     { k: "sports", p: ["sports"], col: "v2_sports", docId: "current", kind: "doc", need: "public", boot: true },
     { k: "channels", p: ["channels"], col: "v2_channels", kind: "list", need: "public", boot: true },
-    { k: "umbrellas", p: ["seondo", "umbrellas"], col: "v2_umbrellas", kind: "list", need: "public", idOf: (x) => String(x.number), boot: true },
+    { k: "umbrellas", p: ["seondo", "umbrellas"], col: "v2_umbrellas", kind: "list", need: "approved", idOf: (x) => String(x.number), boot: true },
 
     /* 교내 데이터 (로그인 사용자) */
     { k: "users", p: ["users"], col: "v2_users", kind: "list", need: "signed" },

@@ -147,9 +147,11 @@ service cloud.firestore {
       allow read: if true;
       allow write: if isCouncil();
     }
-    /* 우산 대여·반납은 승인된 재학생만 — 대여 현황(번호·상태)은 누구나 읽는다. */
+    /* 우산 대여·반납은 승인된 재학생만.
+       반납 인증 사진이 이 문서에 함께 실리므로 읽기도 승인된 계정만 연다
+       (비로그인·승인 대기·거부 계정은 어차피 대여 화면을 쓸 수 없다). */
     match /v2_umbrellas/{id} {
-      allow read: if true;
+      allow read: if approved();
       allow write: if approved();
     }
 
