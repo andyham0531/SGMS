@@ -3437,8 +3437,9 @@
 
     /* ── 제출물 작성자 ─────────────────────────────────────
        기획안·예산안·포스터·체육대회 보고서는 “누가 올렸는지”를 로그인 계정 그대로 남긴다.
-       이름만이 아니라 학번·직책·부서까지 함께 두어, 다른 사람이 이름을 바꾸거나
-       계정이 빠져도 그때 올린 사람을 정확히 되짚을 수 있게 한다. */
+       이름과 함께 계정 id·직책·부서를 두어, 다른 사람이 이름을 바꾸거나 계정이 빠져도
+       그때 올린 사람을 정확히 되짚을 수 있게 한다.
+       학번은 저장 데이터(계정 식별)에만 두고 화면·서식에는 쓰지 않는다 — 화면에는 부서 이름으로 보여 준다. */
     authorStamp(who) {
       const u = who || this.me();
       if (!u) return null;
@@ -3457,17 +3458,16 @@
     },
     /* 문서의 작성자 — 새로 남긴 author 가 먼저, 없으면 예전 필드(ownerId·designerId·requestedBy)로
        되짚는다. 예전 문서에 작성자가 비어 있어도 화면이 깨지지 않는다.
-       공개 문서에는 학번을 남기지 않으므로, 계정 id가 있으면 로그인한 화면에서 학번·직책을 채운다. */
+       부서·직책이 비어 있는 예전 문서는 계정 id로 채운다(학번은 화면에 쓰지 않으므로 채우지 않는다). */
     authorOf(doc) {
-      if (!doc) return { id: null, name: "", studentId: "", position: "", deptName: "", at: null };
+      if (!doc) return { id: null, name: "", position: "", deptName: "", at: null };
       const a = doc.author;
       if (a && (a.name || a.id)) {
-        if (a.studentId || !a.id) return a;
+        if (!a.id) return a;
         const u = this.user(a.id);
         if (!u) return a;
         const full = this.authorStamp(u);
         return Object.assign({}, a, {
-          studentId: full.studentId || "",
           position: a.position || full.position,
           deptName: a.deptName || full.deptName,
           role: a.role || full.role,
@@ -3476,27 +3476,34 @@
       const id = doc.authorId || doc.ownerId || doc.designerId || doc.requestedBy || null;
       const u = id ? this.user(id) : null;
       if (u) return this.authorStamp(u);
-      return { id, name: "", studentId: "", position: "", deptName: "", at: null };
+      return { id, name: "", position: "", deptName: "", at: null };
     },
-    /* 작성자 한 줄 — “함석민 · 20328 · 전교회장” / “이수현 · 선생님 · 학생부” */
+    /* 작성자 한 줄 — 학번 대신 부서 이름으로. “함석민 · 회장단 · 전교회장” /
+       “임수인 · 문예부 부원” / “이수현 · 학생부 선생님” / “작성자 미기록” */
     authorText(doc) {
       const a = this.authorOf(doc);
+      if (!a.name) return "작성자 미기록";
+      const dept = String(a.deptName || "").trim();
+      const pos = String(a.position || "").trim();
       const parts = [a.name];
-      if (a.studentId) parts.push(a.studentId);
-      if (a.role === "teacher") {
-        parts.push("선생님");
-        if (a.deptName) parts.push(a.deptName);
-      } else {
-        const who = a.position || a.deptName || "";
-        if (who) parts.push(who);
+      if (pos && dept && pos.indexOf(dept) >= 0) {
+        /* 직책에 부서 이름이 이미 들어 있으면(“선도부장”·“문예부 부원”·“학생부 선생님”) 그대로 */
+        parts.push(pos);
+      } else if (dept && pos) {
+        /* 짧은 직급(부원·부장·차장·선생님)은 부서 이름 뒤에 붙여 “문예부 부원” */
+        if (pos.length <= 3) parts.push(dept + " " + pos);
+        /* 그 밖의 직책은 나누 — “함석민 · 회장단 · 전교회장” */
+        else parts.push(dept, pos);
+      } else if (dept || pos) {
+        parts.push(dept || pos);
       }
-      return parts.filter(Boolean).join(" · ") || "작성자 미기록";
+      return parts.filter(Boolean).join(" · ");
     },
     authorName(doc) {
       const a = this.authorOf(doc);
       return a.name || "작성자 미기록";
     },
-    /* 화면·서식에 그대로 넣는 한 줄 — “작성 함석민 · 20328 · 전교회장” / “작성자 미기록” */
+    /* 화면·서식에 그대로 넣는 한 줄 — “작성 함석민 · 회장단 · 전교회장” / “작성자 미기록” */
     authorLine(doc) {
       const a = this.authorOf(doc);
       return a.name ? `작성 ${this.authorText(doc)}` : "작성자 미기록";
@@ -3509,7 +3516,7 @@
     },
     /* 공개 읽기 문서(포스터)에 남기는 작성자 — 학번은 넣지 않는다.
        v2_posters 는 비로그인도 읽으므로 학번을 실으면 그대로 공개된다.
-       화면은 id로 사용자 정보를 되짚아 로그인한 사람에게만 학번까지 보여 준다. */
+       화면 표시는 계정 id로 되짚은 이름·부서·직책으로 하고, 학번은 어느 화면에도 쓰지 않는다. */
     publicAuthorStamp() {
       const a = this.authorStamp();
       if (a) delete a.studentId;
@@ -16337,7 +16344,7 @@
     const dept = store.dept(p.deptId) || store.dept("planning");
     /* 문서에 찍히는 부서명은 그 기획안을 실제로 올린 부서 — 푸터도 같은 이름을 쓴다. */
     const deptName = dept?.name || "기획부";
-    /* 작성자 — 올린 계정의 이름·학번·직책(예전 문서는 ownerId로 되짚는다). */
+    /* 작성자 — 올린 계정의 이름·부서·직책(예전 문서는 ownerId로 되짚는다). 학번은 쓰지 않는다. */
     const writer = store.authorText(p);
     const start = p.eventDate;
     const end = p.endDate || p.eventDate;

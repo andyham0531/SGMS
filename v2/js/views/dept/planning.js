@@ -40,7 +40,7 @@
     const dept = store.dept(p.deptId) || store.dept("planning");
     /* 문서에 찍히는 부서명은 그 기획안을 실제로 올린 부서 — 푸터도 같은 이름을 쓴다. */
     const deptName = dept?.name || "기획부";
-    /* 작성자 — 올린 계정의 이름·학번·직책(예전 문서는 ownerId로 되짚는다). */
+    /* 작성자 — 올린 계정의 이름·부서·직책(예전 문서는 ownerId로 되짚는다). 학번은 쓰지 않는다. */
     const writer = store.authorText(p);
     const start = p.eventDate;
     const end = p.endDate || p.eventDate;
