@@ -208,60 +208,36 @@
   /* 학생회 홈 상단 인사 히어로 — 학생 홈 머리글의 “교표 + 이름 인사”를
      학생회 공간의 히어로로 키웠다. 카드 오른쪽 아래에 교표를 옅게 깔고,
      앞에는 오늘 날짜·이름 인사·직책/부서 칩만 둔다. */
-  /* 학생회 홈 머리글 — 학생 홈 머리글과 같은 틀(교표 · 이름 · 역할/부서 · 오른쪽 프로필 알약).
-     학생 홈은 흰 바탕, 학생회는 네이비 바탕이라 글자색만 뒤집는다. */
-  function councilHead({ me, dept }) {
+  function councilHero({ me, dept, isReadOnly, pendingCount }) {
     const teacher = store.isTeacher();
-    const sub = [me.name, store.roleDisplay(me), dept ? dept.name : ""].filter(Boolean).join(" · ");
+    const role = store.roleDisplay(me);
+    const second = teacher ? me.position : dept ? dept.name : "";
+    const sub = isReadOnly
+      ? "지난 학년도 기록을 읽기 전용으로 보고 있어요."
+      : teacher
+        ? "오늘의 선도 기록과 부서별 결재를 한자리에서 확인하세요."
+        : "모든 부서가 함께 보는 일정과 오늘의 선도를 모았어요.";
     return h`
-      <header class="home-head council-head">
-        <span class="hh-mark"><img src="assets/sahs-emblem-white.png" alt="" aria-hidden="true"></span>
-        <div class="hh-text">
-          <div class="hh-name">서울미술고등학교+</div>
-          <div class="hh-sub">${sub}</div>
+      <section class="ch-hero council-shared" aria-label="학생회 홈 인사">
+        <img class="ch-watermark" src="assets/sahs-emblem.png" alt="" aria-hidden="true" draggable="false">
+        <div class="ch-main">
+          <span class="ch-mark"><img src="assets/sahs-emblem.png" alt="서울미술고등학교 교표" draggable="false"></span>
+          <div class="ch-text">
+            <div class="ch-eyebrow">${U.dateFull(new Date())} · 학생회 워크스페이스</div>
+            <h1 class="ch-greet">${me.name} 님, 안녕하세요!</h1>
+            <div class="ch-chips">
+              <span class="ch-chip is-role">${role}</span>
+              ${second ? h`<span class="ch-chip" ${dept && !teacher ? h`data-dept="${dept.id}"` : ""}><span class="ch-dot"></span>${second}</span>` : ""}
+              ${isReadOnly ? h`<span class="ch-chip is-quiet">${store.state.meta.viewYear}학년도 기록</span>` : ""}
+            </div>
+            <p class="ch-sub">${sub}</p>
+          </div>
         </div>
-        ${teacher
-          ? h`<button class="hh-profile" data-action="account-menu">${UI.avatar(me, "avatar-sm")}<span>${me.name}</span></button>`
-          : UI.profileSwitch(me, "council")}
-      </header>`;
-  }
-
-  /* 학생회 홈 인사 배너 — 학생 홈의 인사 배너(라벨 · 큰 인사 · 오른쪽 요약 박스 · 바닥 줄)와
-     같은 비율·배치로 맞춘다. 오른쪽 요약 박스에는 오늘/다음 급식선도를 넣는다. */
-  function councilBanner({ me, dept, isReadOnly, pendingCount }) {
-    const teacher = store.isTeacher();
-    const plan = S.duty.todayPlan();
-    const lunch = plan.lunch;
-    const next = plan.nextServing;
-    const DOW = ["일", "월", "화", "수", "목", "금", "토"];
-    const box = lunch.serving
-      ? { text: "오늘 급식선도", badge: lunch.pair, sub: `${lunch.start} – ${lunch.end}` }
-      : next
-        ? {
-            text: "다음 급식선도",
-            badge: `${Number(next.date.slice(5, 7))}/${Number(next.date.slice(8, 10))}`,
-            sub: `${DOW[next.day.getDay()]}요일 · ${next.pair}`,
-          }
-        : { text: "급식선도", badge: "—", sub: "다음 수업일" };
-    const chip = [store.roleDisplay(me), dept ? dept.name : ""].filter(Boolean).join(" · ");
-    return h`
-      <section class="hero-news hero-greet council-hero" aria-label="학생회 홈 인사">
-        <div class="hg-main">
-          <span class="hn-label">${icon("sparkle")} 서울미술고등학교+ · 학생회</span>
-          <span class="hn-title">${me.name}님, 안녕하세요</span>
-        </div>
-        <div class="hg-dday council-dday">
-          <span class="hg-dday-text">${box.text}</span>
-          <span class="hg-dday-badge">${box.badge}</span>
-          <span class="hg-dday-date">${box.sub}</span>
-        </div>
-        <span class="hn-foot">
-          <span class="hn-count">${isReadOnly ? `${store.state.meta.viewYear}학년도 기록` : chip || (teacher ? "선생님" : "학생회")}</span>
-          <a class="hn-more" href="#/council/lunch">오늘의 선도 ${icon("chevronRight")}</a>
-        </span>
-      </section>
-      ${store.canApprove() && pendingCount ? h`
-        <a class="council-approve" href="#/admin/approvals">${icon("userPlus")} 가입 승인 ${pendingCount}건 대기 중</a>` : ""}`;
+        ${store.canApprove() && pendingCount ? h`
+          <div class="ch-actions">
+            <a class="btn btn-sm" href="#/admin/approvals">${icon("userPlus")} 가입 승인 ${pendingCount}건</a>
+          </div>` : ""}
+      </section>`;
   }
 
   S.views.council = function () {
@@ -300,8 +276,7 @@
     const canAll = store.canViewAll();
 
     return h`
-      ${councilHead({ me, dept: myDept })}
-      ${councilBanner({ me, dept: myDept, isReadOnly, pendingCount })}
+      ${councilHero({ me, dept: myDept, isReadOnly, pendingCount })}
       ${isReadOnly ? h`<div class="readonly-bar">${icon("lock")}<div>${st.meta.viewYear}학년도 기록을 읽기 전용으로 보고 있어요. 새 기록은 지금 학년도에서만 남길 수 있습니다.</div><button class="btn btn-secondary btn-sm" data-action="year-current">${st.meta.currentYear}학년도로</button></div>` : ""}
 
       <div class="stack-16 council-shared">

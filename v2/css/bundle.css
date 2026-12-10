@@ -1123,10 +1123,8 @@ kbd {
   white-space: nowrap; text-align: left;
   transition: left .34s cubic-bezier(.34, 1.16, .4, 1), right .34s cubic-bezier(.34, 1.16, .4, 1);
 }
-/* 공간이 바뀌어도 알약 순서는 늘 [아바타] 이름 — 학생 홈과 같은 순서로 통일(2026-12-10).
-   학생회 공간에서는 색으로만 구분한다. */
-.profile-switch.is-on .ps-avatar { left: 3px; box-shadow: 0 0 0 2px rgba(255, 255, 255, .45); }
-.profile-switch.is-on .ps-label { left: 38px; right: 12px; }
+.profile-switch.is-on .ps-avatar { left: calc(100% - 31px); box-shadow: 0 0 0 2px rgba(255, 255, 255, .62); }
+.profile-switch.is-on .ps-label { left: 12px; right: 38px; }
 
 /* 알약이 있으면 머리끝의 계정 동그라미는 숨긴다(계정 메뉴는 사이드바 사용자 칸에 그대로 있다) */
 .topbar-avatar.has-switch { display: none; }
@@ -1243,10 +1241,6 @@ kbd {
   transition: background .14s ease, color .14s ease;
 }
 .nav-item:hover { background: var(--surface-3); color: var(--ink-2); }
-/* 메뉴 안 버튼(검색·알림) — 링크와 같은 모양으로 */
-.nav-item.nav-btn { border: 0; background: transparent; font-family: inherit; cursor: pointer; }
-.nav-item.nav-btn:hover { background: var(--surface-3); }
-
 .nav-item svg { width: 17px; height: 17px; flex: none; color: var(--gray-40); transition: color .14s; }
 .nav-item:hover svg { color: var(--gray-70); }
 .nav-item .nav-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -7643,45 +7637,3 @@ a.tc-card:hover { transform: translateY(-2px); box-shadow: var(--shadow-md); bor
 }
 .duty-rules summary::-webkit-details-marker { color: var(--gray-40); }
 .duty-rules[open] summary { margin-bottom: 6px; }
-
-/* ── 학생회 홈: 학생 홈 틀(머리글 · 인사 배너) 통일 ──────────
-   같은 머리글·배너 골격을 쓰고 바탕만 학생(화이트)·학생회(네이비)로 가른다. */
-@media (max-width: 900px) {
-  body[data-appscreen="council"] .topbar { display: none; }
-  body[data-appscreen="council"] .content { padding-top: calc(12px + env(safe-area-inset-top, 0px)); }
-  body[data-appscreen="council"] .page { padding-top: 0; }
-}
-.council-head { padding-bottom: 16px; }
-.council-head .hh-mark {
-  background: rgba(255, 255, 255, .1);
-  border-color: rgba(255, 255, 255, .18);
-  box-shadow: none;
-}
-.council-head .hh-name { color: #fff; }
-.council-head .hh-sub { color: rgba(255, 255, 255, .62); }
-.council-head .hh-profile {
-  background: rgba(255, 255, 255, .12);
-  border-color: rgba(255, 255, 255, .2);
-  color: #fff;
-}
-/* 배너 — 학생 홈 인사 배너와 같은 비율, 색만 학생회 네이비에 맞춘 포인트 그라데이션 */
-.council-hero {
-  background:
-    radial-gradient(120% 140% at 92% -20%, rgba(140, 152, 255, .45) 0%, rgba(255, 255, 255, 0) 60%),
-    linear-gradient(150deg, #3d4699 0%, #323a86 55%, #262c6b 100%);
-  cursor: default;
-}
-.council-hero:hover { transform: none; box-shadow: 0 14px 30px -18px rgba(20, 24, 58, .85); }
-.council-hero .hn-more { text-decoration: none; }
-.council-dday { background: rgba(255, 255, 255, .14); border-color: rgba(255, 255, 255, .22); }
-/* 가입 승인 대기 — 배너 아래 한 줄 */
-.council-approve {
-  display: flex; align-items: center; gap: 7px;
-  margin: -4px 0 16px;
-  padding: 10px 14px;
-  border-radius: var(--r-lg);
-  background: rgba(255, 255, 255, .1);
-  border: 1px solid rgba(255, 255, 255, .18);
-  font-size: 12.5px; font-weight: 700; color: #fff;
-}
-.council-approve svg { width: 15px; height: 15px; }
