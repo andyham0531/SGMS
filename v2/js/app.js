@@ -67,6 +67,91 @@
   let lastContent = null;
   let lastTabScreen = null;
 
+  /* ── 쓰던 칸을 지키는 장치 ─────────────────────────────────
+     자동 저장·Firestore 에코 스냅샷이 올 때마다 화면을 통째로 다시 그리면
+     쓰던 칸의 포커스·커서·스크롤이 끈겨 “새로고침된 것처럼” 느꼈다.
+     ① 문서 편집기(.srep-editor) 안에 커서가 있는 동안은 아예 다시 그리지 않고
+        미뤄 두었다가, 입력칸에서 손을 뗐을 때 한 번만 반영한다.
+     ② 그래도 다시 그려야 할 때는 포커스·선택 영역·내부 스크롤·아직 저장 전인 글자를
+        그대로 되삐린다. */
+  const LIVE_EDITOR = ".srep-editor";
+  /* 사용자가 직접 고친 칸 — 화면을 다시 그릴 때 이 칸의 글자만 되살린다.
+     (다른 사람이 바꾼 값이나 프로그램이 채운 값은 그대로 새로 그려진 값을 쓴다) */
+  const dirtyDocFields = new Set();
+  const SCROLL_KEEP = ["#mainContent", ".content", ".srep-editor", ".orpt-rows", ".srep-preview", ".table-wrap"];
+
+  function focusedField() {
+    const el = document.activeElement;
+    if (!el || el === document.body || el === document.documentElement) return null;
+    const tag = String(el.tagName || "").toLowerCase();
+    if (tag !== "input" && tag !== "textarea" && !el.isContentEditable) return null;
+    return el;
+  }
+  /* 지금 커서가 문서 작성용 입력칸(기획안·예산안·체육 보고서) 안에 있는지 */
+  function editingDoc() {
+    const el = focusedField();
+    return el && el.closest ? el.closest(LIVE_EDITOR) : null;
+  }
+  /* 다시 그린 뒤 같은 칸을 찾기 위한 열쇠 — id, 없으면 자동 저장 칸의 data-* 속성 */
+  function fieldKey(el) {
+    if (!el) return null;
+    if (el.id) return "#" + el.id;
+    const attrs = ["data-pf", "data-sr", "data-sro", "data-sre", "data-or"];
+    for (let i = 0; i < attrs.length; i += 1) {
+      const v = el.getAttribute && el.getAttribute(attrs[i]);
+      if (v != null) return "[" + attrs[i] + "=\"" + String(v).replace(/"/g, '\\"') + "\"]";
+    }
+    return null;
+  }
+  function captureEditing() {
+    const cap = { key: null, sel: null, values: [], scroll: [] };
+    const el = focusedField();
+    if (el) {
+      cap.key = fieldKey(el);
+      try { cap.sel = [el.selectionStart, el.selectionEnd, el.selectionDirection || "none"]; } catch (e) { cap.sel = null; }
+    }
+    /* 아직 저장 전인, 사용자가 직접 고친 칸의 글자를 들고 있다가 되살린다.
+       (화면이 다시 그려질 때 방금 쓴 글자를 읽어 버리는 것을 막는다) */
+    if (U.qs(LIVE_EDITOR) && dirtyDocFields.size) {
+      U.qsa("[data-pf], [data-sr], [data-sro], [data-sre], [data-or]").forEach((f) => {
+        const k = fieldKey(f);
+        if (k && dirtyDocFields.has(k)) cap.values.push([k, f.value]);
+      });
+    }
+    SCROLL_KEEP.forEach((sel) => {
+      const node = document.querySelector(sel);
+      if (node && (node.scrollTop || node.scrollLeft)) cap.scroll.push([sel, node.scrollTop, node.scrollLeft]);
+    });
+    return cap;
+  }
+  function restoreEditing(cap) {
+    if (!cap) return;
+    cap.values.forEach(([key, val]) => {
+      const node = document.querySelector(key);
+      if (node && node.value !== val) {
+        node.value = val;
+        /* 미리보기·합계는 다시 그리기 전 값으로 돌아가 있으므로 방금 되삐린 값으로 맞춘다.
+           (입력 처리기를 그대로 쓰되, 저장은 다음 자동 저장에 맡긴다) */
+        node.dispatchEvent(new Event("input", { bubbles: true }));
+      }
+    });
+    if (cap.key) {
+      const el = document.querySelector(cap.key);
+      if (el) {
+        if (document.activeElement !== el) {
+          try { el.focus({ preventScroll: true }); } catch (e) { try { el.focus(); } catch (e2) { /* 무시 */ } }
+        }
+        if (cap.sel && el.setSelectionRange) {
+          try { el.setSelectionRange(cap.sel[0], cap.sel[1], cap.sel[2]); } catch (e) { /* 무시 */ }
+        }
+      }
+    }
+    cap.scroll.forEach(([sel, top, left]) => {
+      const node = document.querySelector(sel);
+      if (node) { node.scrollTop = top; node.scrollLeft = left; }
+    });
+  }
+
   function viewFor(route) {
     if (route.name === "login" || route.name === "welcome") return S.views.auth();
     if (route.name === "pending") return S.views.pendingScreen();
@@ -111,6 +196,15 @@
     const isAuthScreen = ["login", "welcome", "pending"].includes(route.name);
     const scrollY = window.scrollY;
     const sameRoute = lastRouteRaw === route.raw;
+
+    /* 문서를 쓰는 중이면(칸 안에 커서가 있으면) 화면을 다시 그리지 않는다.
+       자동 저장과 그 저장이 Firestore에서 되돌아오는 에코가 오면 화면이 통째로 다시 그려져
+       쓰던 칸이 풀리고 커서가 처음으로 돌아가는(“새로고침처럼 튀는”) 원인이었다.
+       미뤄 둔 갱신은 입력칸에서 손을 떼면(focusout) 한 번만 반영한다. */
+    if (sameRoute && editingDoc()) {
+      S.app.pendingRefresh = true;
+      return;
+    }
 
     /* 모바일 드로어(사이드바)에서 다른 메뉴를 골랐으면 드로어를 닫는다.
        열어 둔 채로 다음 화면을 그리면 어두운 스크림이 화면을 덮고 메뉴가 그대로 보여
@@ -258,6 +352,13 @@
     lastContent = contentStr;
     lastTabScreen = tabScreenNow;
 
+    /* 다시 그리기 직전의 포커스·커서·스크롤·아직 저장 전인 글자를 들고 있다가, 그린 뒤 되삐린다.
+       사용자가 방금 고친 칸이 있으면 먼저 상태에 담아 둔다 — 자동 저장이 아직 돌지 않았는데
+       화면이 다시 그려지면 방금 쓴 글자가 사라지기 때문이다.
+       (프로그램이 채운 값·다른 사람이 고친 값을 덮어쓰지 않도록, 손대지 않은 칸은 건드리지 않는다) */
+    if (sameRoute && dirtyDocFields.size && U.qs(LIVE_EDITOR)) saveDocNow();
+    const keepEdit = sameRoute ? captureEditing() : null;
+
     if (isAuthScreen) {
       document.body.classList.add("auth-mode");
       app.className = "auth-shell";
@@ -269,6 +370,10 @@
       S.shell.render(content, { active: route.name === "home" ? "home" : active, tabScreen, animate: !sameRoute });
       document.body.classList.toggle("subbar-mode", !tabScreen);
     }
+    if (keepEdit) restoreEditing(keepEdit);
+
+    /* 자동 저장 때문에 편집기에서 그리지 않고 미뤄 둔 갱신이 있으면 이제 반영한다. */
+    S.app.pendingRefresh = false;
 
     document.title = `${TITLES[route.name] || "서울미술고등학교+"} · 서울미술고등학교 학생회`;
     document.body.dataset.appscreen = ["home", "community", "notices", "timetable", "teacher-home"].includes(route.name)
@@ -365,13 +470,16 @@
   S.app = {
     afterFns: [],
     after(fn) { S.app.afterFns.push(fn); },
+    /* 문서를 쓰는 동안 미뤄 둔 화면 갱신이 있는지 */
+    pendingRefresh: false,
     refresh({ focus } = {}) {
       const scrollY = window.scrollY;
       render();
       window.scrollTo({ top: scrollY, behavior: "auto" });
       if (focus) {
         const el = U.byId(focus);
-        if (el) {
+        /* 그리면서 포커스·커서를 이미 되살렸으면 건드리지 않는다(글 중간에서 커서가 끝으로 튀는 것 방지). */
+        if (el && document.activeElement !== el) {
           el.focus();
           if (el.setSelectionRange) {
             const len = el.value.length;
@@ -383,6 +491,21 @@
     go(path) { S.router.go(path); },
     render,
   };
+
+  /* 문서 편집 중 미뤄 둔 화면 갱신 — 입력칸에서 손을 뗐을 때(다른 칸으로 옮겨 가는 중일 수 있어
+     잠깐 기다렸다가) 커서가 편집기 밖으로 나갔으면 그때 한 번만 반영한다. */
+  let deferredFlushTimer = null;
+  function scheduleDeferredRefresh() {
+    if (deferredFlushTimer) clearTimeout(deferredFlushTimer);
+    deferredFlushTimer = setTimeout(() => {
+      deferredFlushTimer = null;
+      if (!S.app.pendingRefresh || editingDoc()) return;
+      S.app.pendingRefresh = false;
+      S.app.refresh();
+    }, 500);
+  }
+  document.addEventListener("focusout", () => { if (S.app.pendingRefresh) scheduleDeferredRefresh(); });
+  document.addEventListener("click", () => { if (S.app.pendingRefresh) scheduleDeferredRefresh(); });
 
   /* ============================================================
      액션
@@ -563,6 +686,7 @@
     UI.toast("표(.csv)로 내려받았어요");
   };
   A["sports-report-review"] = (arg) => {
+    if (!store.canDecideDocs()) return UI.toast("서류 결재(승인·수정 요청·반려)는 선생님만 할 수 있어요. 검토 의견은 남길 수 있어요.", "warn");
     const rep = store.sportsReport(arg);
     if (!rep) return;
     UI.modal({
@@ -583,6 +707,7 @@
     });
   };
   A["sports-report-review-save"] = (arg) => {
+    if (!store.canDecideDocs()) return UI.toast("서류 결재(승인·수정 요청·반려)는 선생님만 할 수 있어요. 검토 의견은 남길 수 있어요.", "warn");
     const [id, decision] = String(arg).split("|");
     const text = (U.byId("srepReviewText")?.value || "").trim();
     /* 수정 요청일 때만 피드백을 필수로 — 승인은 바로 된다. */
@@ -2975,6 +3100,7 @@
     });
   };
   A["order-review"] = (arg) => {
+    if (!store.canDecideDocs()) return UI.toast("서류 결재(승인·수정 요청·반려)는 선생님만 할 수 있어요. 검토 의견은 남길 수 있어요.", "warn");
     const [id, preset] = String(arg).split("|");
     const rep = store.orderReport(id);
     if (!rep) return;
@@ -3018,6 +3144,7 @@
     });
   };
   A["order-review-save"] = (arg) => {
+    if (!store.canDecideDocs()) return UI.toast("서류 결재(승인·수정 요청·반려)는 선생님만 할 수 있어요. 검토 의견은 남길 수 있어요.", "warn");
     const [id, decision] = String(arg).split("|");
     const text = (U.byId("orderReviewText")?.value || "").trim();
     if (decision !== "approved" && !text) return UI.toast("수정 요청에는 피드백을 남겨 주세요", "warn");
@@ -3238,6 +3365,7 @@
   /* 기획안 → 예산안은 기획안 화면에서 만들지 않는다. 예산안은 총무부 화면 위쪽의
      “연결할 기획안”에서 고르고, 그 자리에서 행사명이 채워진다(proposal-make-budget 은 없앰). */
   A["proposal-review"] = (arg) => {
+    if (!store.canDecideDocs()) return UI.toast("서류 결재(승인·수정 요청·반려)는 선생님만 할 수 있어요. 검토 의견은 남길 수 있어요.", "warn");
     const [id, preset] = String(arg).split("|");
     const p = store.proposal(id);
     if (!p) return;
@@ -3259,6 +3387,7 @@
     });
   };
   A["proposal-review-save"] = (arg) => {
+    if (!store.canDecideDocs()) return UI.toast("서류 결재(승인·수정 요청·반려)는 선생님만 할 수 있어요. 검토 의견은 남길 수 있어요.", "warn");
     const [id, decision] = String(arg).split("|");
     const text = U.byId("reviewText")?.value.trim() || "";
     /* 수정 요청은 무엇을 고쳐야 하는지 꼭 남기게 하고, 승인은 의견 없이도 바로 된다. */
@@ -4674,6 +4803,7 @@
     } else {
       store.save();
     }
+    dirtyDocFields.clear();   /* 고친 칸이 모두 상태에 들어갔다 */
     paintSaveState("saved");
     return true;
   }
@@ -4971,6 +5101,8 @@
       el.hasAttribute?.("data-sro") || el.hasAttribute?.("data-sre") ||
       el.id === "srDate" || el.id === "srEnd"
     ) {
+      const k = fieldKey(el);
+      if (k) dirtyDocFields.add(k);
       touchDocSave();
     }
   });

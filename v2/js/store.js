@@ -332,6 +332,15 @@
       if (!me || me.status !== "approved" || this.isReadOnly()) return false;
       return this.canViewAll();
     },
+    /* 서류 결재(승인 · 수정 요청 · 반려) — 선생님만.
+       기획안 · 예산안 · 포스터 · 체육대회 보고서가 모두 이 한 기준을 쓴다.
+       학생회(회장단·부장단)는 문서를 보고 검토 의견을 남길 수는 있지만 결재는 하지 않는다.
+       화면에서 버튼을 감추는 것과 별개로, 저장 직전에도 이 기준으로 한 번 더 막는다. */
+    canDecideDocs() {
+      const me = this.me();
+      if (!me || me.status !== "approved" || me.transferred) return false;
+      return me.role === "teacher" && !this.isReadOnly();
+    },
     /* 게시판 신고·숨김 검토 — 인권부 · 전교회장 · 선생님 */
     canModerate() {
       const me = this.me();
@@ -1794,6 +1803,7 @@
       return rep;
     },
     reviewOrderReport(id, decision, text = "") {
+      if (!this.canDecideDocs()) return null;   /* 결재는 선생님만 */
       const rep = this.orderReport(id);
       if (!rep) return null;
       rep.status = decision === "approved" ? "approved" : "revision";
@@ -1994,6 +2004,7 @@
       return rep;
     },
     reviewSportsReport(id, decision, text = "") {
+      if (!this.canDecideDocs()) return null;   /* 결재는 선생님만 */
       const rep = this.sportsReport(id);
       if (!rep) return null;
       rep.status = decision === "approved" ? "approved" : "revision";
@@ -2120,12 +2131,13 @@
       this.save();
       return p;
     },
-    /* 포스터 승인·반려는 선생님 전용 (부장단 승인 = 가입·부서 승인과 분리) */
+    /* 포스터 승인·반려는 선생님 전용 (부장단 승인 = 가입·부서 승인과 분리)
+       — 기획안·예산안·체육 보고서와 같은 기준(canDecideDocs)을 쓴다. */
     canReviewPoster() {
-      const me = this.me();
-      return !!me && me.status === "approved" && me.role === "teacher" && !this.isReadOnly();
+      return this.canDecideDocs();
     },
     reviewPoster(id, ok, note = "") {
+      if (!this.canDecideDocs()) return null;
       const p = this.poster(id);
       if (!p) return null;
       p.status = ok ? "approved" : "rejected";
@@ -2274,6 +2286,7 @@
       return true;
     },
     reviewProposal(id, decision, text) {
+      if (!this.canDecideDocs()) return null;   /* 결재는 선생님만 */
       const p = this.proposal(id);
       if (!p) return;
       p.status = decision === "approved" ? "approved" : "revision";

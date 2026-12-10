@@ -51,7 +51,6 @@
   let refreshFn = () => {};
   let mirror = {};        /* k → 마지막으로 Firestore와 맞춘 값(JSON) */
   let raws = {};          /* k → 마지막으로 Firestore와 맞춘 원본 */
-  let lastWrite = {};     /* k → 마지막 쓰기 시각 */
   let unsubs = [];
   let saveTimer = null;
   let saving = false;
@@ -168,6 +167,36 @@
   }
   const clone = (v) => (v === undefined ? undefined : JSON.parse(JSON.stringify(v ?? null)));
   const jstr = (v) => JSON.stringify(v === undefined ? null : v);
+
+  /* ── “내용이 같은가”를 보는 표준 문자열 ─────────────────
+     Firestore 는 목록을 문서 ID 순으로 돌려주므로, 우리가 저장한 순서(새 기획안이 맨 위 등)와
+     달라도 같은 내용이다. 예전에는 이 순서 차이를 "데이터가 바뀌었다"로 보고 화면 전체를 다시
+     그려서, 자동 저장이 나갈 때마다(내 쓰기가 그대로 되돌아온 에코 스냅샷) 쓰던 칸의 커서가
+     튕기고 새로고침처럼 보였다. 그래서 비교는 이 표준 문자열로 한다.
+       · 배열 안의 항목이 모두 id 를 가지면 id 순으로 맞춘 뒤 비교(순서는 상관없음)
+       · 객체 키는 이름순으로 맞춘다 · undefined·NaN 은 null 로 본다(Firestore 가 저장하지 못하는 값) */
+  function cstr(v) {
+    const walk = (x) => {
+      if (Array.isArray(x)) {
+        const arr = x.map(walk);
+        if (x.length && x.every((it) => it && typeof it === "object" && !Array.isArray(it) && it.id != null)) {
+          arr.sort((a, b) => String(a.id).localeCompare(String(b.id)));
+        }
+        return arr;
+      }
+      if (x && typeof x === "object") {
+        const out = {};
+        Object.keys(x).sort().forEach((k) => {
+          /* Firestore 는 undefined 를 저장하지 못해 그 키가 아예 없다(clean 과 같은 기준). */
+          if (x[k] !== undefined) out[k] = walk(x[k]);
+        });
+        return out;
+      }
+      if (typeof x === "number" && !Number.isFinite(x)) return null;
+      return x === undefined ? null : x;
+    };
+    return JSON.stringify(walk(v === undefined ? null : v));
+  }
 
   function entryValue(e) {
     if (e.kind === "profile") {
@@ -349,7 +378,7 @@
         if (snap.exists()) {
           const v = docValue(e, snap.data());
           applyEntryValue(e, v);
-          mirror[e.k] = jstr(entryValue(e));
+          mirror[e.k] = cstr(v);
           raws[e.k] = clone(v);
         }
         return;
@@ -357,7 +386,7 @@
       const snap = await FB.api.getDocs(colRef(e));
       const v = snapshotValue(e, snap.docs);
       applyEntryValue(e, v);
-      mirror[e.k] = jstr(v);
+      mirror[e.k] = cstr(v);
       raws[e.k] = clone(v);
     } catch (err) {
       noteDenied(e, err);
@@ -374,8 +403,10 @@
       } else {
         v = snapshotValue(e, snap.docs);
       }
-      const json = jstr(e.kind === "doc" || e.kind === "profile" ? (v === undefined ? null : v) : v);
-      if (lastWrite[e.k] && Date.now() - lastWrite[e.k] < 4000 && json === mirror[e.k]) return;
+      const json = cstr(v);
+      /* 내용이 그대로면(내 저장이 되돌아온 에코 · 목록 순서만 다른 경우) 상태도 화면도 건드리지 않는다.
+         여기서 applyEntryValue·refresh 를 하면 입력 중인 칸의 커서·스크롤이 끊긴다. */
+      if (json === mirror[e.k]) return;
       applyEntryValue(e, v);
       mirror[e.k] = json;
       raws[e.k] = clone(v);
@@ -441,7 +472,7 @@
         if (!canRead(e)) continue;
         const val = entryValue(e);
         if (val === undefined) continue;
-        const json = jstr(val);
+        const json = cstr(val);
         if (json === mirror[e.k]) continue;
         try {
           await pushEntry(e, val);
@@ -467,14 +498,12 @@
       const data = Array.isArray(val) ? { items: val } : val;
       ops.push((b) => b.set(FB.api.doc(FB.fs, e.col, e.docId), clean(data), { merge: false }));
       await commit(ops);
-      mirror[e.k] = jstr(entryValue(e));
-      lastWrite[e.k] = Date.now();
+      mirror[e.k] = cstr(data);
       return;
     }
     if (e.kind === "profile") {
       await FB.api.setDoc(FB.api.doc(FB.fs, e.col, user.uid), clean(val), { merge: false });
-      mirror[e.k] = jstr(entryValue(e));
-      lastWrite[e.k] = Date.now();
+      mirror[e.k] = cstr(val);
       return;
     }
     if (e.kind === "list") {
@@ -488,7 +517,7 @@
         if (!id) return;
         nowMap[id] = item;
         const before = prevMap[id];
-        if (!before || jstr(before) !== jstr(item)) {
+        if (!before || cstr(before) !== cstr(item)) {
           ops.push((b) => b.set(FB.api.doc(FB.fs, e.col, id), clean(item), { merge: false }));
         }
       });
@@ -496,16 +525,15 @@
         if (!nowMap[id]) ops.push((b) => b.delete(FB.api.doc(FB.fs, e.col, id)));
       });
       await commit(ops);
-      mirror[e.k] = jstr(val);
+      mirror[e.k] = cstr(val);
       raws[e.k] = clone(val);
-      lastWrite[e.k] = Date.now();
       return;
     }
     if (e.kind === "map") {
       const map = val && typeof val === "object" ? val : {};
       const prev = raws[e.k] && typeof raws[e.k] === "object" ? raws[e.k] : {};
       Object.keys(map).forEach((key) => {
-        if (jstr(prev[key]) !== jstr(map[key])) {
+        if (cstr(prev[key]) !== cstr(map[key])) {
           ops.push((b) => b.set(FB.api.doc(FB.fs, e.col, key), clean({ value: map[key] }), { merge: false }));
         }
       });
@@ -513,9 +541,8 @@
         if (!(key in map)) ops.push((b) => b.delete(FB.api.doc(FB.fs, e.col, key)));
       });
       await commit(ops);
-      mirror[e.k] = jstr(val);
+      mirror[e.k] = cstr(val);
       raws[e.k] = clone(val);
-      lastWrite[e.k] = Date.now();
       return;
     }
     if (e.kind === "msgs") {
@@ -528,7 +555,7 @@
           const id = ch + "__" + m.id;
           seen[id] = true;
           const before = (prev[ch] || []).find((x) => x && x.id === m.id);
-          if (!before || jstr(before) !== jstr(m)) {
+          if (!before || cstr(before) !== cstr(m)) {
             ops.push((b) => b.set(FB.api.doc(FB.fs, e.col, id), clean(Object.assign({ channelId: ch }, m)), { merge: false }));
           }
         });
@@ -541,9 +568,8 @@
         });
       });
       await commit(ops);
-      mirror[e.k] = jstr(val);
+      mirror[e.k] = cstr(val);
       raws[e.k] = clone(val);
-      lastWrite[e.k] = Date.now();
     }
   }
 
@@ -642,7 +668,6 @@
     if (!Object.keys(patch).length) return;
     try {
       await FB.api.setDoc(FB.api.doc(FB.fs, e.col, e.docId), { lunch: clean(patch) }, { merge: true });
-      lastWrite[e.k] = Date.now();
       console.info("[SGMS] 급식선도 설정을 새 기준으로 맞춤:", Object.keys(patch).join(", "));
     } catch (err) {
       /* 권한이 없거나 연결이 끊겼어도 화면은 이미 새 기준이라 넘어간다. */
@@ -890,7 +915,7 @@
       appState.users = [rec, ...(appState.users || [])];
     }
     appState.session = { userId: user.uid };
-    mirror.users = jstr(appState.users);
+    mirror.users = cstr(appState.users);
     raws.users = clone(appState.users);
     scheduleRefresh();
     return (appState.users || []).find((u) => u.id === user.uid) || rec;
@@ -913,7 +938,7 @@
     const row = (appState.users || []).find((u) => u.id === user.uid);
     if (row) Object.assign(row, body);
     /* 방금 쓴 값은 이미 Firestore에 있으니, 다음 저장(flush)이 같은 문서를 다시 쓰지 않게 맞춰 둔다. */
-    if (mirror.users !== undefined) mirror.users = jstr(appState.users);
+    if (mirror.users !== undefined) mirror.users = cstr(appState.users);
     raws.users = clone(appState.users);
     return { ok: true };
   }
@@ -942,7 +967,7 @@
       await FB.api.setDoc(ref, { [PUSH_FIELD]: trimmed }, { merge: true });
       const row = (appState.users || []).find((u) => u.id === user.uid);
       if (row) row.pushSubs = trimmed;
-      mirror.users = jstr(appState.users);
+      mirror.users = cstr(appState.users);
       return { ok: true, count: trimmed.length };
     } catch (err) {
       return { ok: false, code: (err && err.code) || "write-failed", message: (err && err.message) || String(err) };
@@ -960,7 +985,7 @@
       await FB.api.setDoc(ref, { [PUSH_FIELD]: next }, { merge: true });
       const row = (appState.users || []).find((u) => u.id === user.uid);
       if (row) row.pushSubs = next;
-      mirror.users = jstr(appState.users);
+      mirror.users = cstr(appState.users);
       return { ok: true, count: next.length };
     } catch (err) {
       return { ok: false, code: (err && err.code) || "write-failed", message: (err && err.message) || String(err) };
@@ -1018,6 +1043,10 @@
     isFounderAuth,
 
     onChange(cb) { if (typeof cb === "function") changeCbs.push(cb); },
+
+    /* 두 값이 “같은 내용”인지 — 목록 순서·객체 키 순서는 무시하고 본다.
+       (Firestore 에코로 화면을 다시 그릴지 판단하는 기준과 같은 함수. 진단·시험용) */
+    sameValue(a, b) { return cstr(a) === cstr(b); },
 
     /* 로그인 상태 표시용 */
     account() {
@@ -3359,6 +3388,15 @@
       if (!me || me.status !== "approved" || this.isReadOnly()) return false;
       return this.canViewAll();
     },
+    /* 서류 결재(승인 · 수정 요청 · 반려) — 선생님만.
+       기획안 · 예산안 · 포스터 · 체육대회 보고서가 모두 이 한 기준을 쓴다.
+       학생회(회장단·부장단)는 문서를 보고 검토 의견을 남길 수는 있지만 결재는 하지 않는다.
+       화면에서 버튼을 감추는 것과 별개로, 저장 직전에도 이 기준으로 한 번 더 막는다. */
+    canDecideDocs() {
+      const me = this.me();
+      if (!me || me.status !== "approved" || me.transferred) return false;
+      return me.role === "teacher" && !this.isReadOnly();
+    },
     /* 게시판 신고·숨김 검토 — 인권부 · 전교회장 · 선생님 */
     canModerate() {
       const me = this.me();
@@ -4821,6 +4859,7 @@
       return rep;
     },
     reviewOrderReport(id, decision, text = "") {
+      if (!this.canDecideDocs()) return null;   /* 결재는 선생님만 */
       const rep = this.orderReport(id);
       if (!rep) return null;
       rep.status = decision === "approved" ? "approved" : "revision";
@@ -5021,6 +5060,7 @@
       return rep;
     },
     reviewSportsReport(id, decision, text = "") {
+      if (!this.canDecideDocs()) return null;   /* 결재는 선생님만 */
       const rep = this.sportsReport(id);
       if (!rep) return null;
       rep.status = decision === "approved" ? "approved" : "revision";
@@ -5147,12 +5187,13 @@
       this.save();
       return p;
     },
-    /* 포스터 승인·반려는 선생님 전용 (부장단 승인 = 가입·부서 승인과 분리) */
+    /* 포스터 승인·반려는 선생님 전용 (부장단 승인 = 가입·부서 승인과 분리)
+       — 기획안·예산안·체육 보고서와 같은 기준(canDecideDocs)을 쓴다. */
     canReviewPoster() {
-      const me = this.me();
-      return !!me && me.status === "approved" && me.role === "teacher" && !this.isReadOnly();
+      return this.canDecideDocs();
     },
     reviewPoster(id, ok, note = "") {
+      if (!this.canDecideDocs()) return null;
       const p = this.poster(id);
       if (!p) return null;
       p.status = ok ? "approved" : "rejected";
@@ -5301,6 +5342,7 @@
       return true;
     },
     reviewProposal(id, decision, text) {
+      if (!this.canDecideDocs()) return null;   /* 결재는 선생님만 */
       const p = this.proposal(id);
       if (!p) return;
       p.status = decision === "approved" ? "approved" : "revision";
@@ -11317,9 +11359,11 @@
           <span class="grow"></span>
           <button class="btn btn-secondary btn-sm" data-action="proposal-doc" data-arg="${p.id}">${icon("download")} 파일 저장</button>
           <button class="btn btn-secondary btn-sm" data-action="doc-print-sheet" data-arg="proposal|${p.id}">${icon("file")} 인쇄 / PDF</button>
-          ${p.status === "submitted" ? h`
-            <button class="btn btn-secondary btn-sm" data-action="proposal-review" data-arg="${p.id}|revision">수정 요청</button>
-            <button class="btn btn-sm" data-action="proposal-review" data-arg="${p.id}|approved">승인</button>`
+          ${p.status === "submitted"
+            ? (store.canDecideDocs()
+              ? h`<button class="btn btn-secondary btn-sm" data-action="proposal-review" data-arg="${p.id}|revision">수정 요청</button>
+                  <button class="btn btn-sm" data-action="proposal-review" data-arg="${p.id}|approved">승인</button>`
+              : h`<span class="badge badge-info">선생님 결재 대기</span>`)
             : p.status === "draft" ? ""
             : h`<span class="badge badge-neutral">처리 완료</span>`}
         </div>
@@ -11371,9 +11415,11 @@
           <span class="grow"></span>
           <button class="btn btn-secondary btn-sm" data-action="order-csv" data-arg="${rep.id}">${icon("download")} 엑셀 (CSV)</button>
           <button class="btn btn-secondary btn-sm" data-action="doc-print-sheet" data-arg="order|${rep.id}">${icon("file")} 인쇄 / PDF</button>
-          ${st === "submitted" ? h`
-            <button class="btn btn-secondary btn-sm" data-action="order-review" data-arg="${rep.id}|revision">수정 요청</button>
-            <button class="btn btn-sm" data-action="order-review" data-arg="${rep.id}|approved">승인</button>`
+          ${st === "submitted"
+            ? (store.canDecideDocs()
+              ? h`<button class="btn btn-secondary btn-sm" data-action="order-review" data-arg="${rep.id}|revision">수정 요청</button>
+                  <button class="btn btn-sm" data-action="order-review" data-arg="${rep.id}|approved">승인</button>`
+              : h`<span class="badge badge-info">선생님 결재 대기</span>`)
             : st === "draft" ? ""
             : h`<span class="badge badge-neutral">처리 완료</span>`}
         </div>
@@ -11413,7 +11459,8 @@
           <button class="btn btn-secondary btn-sm" data-action="sports-report-html" data-arg="${r.id}">${icon("download")} 파일 저장</button>
           <button class="btn btn-secondary btn-sm" data-action="doc-print-sheet" data-arg="sports|${r.id}">${icon("file")} 인쇄 / PDF</button>
           <button class="btn btn-secondary btn-sm" data-action="sports-report-open" data-arg="${r.id}">보고서 보기</button>
-          ${waiting ? h`<button class="btn btn-sm" data-action="sports-report-review" data-arg="${r.id}">검토</button>` : ""}
+          ${waiting && store.canDecideDocs() ? h`<button class="btn btn-sm" data-action="sports-report-review" data-arg="${r.id}">검토</button>` : ""}
+          ${waiting && !store.canDecideDocs() ? h`<span class="badge badge-info">선생님 결재 대기</span>` : ""}
         </div>
       </div>`;
   }
@@ -11522,6 +11569,7 @@
           <section class="card card-pad">
             <div class="kicker">결재 처리 기준</div>
             <ul class="rule-list mt-8">
+              <li>결재(승인 · 수정 요청 · 반려)는 <b>선생님만</b> 할 수 있어요</li>
               <li>안전 인원과 우천 대비가 적혀 있는지 확인</li>
               <li>예산이 배정 범위 안에 있는지, 품목·수량이 맞는지 확인</li>
               <li>수정 요청 시 <b>구체적인 항목</b>을 적어 주세요</li>
@@ -17498,7 +17546,7 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
                 ? h`<span class="badge badge-warn">수정 요청</span>`
                 : h`<span class="badge badge-info">검토 대기</span>`}
             <a class="btn btn-secondary btn-sm" href="#/dept/planning/${p.id}">보기</a>
-            ${withAction && editable ? h`<button class="btn btn-sm" data-action="proposal-review" data-arg="${p.id}|approved">결재</button>` : ""}
+            ${withAction && editable && store.canDecideDocs() ? h`<button class="btn btn-sm" data-action="proposal-review" data-arg="${p.id}|approved">결재</button>` : ""}
           </div>
         </div>`;
     };
@@ -17707,6 +17755,91 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
   let lastContent = null;
   let lastTabScreen = null;
 
+  /* ── 쓰던 칸을 지키는 장치 ─────────────────────────────────
+     자동 저장·Firestore 에코 스냅샷이 올 때마다 화면을 통째로 다시 그리면
+     쓰던 칸의 포커스·커서·스크롤이 끈겨 “새로고침된 것처럼” 느꼈다.
+     ① 문서 편집기(.srep-editor) 안에 커서가 있는 동안은 아예 다시 그리지 않고
+        미뤄 두었다가, 입력칸에서 손을 뗐을 때 한 번만 반영한다.
+     ② 그래도 다시 그려야 할 때는 포커스·선택 영역·내부 스크롤·아직 저장 전인 글자를
+        그대로 되삐린다. */
+  const LIVE_EDITOR = ".srep-editor";
+  /* 사용자가 직접 고친 칸 — 화면을 다시 그릴 때 이 칸의 글자만 되살린다.
+     (다른 사람이 바꾼 값이나 프로그램이 채운 값은 그대로 새로 그려진 값을 쓴다) */
+  const dirtyDocFields = new Set();
+  const SCROLL_KEEP = ["#mainContent", ".content", ".srep-editor", ".orpt-rows", ".srep-preview", ".table-wrap"];
+
+  function focusedField() {
+    const el = document.activeElement;
+    if (!el || el === document.body || el === document.documentElement) return null;
+    const tag = String(el.tagName || "").toLowerCase();
+    if (tag !== "input" && tag !== "textarea" && !el.isContentEditable) return null;
+    return el;
+  }
+  /* 지금 커서가 문서 작성용 입력칸(기획안·예산안·체육 보고서) 안에 있는지 */
+  function editingDoc() {
+    const el = focusedField();
+    return el && el.closest ? el.closest(LIVE_EDITOR) : null;
+  }
+  /* 다시 그린 뒤 같은 칸을 찾기 위한 열쇠 — id, 없으면 자동 저장 칸의 data-* 속성 */
+  function fieldKey(el) {
+    if (!el) return null;
+    if (el.id) return "#" + el.id;
+    const attrs = ["data-pf", "data-sr", "data-sro", "data-sre", "data-or"];
+    for (let i = 0; i < attrs.length; i += 1) {
+      const v = el.getAttribute && el.getAttribute(attrs[i]);
+      if (v != null) return "[" + attrs[i] + "=\"" + String(v).replace(/"/g, '\\"') + "\"]";
+    }
+    return null;
+  }
+  function captureEditing() {
+    const cap = { key: null, sel: null, values: [], scroll: [] };
+    const el = focusedField();
+    if (el) {
+      cap.key = fieldKey(el);
+      try { cap.sel = [el.selectionStart, el.selectionEnd, el.selectionDirection || "none"]; } catch (e) { cap.sel = null; }
+    }
+    /* 아직 저장 전인, 사용자가 직접 고친 칸의 글자를 들고 있다가 되살린다.
+       (화면이 다시 그려질 때 방금 쓴 글자를 읽어 버리는 것을 막는다) */
+    if (U.qs(LIVE_EDITOR) && dirtyDocFields.size) {
+      U.qsa("[data-pf], [data-sr], [data-sro], [data-sre], [data-or]").forEach((f) => {
+        const k = fieldKey(f);
+        if (k && dirtyDocFields.has(k)) cap.values.push([k, f.value]);
+      });
+    }
+    SCROLL_KEEP.forEach((sel) => {
+      const node = document.querySelector(sel);
+      if (node && (node.scrollTop || node.scrollLeft)) cap.scroll.push([sel, node.scrollTop, node.scrollLeft]);
+    });
+    return cap;
+  }
+  function restoreEditing(cap) {
+    if (!cap) return;
+    cap.values.forEach(([key, val]) => {
+      const node = document.querySelector(key);
+      if (node && node.value !== val) {
+        node.value = val;
+        /* 미리보기·합계는 다시 그리기 전 값으로 돌아가 있으므로 방금 되삐린 값으로 맞춘다.
+           (입력 처리기를 그대로 쓰되, 저장은 다음 자동 저장에 맡긴다) */
+        node.dispatchEvent(new Event("input", { bubbles: true }));
+      }
+    });
+    if (cap.key) {
+      const el = document.querySelector(cap.key);
+      if (el) {
+        if (document.activeElement !== el) {
+          try { el.focus({ preventScroll: true }); } catch (e) { try { el.focus(); } catch (e2) { /* 무시 */ } }
+        }
+        if (cap.sel && el.setSelectionRange) {
+          try { el.setSelectionRange(cap.sel[0], cap.sel[1], cap.sel[2]); } catch (e) { /* 무시 */ }
+        }
+      }
+    }
+    cap.scroll.forEach(([sel, top, left]) => {
+      const node = document.querySelector(sel);
+      if (node) { node.scrollTop = top; node.scrollLeft = left; }
+    });
+  }
+
   function viewFor(route) {
     if (route.name === "login" || route.name === "welcome") return S.views.auth();
     if (route.name === "pending") return S.views.pendingScreen();
@@ -17751,6 +17884,15 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
     const isAuthScreen = ["login", "welcome", "pending"].includes(route.name);
     const scrollY = window.scrollY;
     const sameRoute = lastRouteRaw === route.raw;
+
+    /* 문서를 쓰는 중이면(칸 안에 커서가 있으면) 화면을 다시 그리지 않는다.
+       자동 저장과 그 저장이 Firestore에서 되돌아오는 에코가 오면 화면이 통째로 다시 그려져
+       쓰던 칸이 풀리고 커서가 처음으로 돌아가는(“새로고침처럼 튀는”) 원인이었다.
+       미뤄 둔 갱신은 입력칸에서 손을 떼면(focusout) 한 번만 반영한다. */
+    if (sameRoute && editingDoc()) {
+      S.app.pendingRefresh = true;
+      return;
+    }
 
     /* 모바일 드로어(사이드바)에서 다른 메뉴를 골랐으면 드로어를 닫는다.
        열어 둔 채로 다음 화면을 그리면 어두운 스크림이 화면을 덮고 메뉴가 그대로 보여
@@ -17898,6 +18040,13 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
     lastContent = contentStr;
     lastTabScreen = tabScreenNow;
 
+    /* 다시 그리기 직전의 포커스·커서·스크롤·아직 저장 전인 글자를 들고 있다가, 그린 뒤 되삐린다.
+       사용자가 방금 고친 칸이 있으면 먼저 상태에 담아 둔다 — 자동 저장이 아직 돌지 않았는데
+       화면이 다시 그려지면 방금 쓴 글자가 사라지기 때문이다.
+       (프로그램이 채운 값·다른 사람이 고친 값을 덮어쓰지 않도록, 손대지 않은 칸은 건드리지 않는다) */
+    if (sameRoute && dirtyDocFields.size && U.qs(LIVE_EDITOR)) saveDocNow();
+    const keepEdit = sameRoute ? captureEditing() : null;
+
     if (isAuthScreen) {
       document.body.classList.add("auth-mode");
       app.className = "auth-shell";
@@ -17909,6 +18058,10 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
       S.shell.render(content, { active: route.name === "home" ? "home" : active, tabScreen, animate: !sameRoute });
       document.body.classList.toggle("subbar-mode", !tabScreen);
     }
+    if (keepEdit) restoreEditing(keepEdit);
+
+    /* 자동 저장 때문에 편집기에서 그리지 않고 미뤄 둔 갱신이 있으면 이제 반영한다. */
+    S.app.pendingRefresh = false;
 
     document.title = `${TITLES[route.name] || "서울미술고등학교+"} · 서울미술고등학교 학생회`;
     document.body.dataset.appscreen = ["home", "community", "notices", "timetable", "teacher-home"].includes(route.name)
@@ -18005,13 +18158,16 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
   S.app = {
     afterFns: [],
     after(fn) { S.app.afterFns.push(fn); },
+    /* 문서를 쓰는 동안 미뤄 둔 화면 갱신이 있는지 */
+    pendingRefresh: false,
     refresh({ focus } = {}) {
       const scrollY = window.scrollY;
       render();
       window.scrollTo({ top: scrollY, behavior: "auto" });
       if (focus) {
         const el = U.byId(focus);
-        if (el) {
+        /* 그리면서 포커스·커서를 이미 되살렸으면 건드리지 않는다(글 중간에서 커서가 끝으로 튀는 것 방지). */
+        if (el && document.activeElement !== el) {
           el.focus();
           if (el.setSelectionRange) {
             const len = el.value.length;
@@ -18023,6 +18179,21 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
     go(path) { S.router.go(path); },
     render,
   };
+
+  /* 문서 편집 중 미뤄 둔 화면 갱신 — 입력칸에서 손을 뗐을 때(다른 칸으로 옮겨 가는 중일 수 있어
+     잠깐 기다렸다가) 커서가 편집기 밖으로 나갔으면 그때 한 번만 반영한다. */
+  let deferredFlushTimer = null;
+  function scheduleDeferredRefresh() {
+    if (deferredFlushTimer) clearTimeout(deferredFlushTimer);
+    deferredFlushTimer = setTimeout(() => {
+      deferredFlushTimer = null;
+      if (!S.app.pendingRefresh || editingDoc()) return;
+      S.app.pendingRefresh = false;
+      S.app.refresh();
+    }, 500);
+  }
+  document.addEventListener("focusout", () => { if (S.app.pendingRefresh) scheduleDeferredRefresh(); });
+  document.addEventListener("click", () => { if (S.app.pendingRefresh) scheduleDeferredRefresh(); });
 
   /* ============================================================
      액션
@@ -18203,6 +18374,7 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
     UI.toast("표(.csv)로 내려받았어요");
   };
   A["sports-report-review"] = (arg) => {
+    if (!store.canDecideDocs()) return UI.toast("서류 결재(승인·수정 요청·반려)는 선생님만 할 수 있어요. 검토 의견은 남길 수 있어요.", "warn");
     const rep = store.sportsReport(arg);
     if (!rep) return;
     UI.modal({
@@ -18223,6 +18395,7 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
     });
   };
   A["sports-report-review-save"] = (arg) => {
+    if (!store.canDecideDocs()) return UI.toast("서류 결재(승인·수정 요청·반려)는 선생님만 할 수 있어요. 검토 의견은 남길 수 있어요.", "warn");
     const [id, decision] = String(arg).split("|");
     const text = (U.byId("srepReviewText")?.value || "").trim();
     /* 수정 요청일 때만 피드백을 필수로 — 승인은 바로 된다. */
@@ -20615,6 +20788,7 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
     });
   };
   A["order-review"] = (arg) => {
+    if (!store.canDecideDocs()) return UI.toast("서류 결재(승인·수정 요청·반려)는 선생님만 할 수 있어요. 검토 의견은 남길 수 있어요.", "warn");
     const [id, preset] = String(arg).split("|");
     const rep = store.orderReport(id);
     if (!rep) return;
@@ -20658,6 +20832,7 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
     });
   };
   A["order-review-save"] = (arg) => {
+    if (!store.canDecideDocs()) return UI.toast("서류 결재(승인·수정 요청·반려)는 선생님만 할 수 있어요. 검토 의견은 남길 수 있어요.", "warn");
     const [id, decision] = String(arg).split("|");
     const text = (U.byId("orderReviewText")?.value || "").trim();
     if (decision !== "approved" && !text) return UI.toast("수정 요청에는 피드백을 남겨 주세요", "warn");
@@ -20878,6 +21053,7 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
   /* 기획안 → 예산안은 기획안 화면에서 만들지 않는다. 예산안은 총무부 화면 위쪽의
      “연결할 기획안”에서 고르고, 그 자리에서 행사명이 채워진다(proposal-make-budget 은 없앰). */
   A["proposal-review"] = (arg) => {
+    if (!store.canDecideDocs()) return UI.toast("서류 결재(승인·수정 요청·반려)는 선생님만 할 수 있어요. 검토 의견은 남길 수 있어요.", "warn");
     const [id, preset] = String(arg).split("|");
     const p = store.proposal(id);
     if (!p) return;
@@ -20899,6 +21075,7 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
     });
   };
   A["proposal-review-save"] = (arg) => {
+    if (!store.canDecideDocs()) return UI.toast("서류 결재(승인·수정 요청·반려)는 선생님만 할 수 있어요. 검토 의견은 남길 수 있어요.", "warn");
     const [id, decision] = String(arg).split("|");
     const text = U.byId("reviewText")?.value.trim() || "";
     /* 수정 요청은 무엇을 고쳐야 하는지 꼭 남기게 하고, 승인은 의견 없이도 바로 된다. */
@@ -22314,6 +22491,7 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
     } else {
       store.save();
     }
+    dirtyDocFields.clear();   /* 고친 칸이 모두 상태에 들어갔다 */
     paintSaveState("saved");
     return true;
   }
@@ -22611,6 +22789,8 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
       el.hasAttribute?.("data-sro") || el.hasAttribute?.("data-sre") ||
       el.id === "srDate" || el.id === "srEnd"
     ) {
+      const k = fieldKey(el);
+      if (k) dirtyDocFields.add(k);
       touchDocSave();
     }
   });

@@ -296,7 +296,7 @@
                 ? h`<span class="badge badge-warn">수정 요청</span>`
                 : h`<span class="badge badge-info">검토 대기</span>`}
             <a class="btn btn-secondary btn-sm" href="#/dept/planning/${p.id}">보기</a>
-            ${withAction && editable ? h`<button class="btn btn-sm" data-action="proposal-review" data-arg="${p.id}|approved">결재</button>` : ""}
+            ${withAction && editable && store.canDecideDocs() ? h`<button class="btn btn-sm" data-action="proposal-review" data-arg="${p.id}|approved">결재</button>` : ""}
           </div>
         </div>`;
     };

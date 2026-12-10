@@ -49,7 +49,6 @@
   let refreshFn = () => {};
   let mirror = {};        /* k → 마지막으로 Firestore와 맞춘 값(JSON) */
   let raws = {};          /* k → 마지막으로 Firestore와 맞춘 원본 */
-  let lastWrite = {};     /* k → 마지막 쓰기 시각 */
   let unsubs = [];
   let saveTimer = null;
   let saving = false;
@@ -166,6 +165,36 @@
   }
   const clone = (v) => (v === undefined ? undefined : JSON.parse(JSON.stringify(v ?? null)));
   const jstr = (v) => JSON.stringify(v === undefined ? null : v);
+
+  /* ── “내용이 같은가”를 보는 표준 문자열 ─────────────────
+     Firestore 는 목록을 문서 ID 순으로 돌려주므로, 우리가 저장한 순서(새 기획안이 맨 위 등)와
+     달라도 같은 내용이다. 예전에는 이 순서 차이를 "데이터가 바뀌었다"로 보고 화면 전체를 다시
+     그려서, 자동 저장이 나갈 때마다(내 쓰기가 그대로 되돌아온 에코 스냅샷) 쓰던 칸의 커서가
+     튕기고 새로고침처럼 보였다. 그래서 비교는 이 표준 문자열로 한다.
+       · 배열 안의 항목이 모두 id 를 가지면 id 순으로 맞춘 뒤 비교(순서는 상관없음)
+       · 객체 키는 이름순으로 맞춘다 · undefined·NaN 은 null 로 본다(Firestore 가 저장하지 못하는 값) */
+  function cstr(v) {
+    const walk = (x) => {
+      if (Array.isArray(x)) {
+        const arr = x.map(walk);
+        if (x.length && x.every((it) => it && typeof it === "object" && !Array.isArray(it) && it.id != null)) {
+          arr.sort((a, b) => String(a.id).localeCompare(String(b.id)));
+        }
+        return arr;
+      }
+      if (x && typeof x === "object") {
+        const out = {};
+        Object.keys(x).sort().forEach((k) => {
+          /* Firestore 는 undefined 를 저장하지 못해 그 키가 아예 없다(clean 과 같은 기준). */
+          if (x[k] !== undefined) out[k] = walk(x[k]);
+        });
+        return out;
+      }
+      if (typeof x === "number" && !Number.isFinite(x)) return null;
+      return x === undefined ? null : x;
+    };
+    return JSON.stringify(walk(v === undefined ? null : v));
+  }
 
   function entryValue(e) {
     if (e.kind === "profile") {
@@ -347,7 +376,7 @@
         if (snap.exists()) {
           const v = docValue(e, snap.data());
           applyEntryValue(e, v);
-          mirror[e.k] = jstr(entryValue(e));
+          mirror[e.k] = cstr(v);
           raws[e.k] = clone(v);
         }
         return;
@@ -355,7 +384,7 @@
       const snap = await FB.api.getDocs(colRef(e));
       const v = snapshotValue(e, snap.docs);
       applyEntryValue(e, v);
-      mirror[e.k] = jstr(v);
+      mirror[e.k] = cstr(v);
       raws[e.k] = clone(v);
     } catch (err) {
       noteDenied(e, err);
@@ -372,8 +401,10 @@
       } else {
         v = snapshotValue(e, snap.docs);
       }
-      const json = jstr(e.kind === "doc" || e.kind === "profile" ? (v === undefined ? null : v) : v);
-      if (lastWrite[e.k] && Date.now() - lastWrite[e.k] < 4000 && json === mirror[e.k]) return;
+      const json = cstr(v);
+      /* 내용이 그대로면(내 저장이 되돌아온 에코 · 목록 순서만 다른 경우) 상태도 화면도 건드리지 않는다.
+         여기서 applyEntryValue·refresh 를 하면 입력 중인 칸의 커서·스크롤이 끊긴다. */
+      if (json === mirror[e.k]) return;
       applyEntryValue(e, v);
       mirror[e.k] = json;
       raws[e.k] = clone(v);
@@ -439,7 +470,7 @@
         if (!canRead(e)) continue;
         const val = entryValue(e);
         if (val === undefined) continue;
-        const json = jstr(val);
+        const json = cstr(val);
         if (json === mirror[e.k]) continue;
         try {
           await pushEntry(e, val);
@@ -465,14 +496,12 @@
       const data = Array.isArray(val) ? { items: val } : val;
       ops.push((b) => b.set(FB.api.doc(FB.fs, e.col, e.docId), clean(data), { merge: false }));
       await commit(ops);
-      mirror[e.k] = jstr(entryValue(e));
-      lastWrite[e.k] = Date.now();
+      mirror[e.k] = cstr(data);
       return;
     }
     if (e.kind === "profile") {
       await FB.api.setDoc(FB.api.doc(FB.fs, e.col, user.uid), clean(val), { merge: false });
-      mirror[e.k] = jstr(entryValue(e));
-      lastWrite[e.k] = Date.now();
+      mirror[e.k] = cstr(val);
       return;
     }
     if (e.kind === "list") {
@@ -486,7 +515,7 @@
         if (!id) return;
         nowMap[id] = item;
         const before = prevMap[id];
-        if (!before || jstr(before) !== jstr(item)) {
+        if (!before || cstr(before) !== cstr(item)) {
           ops.push((b) => b.set(FB.api.doc(FB.fs, e.col, id), clean(item), { merge: false }));
         }
       });
@@ -494,16 +523,15 @@
         if (!nowMap[id]) ops.push((b) => b.delete(FB.api.doc(FB.fs, e.col, id)));
       });
       await commit(ops);
-      mirror[e.k] = jstr(val);
+      mirror[e.k] = cstr(val);
       raws[e.k] = clone(val);
-      lastWrite[e.k] = Date.now();
       return;
     }
     if (e.kind === "map") {
       const map = val && typeof val === "object" ? val : {};
       const prev = raws[e.k] && typeof raws[e.k] === "object" ? raws[e.k] : {};
       Object.keys(map).forEach((key) => {
-        if (jstr(prev[key]) !== jstr(map[key])) {
+        if (cstr(prev[key]) !== cstr(map[key])) {
           ops.push((b) => b.set(FB.api.doc(FB.fs, e.col, key), clean({ value: map[key] }), { merge: false }));
         }
       });
@@ -511,9 +539,8 @@
         if (!(key in map)) ops.push((b) => b.delete(FB.api.doc(FB.fs, e.col, key)));
       });
       await commit(ops);
-      mirror[e.k] = jstr(val);
+      mirror[e.k] = cstr(val);
       raws[e.k] = clone(val);
-      lastWrite[e.k] = Date.now();
       return;
     }
     if (e.kind === "msgs") {
@@ -526,7 +553,7 @@
           const id = ch + "__" + m.id;
           seen[id] = true;
           const before = (prev[ch] || []).find((x) => x && x.id === m.id);
-          if (!before || jstr(before) !== jstr(m)) {
+          if (!before || cstr(before) !== cstr(m)) {
             ops.push((b) => b.set(FB.api.doc(FB.fs, e.col, id), clean(Object.assign({ channelId: ch }, m)), { merge: false }));
           }
         });
@@ -539,9 +566,8 @@
         });
       });
       await commit(ops);
-      mirror[e.k] = jstr(val);
+      mirror[e.k] = cstr(val);
       raws[e.k] = clone(val);
-      lastWrite[e.k] = Date.now();
     }
   }
 
@@ -640,7 +666,6 @@
     if (!Object.keys(patch).length) return;
     try {
       await FB.api.setDoc(FB.api.doc(FB.fs, e.col, e.docId), { lunch: clean(patch) }, { merge: true });
-      lastWrite[e.k] = Date.now();
       console.info("[SGMS] 급식선도 설정을 새 기준으로 맞춤:", Object.keys(patch).join(", "));
     } catch (err) {
       /* 권한이 없거나 연결이 끊겼어도 화면은 이미 새 기준이라 넘어간다. */
@@ -888,7 +913,7 @@
       appState.users = [rec, ...(appState.users || [])];
     }
     appState.session = { userId: user.uid };
-    mirror.users = jstr(appState.users);
+    mirror.users = cstr(appState.users);
     raws.users = clone(appState.users);
     scheduleRefresh();
     return (appState.users || []).find((u) => u.id === user.uid) || rec;
@@ -911,7 +936,7 @@
     const row = (appState.users || []).find((u) => u.id === user.uid);
     if (row) Object.assign(row, body);
     /* 방금 쓴 값은 이미 Firestore에 있으니, 다음 저장(flush)이 같은 문서를 다시 쓰지 않게 맞춰 둔다. */
-    if (mirror.users !== undefined) mirror.users = jstr(appState.users);
+    if (mirror.users !== undefined) mirror.users = cstr(appState.users);
     raws.users = clone(appState.users);
     return { ok: true };
   }
@@ -940,7 +965,7 @@
       await FB.api.setDoc(ref, { [PUSH_FIELD]: trimmed }, { merge: true });
       const row = (appState.users || []).find((u) => u.id === user.uid);
       if (row) row.pushSubs = trimmed;
-      mirror.users = jstr(appState.users);
+      mirror.users = cstr(appState.users);
       return { ok: true, count: trimmed.length };
     } catch (err) {
       return { ok: false, code: (err && err.code) || "write-failed", message: (err && err.message) || String(err) };
@@ -958,7 +983,7 @@
       await FB.api.setDoc(ref, { [PUSH_FIELD]: next }, { merge: true });
       const row = (appState.users || []).find((u) => u.id === user.uid);
       if (row) row.pushSubs = next;
-      mirror.users = jstr(appState.users);
+      mirror.users = cstr(appState.users);
       return { ok: true, count: next.length };
     } catch (err) {
       return { ok: false, code: (err && err.code) || "write-failed", message: (err && err.message) || String(err) };
@@ -1016,6 +1041,10 @@
     isFounderAuth,
 
     onChange(cb) { if (typeof cb === "function") changeCbs.push(cb); },
+
+    /* 두 값이 “같은 내용”인지 — 목록 순서·객체 키 순서는 무시하고 본다.
+       (Firestore 에코로 화면을 다시 그릴지 판단하는 기준과 같은 함수. 진단·시험용) */
+    sameValue(a, b) { return cstr(a) === cstr(b); },
 
     /* 로그인 상태 표시용 */
     account() {

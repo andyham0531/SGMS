@@ -365,9 +365,11 @@
           <span class="grow"></span>
           <button class="btn btn-secondary btn-sm" data-action="proposal-doc" data-arg="${p.id}">${icon("download")} 파일 저장</button>
           <button class="btn btn-secondary btn-sm" data-action="doc-print-sheet" data-arg="proposal|${p.id}">${icon("file")} 인쇄 / PDF</button>
-          ${p.status === "submitted" ? h`
-            <button class="btn btn-secondary btn-sm" data-action="proposal-review" data-arg="${p.id}|revision">수정 요청</button>
-            <button class="btn btn-sm" data-action="proposal-review" data-arg="${p.id}|approved">승인</button>`
+          ${p.status === "submitted"
+            ? (store.canDecideDocs()
+              ? h`<button class="btn btn-secondary btn-sm" data-action="proposal-review" data-arg="${p.id}|revision">수정 요청</button>
+                  <button class="btn btn-sm" data-action="proposal-review" data-arg="${p.id}|approved">승인</button>`
+              : h`<span class="badge badge-info">선생님 결재 대기</span>`)
             : p.status === "draft" ? ""
             : h`<span class="badge badge-neutral">처리 완료</span>`}
         </div>
@@ -419,9 +421,11 @@
           <span class="grow"></span>
           <button class="btn btn-secondary btn-sm" data-action="order-csv" data-arg="${rep.id}">${icon("download")} 엑셀 (CSV)</button>
           <button class="btn btn-secondary btn-sm" data-action="doc-print-sheet" data-arg="order|${rep.id}">${icon("file")} 인쇄 / PDF</button>
-          ${st === "submitted" ? h`
-            <button class="btn btn-secondary btn-sm" data-action="order-review" data-arg="${rep.id}|revision">수정 요청</button>
-            <button class="btn btn-sm" data-action="order-review" data-arg="${rep.id}|approved">승인</button>`
+          ${st === "submitted"
+            ? (store.canDecideDocs()
+              ? h`<button class="btn btn-secondary btn-sm" data-action="order-review" data-arg="${rep.id}|revision">수정 요청</button>
+                  <button class="btn btn-sm" data-action="order-review" data-arg="${rep.id}|approved">승인</button>`
+              : h`<span class="badge badge-info">선생님 결재 대기</span>`)
             : st === "draft" ? ""
             : h`<span class="badge badge-neutral">처리 완료</span>`}
         </div>
@@ -461,7 +465,8 @@
           <button class="btn btn-secondary btn-sm" data-action="sports-report-html" data-arg="${r.id}">${icon("download")} 파일 저장</button>
           <button class="btn btn-secondary btn-sm" data-action="doc-print-sheet" data-arg="sports|${r.id}">${icon("file")} 인쇄 / PDF</button>
           <button class="btn btn-secondary btn-sm" data-action="sports-report-open" data-arg="${r.id}">보고서 보기</button>
-          ${waiting ? h`<button class="btn btn-sm" data-action="sports-report-review" data-arg="${r.id}">검토</button>` : ""}
+          ${waiting && store.canDecideDocs() ? h`<button class="btn btn-sm" data-action="sports-report-review" data-arg="${r.id}">검토</button>` : ""}
+          ${waiting && !store.canDecideDocs() ? h`<span class="badge badge-info">선생님 결재 대기</span>` : ""}
         </div>
       </div>`;
   }
@@ -570,6 +575,7 @@
           <section class="card card-pad">
             <div class="kicker">결재 처리 기준</div>
             <ul class="rule-list mt-8">
+              <li>결재(승인 · 수정 요청 · 반려)는 <b>선생님만</b> 할 수 있어요</li>
               <li>안전 인원과 우천 대비가 적혀 있는지 확인</li>
               <li>예산이 배정 범위 안에 있는지, 품목·수량이 맞는지 확인</li>
               <li>수정 요청 시 <b>구체적인 항목</b>을 적어 주세요</li>
