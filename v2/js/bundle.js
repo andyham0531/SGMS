@@ -414,6 +414,19 @@
     saveTimer = setTimeout(() => { saveTimer = null; flush(); }, 220);
   }
 
+  /* 앱을 닫거나 다른 화면으로 넘어갈 때 저장 큐를 바로 비운다.
+     저장은 220ms 뒤에 나가므로, 글·기록을 남긴 직후 앱을 닫으면 마지막 한 건이 사라질 수 있다. */
+  if (typeof document !== "undefined") {
+    const flushNow = () => {
+      if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; }
+      try { flush(); } catch (e) { /* 닫히는 중 실패는 무시 */ }
+    };
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "hidden") flushNow();
+    });
+    window.addEventListener("pagehide", flushNow);
+  }
+
   async function flush() {
     if (!FB.fs || !user) {
       if (!guestWarned && S.ui && S.ui.toast) {
