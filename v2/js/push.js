@@ -705,13 +705,33 @@
     const one = res && res.results && res.results[0];
     const accepted = !!(one && (one.status === 200 || one.status === 201));
     const receipt = accepted ? await waitForReceipt(sentAt - 1500, 8000) : null;
+    let transport = null;
+    if (accepted && !(receipt && receipt.ok)) {
+      /* 내용 있는 푸시가 확인되지 않았다. 이 기기가 푸시 자체를 못 받는 것인지,
+         받았는데 내용을 못 푸는 것인지 가르기 위해 본문 없는 푸시를 한 번 더 보낸다. */
+      transport = await probeTransport(sub);
+    }
     return Object.assign({}, res, {
       accepted: accepted,
       delivered: !!(receipt && receipt.ok),
       receipt: receipt,
+      transport: transport,
       resubscribed: resubscribed,
       endpoint: j.endpoint,
     });
+  }
+
+  /* 본문 없는 푸시로 '이 기기가 푸시를 받는지'만 확인한다(원인 구분용).
+     서비스 워커는 본문이 없으면 기본 문구로 알림을 띄우고 receipt 에 payload:false 를 남긴다. */
+  async function probeTransport(sub) {
+    const j = sub && typeof sub.toJSON === "function" ? sub.toJSON() : sub;
+    if (!j || !j.endpoint) return { ok: false, code: "no_subscription", received: false };
+    const sentAt = Date.now();
+    const res = await post("/send", { noPayload: true, ttl: 120, subscriptions: [{ endpoint: j.endpoint }] });
+    const one = res && res.results && res.results[0];
+    const accepted = !!(one && (one.status === 200 || one.status === 201));
+    const receipt = accepted ? await waitForReceipt(sentAt - 1500, 8000) : null;
+    return { accepted: accepted, received: !!(receipt && receipt.at), receipt: receipt };
   }
 
   /* 앱을 열 때마다: 이 기기 구독이 아직 살아 있으면 서버 기록도 맞춘다

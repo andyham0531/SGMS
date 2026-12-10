@@ -7969,13 +7969,33 @@
     const one = res && res.results && res.results[0];
     const accepted = !!(one && (one.status === 200 || one.status === 201));
     const receipt = accepted ? await waitForReceipt(sentAt - 1500, 8000) : null;
+    let transport = null;
+    if (accepted && !(receipt && receipt.ok)) {
+      /* 내용 있는 푸시가 확인되지 않았다. 이 기기가 푸시 자체를 못 받는 것인지,
+         받았는데 내용을 못 푸는 것인지 가르기 위해 본문 없는 푸시를 한 번 더 보낸다. */
+      transport = await probeTransport(sub);
+    }
     return Object.assign({}, res, {
       accepted: accepted,
       delivered: !!(receipt && receipt.ok),
       receipt: receipt,
+      transport: transport,
       resubscribed: resubscribed,
       endpoint: j.endpoint,
     });
+  }
+
+  /* 본문 없는 푸시로 '이 기기가 푸시를 받는지'만 확인한다(원인 구분용).
+     서비스 워커는 본문이 없으면 기본 문구로 알림을 띄우고 receipt 에 payload:false 를 남긴다. */
+  async function probeTransport(sub) {
+    const j = sub && typeof sub.toJSON === "function" ? sub.toJSON() : sub;
+    if (!j || !j.endpoint) return { ok: false, code: "no_subscription", received: false };
+    const sentAt = Date.now();
+    const res = await post("/send", { noPayload: true, ttl: 120, subscriptions: [{ endpoint: j.endpoint }] });
+    const one = res && res.results && res.results[0];
+    const accepted = !!(one && (one.status === 200 || one.status === 201));
+    const receipt = accepted ? await waitForReceipt(sentAt - 1500, 8000) : null;
+    return { accepted: accepted, received: !!(receipt && receipt.at), receipt: receipt };
   }
 
   /* 앱을 열 때마다: 이 기기 구독이 아직 살아 있으면 서버 기록도 맞춘다
@@ -21466,6 +21486,12 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
       UI.toast("이 기기로 알림이 도착했어요 · 잠금화면·알림센터를 확인해 주세요", "ok");
     } else if (receipt && receipt.error) {
       UI.toast("푸시는 도착했는데 화면에 못 띄웠어요 — " + String(receipt.error).slice(0, 50), "warn");
+    } else if (res && res.transport && res.transport.received) {
+      UI.toast("이 기기는 푸시를 받는데 알림 내용을 풀지 못하고 있어요 · 개발자에게 알려 주세요", "warn");
+    } else if (res && res.transport && res.transport.accepted === false) {
+      UI.toast("이 기기가 푸시를 받지 못하고 있어요 · 잠시 뒤 다시 시도해 주세요", "warn");
+    } else if (res && res.transport) {
+      UI.toast("이 기기가 푸시를 받지 못하고 있어요 · 브라우저를 꺼 두지 말고 다시 시도해 주세요", "warn");
     } else if ((res && res.accepted) || (one && (one.status === 200 || one.status === 201))) {
       UI.toast(
         (res && res.resubscribed ? "알림을 새로 등록했어요 · " : "") +

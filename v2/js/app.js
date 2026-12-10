@@ -3572,6 +3572,12 @@
       UI.toast("이 기기로 알림이 도착했어요 · 잠금화면·알림센터를 확인해 주세요", "ok");
     } else if (receipt && receipt.error) {
       UI.toast("푸시는 도착했는데 화면에 못 띄웠어요 — " + String(receipt.error).slice(0, 50), "warn");
+    } else if (res && res.transport && res.transport.received) {
+      UI.toast("이 기기는 푸시를 받는데 알림 내용을 풀지 못하고 있어요 · 개발자에게 알려 주세요", "warn");
+    } else if (res && res.transport && res.transport.accepted === false) {
+      UI.toast("이 기기가 푸시를 받지 못하고 있어요 · 잠시 뒤 다시 시도해 주세요", "warn");
+    } else if (res && res.transport) {
+      UI.toast("이 기기가 푸시를 받지 못하고 있어요 · 브라우저를 꺼 두지 말고 다시 시도해 주세요", "warn");
     } else if ((res && res.accepted) || (one && (one.status === 200 || one.status === 201))) {
       UI.toast(
         (res && res.resubscribed ? "알림을 새로 등록했어요 · " : "") +
