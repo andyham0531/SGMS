@@ -438,10 +438,9 @@
             const one = mealFromRows(d, byDate[d]);
             if ((one.breakfast || []).length || (one.lunch || []).length || (one.dinner || []).length) out.push(one);
           });
-          if (out.length) {
-            writeCache("meal", key, out);
-            return out;
-          }
+          /* 그 주에 급식이 아예 없을 수도 있다(방학·시험) — 그때는 하루씩 또 묻지 않는다. */
+          writeCache("meal", key, out);
+          return out;
         } catch (e) {
           /* 기간 조회가 안 되면(서버가 기간을 무시하는 경우) 아래에서 하루씩 받는다 */
         }
