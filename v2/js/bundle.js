@@ -6227,8 +6227,9 @@
     homepage: "https://seoul-art.sen.hs.kr/",
   };
 
-  /* v4 — 인증키 적용 전에 캐시된 5교시짜리 시간표를 쓰지 않게 올렸다. */
-  const CACHE_PREFIX = "sgms.neis.v4.";
+  /* v5 — v4는 교시에 과목 하나만 담는 모양이라, 분반 두 과목을 함께 담는
+     지금 모양으로 바꾸면서 올렸다. (v4는 인증키 적용 전 5교시짜리 캐시를 버린 것.) */
+  const CACHE_PREFIX = "sgms.neis.v5.";
   const TTL = { meal: 6 * 3600 * 1000, schedule: 12 * 3600 * 1000, timetable: 12 * 3600 * 1000 };
 
   const pad = (n) => String(n).padStart(2, "0");
