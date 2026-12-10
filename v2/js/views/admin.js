@@ -165,7 +165,7 @@
         </div>
         <div class="pa-main">
           <div class="pa-title">${p.title || "이름 없는 포스터"}</div>
-          <div class="pa-meta">${p.event || "행사 미지정"} · 작성 ${store.authorText(p)} · ${U.relative(p.requestedAt || p.createdAt || p.date)} 요청</div>
+          <div class="pa-meta">${p.event || "행사 미지정"} · ${store.authorLine(p)} · ${U.relative(p.requestedAt || p.createdAt || p.date)} 요청</div>
           ${p.note ? h`<p class="pa-note">${p.note}</p>` : ""}
           ${canReview ? "" : h`<p class="pa-note pa-lock">선생님 승인 대기 중이에요. 승인·반려는 선생님만 할 수 있습니다.</p>`}
         </div>

@@ -3483,6 +3483,11 @@
       const a = this.authorOf(doc);
       return a.name || "작성자 미기록";
     },
+    /* 화면·서식에 그대로 넣는 한 줄 — “작성 함석민 · 20328 · 전교회장” / “작성자 미기록” */
+    authorLine(doc) {
+      const a = this.authorOf(doc);
+      return a.name ? `작성 ${this.authorText(doc)}` : "작성자 미기록";
+    },
     /* 제출 직전 한 번 더 남긴다 — 작성자가 아니라 제출한 사람이 다를 수 있는 경우까지 구분한다. */
     stampSubmitter(doc) {
       if (!doc) return doc;
@@ -11244,7 +11249,7 @@
     /* 빈 값(장소 미정 등)은 빼고 점(·)으로 잇는다 — 끝에 · 가 남지 않게. */
     const meta = [
       dept?.name || "기획부",
-      `작성 ${store.authorText(p)}`,
+      `${store.authorLine(p)}`,
       `${U.dateLabel(p.eventDate, new Date(p.eventDate).getFullYear() !== new Date().getFullYear())} ${U.dday(p.eventDate)}`.trim(),
       p.place,
     ].filter((t) => String(t || "").trim());
@@ -11291,7 +11296,7 @@
     const last = (rep.feedback || []).filter((f) => String(f.text || "").trim()).slice(-1)[0];
     const meta = [
       "총무부",
-      `작성 ${store.authorText(rep)}`,
+      `${store.authorLine(rep)}`,
       `품목 ${rows.length}개`,
       `총액 ${U.won(store.orderReportTotal(rep))}원`,
       pr ? `연결 기획안 ${pr.title}` : "",
@@ -11344,7 +11349,7 @@
         <span class="review-poster-thumb">${p.image ? h`<img src="${p.image}" alt="${p.title || "포스터"} 썸네일">` : (S.posterArt ? S.posterArt(p) : h`<span class="review-poster-none">${icon("palette")}</span>`)}</span>
         <div class="main">
           <div class="title">${p.title || "이름 없는 포스터"}</div>
-          <div class="sub">${[p.event || "행사 미지정", `작성 ${store.authorText(p)}`, p.reviewedAt ? U.relative(p.reviewedAt) + " 결재" : ""].filter(Boolean).join(" · ")}</div>
+          <div class="sub">${[p.event || "행사 미지정", `${store.authorLine(p)}`, p.reviewedAt ? U.relative(p.reviewedAt) + " 결재" : ""].filter(Boolean).join(" · ")}</div>
         </div>
         <div class="end">
           <span class="badge ${ok ? "badge-ok" : "badge-danger"}">${ok ? "승인" : "반려"}</span>
@@ -11362,7 +11367,7 @@
         <span class="mini-dept-ic" style="width:30px;height:30px" data-dept="sports">${icon("doc")}</span>
         <div class="main">
           <div class="title">${r.title}</div>
-          <div class="sub">${[`작성 ${store.authorText(r)}`, U.dateLabel(r.date), r.place, (r.order || []).length + "단계", (r.events || []).length + "종목"].filter(Boolean).join(" · ")}</div>
+          <div class="sub">${[`${store.authorLine(r)}`, U.dateLabel(r.date), r.place, (r.order || []).length + "단계", (r.events || []).length + "종목"].filter(Boolean).join(" · ")}</div>
         </div>
         <div class="end">
           ${waiting ? "" : h`<span class="badge ${ok ? "badge-ok" : "badge-warn"}">${ok ? "승인" : "수정 요청"}</span>`}
@@ -12807,7 +12812,7 @@
         </div>
         <div class="pa-main">
           <div class="pa-title">${p.title || "이름 없는 포스터"}</div>
-          <div class="pa-meta">${p.event || "행사 미지정"} · 작성 ${store.authorText(p)} · ${U.relative(p.requestedAt || p.createdAt || p.date)} 요청</div>
+          <div class="pa-meta">${p.event || "행사 미지정"} · ${store.authorLine(p)} · ${U.relative(p.requestedAt || p.createdAt || p.date)} 요청</div>
           ${p.note ? h`<p class="pa-note">${p.note}</p>` : ""}
           ${canReview ? "" : h`<p class="pa-note pa-lock">선생님 승인 대기 중이에요. 승인·반려는 선생님만 할 수 있습니다.</p>`}
         </div>
@@ -14763,7 +14768,7 @@
           <div class="pp-meta">
             <span>${p.event || "행사 미지정"}</span>
             <span class="dot-sep">·</span><span>${posterDateLabel(p)}</span>
-            <span class="dot-sep">·</span><span>작성 ${store.authorText(p)}</span>
+            <span class="dot-sep">·</span><span>${store.authorLine(p)}</span>
           </div>
           <div class="pp-acts">
             <button class="btn btn-sm" type="button" data-action="poster-download" data-arg="${p.id}">${icon("download")} 내려받기</button>
@@ -15181,7 +15186,7 @@
       <div class="orpt-wrap">
         <div class="orpt" id="orderDoc">
           <div class="orpt-title" data-orout="title"><span data-orout="event">${rep.eventName}</span> 물품 주문 보고서</div>
-          <div class="orpt-sub">작성 ${store.authorText(rep)}</div>
+          <div class="orpt-sub">${store.authorLine(rep)}</div>
           <div class="orpt-tablescroll">
             <table class="orpt-table">
             <colgroup>
@@ -15579,7 +15584,7 @@
                 sub: [
                   items ? `품목 ${items}개` : "품목 없음",
                   `총액 ${U.won(store.orderReportTotal(r))}원`,
-                  `작성 ${store.authorName(r)}`,
+                  `${store.authorLine(r)}`,
                   r.updatedAt ? `${U.relative(r.updatedAt)} 수정` : "",
                 ].filter(Boolean).join(" · "),
                 badge: orderBadge(r),
@@ -15659,7 +15664,7 @@
           <div class="row gap-8 mb-12 pform-topbar" style="flex-wrap:wrap">
             <a class="sec-link" href="#/dept/budget/workspace">${icon("arrowLeft")} 예산안 목록</a>
             <span class="grow"></span>
-            <span class="faint pform-author" style="font-size:11px">${icon("pen")} 작성 ${store.authorText(selected)}</span>
+            <span class="faint pform-author" style="font-size:11px">${icon("pen")} ${store.authorLine(selected)}</span>
             <span class="faint" style="font-size:11px">항목 ${selected.rows.length}개 · 총액 ${numText(sum)}원</span>
           </div>
 
@@ -16026,7 +16031,7 @@
 
   function posterCard(p, editable) {
     const [label, cls] = statusOf(p);
-    const author = store.user(p.designerId);
+    const author = store.authorOf(p).name;
     const canReview = store.canReviewPoster() && p.status === "pending";
     const reviewNote = ((store.state.reviewNotes || {})[`poster:${p.id}`] || []).slice(-1)[0];
     return h`
@@ -16039,7 +16044,7 @@
           </div>
           <div class="ps-meta">
             <span>${p.event || "행사 미지정"}</span>
-            ${author ? h`<span class="dot-sep">·</span><span>작성 ${store.authorText(p)}</span>` : ""}
+            ${author ? h`<span class="dot-sep">·</span><span>${store.authorLine(p)}</span>` : ""}
             <span class="dot-sep">·</span><span>${U.relative(p.requestedAt || p.createdAt || p.date)} 요청</span>
           </div>
           ${linkedPosterProposal(p) ? h`<p class="ps-link-line">${icon("pen")} 연결 기획안 · <a href="#/dept/planning/${p.proposalId}">${linkedPosterProposal(p).title}</a></p>` : ""}
@@ -16453,7 +16458,7 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
           ? proposals.map((p) => S.deptDocRow({
               href: `#/dept/planning/${p.id}`,
               title: p.title,
-              sub: `${store.dept(p.deptId)?.name || "기획부"} · 작성 ${store.authorName(p)} · ${U.dateLabel(p.eventDate)} ${U.dday(p.eventDate)} · ${U.relative(p.updatedAt)} 수정`,
+              sub: `${store.dept(p.deptId)?.name || "기획부"} · ${store.authorLine(p)} · ${U.dateLabel(p.eventDate)} ${U.dday(p.eventDate)} · ${U.relative(p.updatedAt)} 수정`,
               badge: statusBadge(p),
               step: stepIndex(p),
               openLabel: p.status === "draft" ? "이어 쓰기" : "보기",
@@ -16547,7 +16552,7 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
           <div class="row gap-8 mb-12 pform-topbar" style="flex-wrap:wrap">
             <a class="sec-link" href="#/dept/planning/list">${icon("arrowLeft")} 기획서 목록</a>
             <span class="grow"></span>
-            <span class="faint pform-author" style="font-size:11px">${icon("pen")} 작성 ${store.authorText(p)}</span>
+            <span class="faint pform-author" style="font-size:11px">${icon("pen")} ${store.authorLine(p)}</span>
           </div>
 
           ${UI.docBar({
@@ -16900,7 +16905,7 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
         <p class="srep-doc-p" data-sr-out="staff">${rep.staff || "—"}</p>
         <h2 class="srep-doc-h">5. 준비물</h2>
         <p class="srep-doc-p" data-sr-out="items">${rep.items || "—"}</p>
-        <div class="srep-doc-foot">작성 ${store.authorText(rep)} · 서울미술고등학교 학생회 체육부 · ${U.dateLabel(new Date())}</div>
+        <div class="srep-doc-foot">${store.authorLine(rep)} · 서울미술고등학교 학생회 체육부 · ${U.dateLabel(new Date())}</div>
       </div>`;
   }
 
@@ -16932,7 +16937,7 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
           ? reports.map((r) => S.deptDocRow({
               href: `#/dept/sports/${r.id}`,
               title: r.title || "체육대회 운영 보고서",
-              sub: [`${(r.order || []).length}단계 · ${(r.events || []).length}종목`, `작성 ${store.authorName(r)}`, r.date ? U.dateLabel(r.date) : "", r.updatedAt ? `${U.relative(r.updatedAt)} 수정` : ""].filter(Boolean).join(" · "),
+              sub: [`${(r.order || []).length}단계 · ${(r.events || []).length}종목`, `${store.authorLine(r)}`, r.date ? U.dateLabel(r.date) : "", r.updatedAt ? `${U.relative(r.updatedAt)} 수정` : ""].filter(Boolean).join(" · "),
               badge: rStatus(r),
               step: REPORT_STEP[r.status] ?? 0,
               openLabel: r.status === "draft" ? "이어 쓰기" : r.status === "revision" ? "다시 쓰기" : "보기",
@@ -16959,7 +16964,7 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
       <div class="row gap-8 mb-12 pform-topbar" style="flex-wrap:wrap">
         <a class="sec-link" href="#/dept/sports/report">${icon("arrowLeft")} 진행 보고서 목록</a>
         <span class="grow"></span>
-        <span class="faint pform-author" style="font-size:11px">${icon("pen")} 작성 ${store.authorText(rep)}</span>
+        <span class="faint pform-author" style="font-size:11px">${icon("pen")} ${store.authorLine(rep)}</span>
         <span class="faint" style="font-size:11px">진행 ${(rep.order || []).length}단계 · 종목 ${(rep.events || []).length}개</span>
       </div>
 
@@ -17095,7 +17100,7 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
   <h2>3. 안전 · 비상 대책</h2><p>${esc(rep.safety)}</p>
   <h2>4. 인력 배치</h2><p>${esc(rep.staff)}</p>
   <h2>5. 준비물</h2><p>${esc(rep.items)}</p>
-  <div class="foot">작성 ${esc(store.authorText(rep))} · 서울미술고등학교 학생회 체육부 · ${U.dateLabel(new Date())}</div>
+  <div class="foot">${esc(store.authorLine(rep))} · 서울미술고등학교 학생회 체육부 · ${U.dateLabel(new Date())}</div>
 </body></html>`;
   }
 

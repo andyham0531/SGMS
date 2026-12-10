@@ -183,7 +183,7 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
           ? proposals.map((p) => S.deptDocRow({
               href: `#/dept/planning/${p.id}`,
               title: p.title,
-              sub: `${store.dept(p.deptId)?.name || "기획부"} · 작성 ${store.authorName(p)} · ${U.dateLabel(p.eventDate)} ${U.dday(p.eventDate)} · ${U.relative(p.updatedAt)} 수정`,
+              sub: `${store.dept(p.deptId)?.name || "기획부"} · ${store.authorLine(p)} · ${U.dateLabel(p.eventDate)} ${U.dday(p.eventDate)} · ${U.relative(p.updatedAt)} 수정`,
               badge: statusBadge(p),
               step: stepIndex(p),
               openLabel: p.status === "draft" ? "이어 쓰기" : "보기",
@@ -277,7 +277,7 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
           <div class="row gap-8 mb-12 pform-topbar" style="flex-wrap:wrap">
             <a class="sec-link" href="#/dept/planning/list">${icon("arrowLeft")} 기획서 목록</a>
             <span class="grow"></span>
-            <span class="faint pform-author" style="font-size:11px">${icon("pen")} 작성 ${store.authorText(p)}</span>
+            <span class="faint pform-author" style="font-size:11px">${icon("pen")} ${store.authorLine(p)}</span>
           </div>
 
           ${UI.docBar({

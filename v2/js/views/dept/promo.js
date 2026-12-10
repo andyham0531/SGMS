@@ -78,7 +78,7 @@
           <div class="pp-meta">
             <span>${p.event || "행사 미지정"}</span>
             <span class="dot-sep">·</span><span>${posterDateLabel(p)}</span>
-            <span class="dot-sep">·</span><span>작성 ${store.authorText(p)}</span>
+            <span class="dot-sep">·</span><span>${store.authorLine(p)}</span>
           </div>
           <div class="pp-acts">
             <button class="btn btn-sm" type="button" data-action="poster-download" data-arg="${p.id}">${icon("download")} 내려받기</button>

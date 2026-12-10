@@ -347,7 +347,7 @@
     /* 빈 값(장소 미정 등)은 빼고 점(·)으로 잇는다 — 끝에 · 가 남지 않게. */
     const meta = [
       dept?.name || "기획부",
-      `작성 ${store.authorText(p)}`,
+      `${store.authorLine(p)}`,
       `${U.dateLabel(p.eventDate, new Date(p.eventDate).getFullYear() !== new Date().getFullYear())} ${U.dday(p.eventDate)}`.trim(),
       p.place,
     ].filter((t) => String(t || "").trim());
@@ -394,7 +394,7 @@
     const last = (rep.feedback || []).filter((f) => String(f.text || "").trim()).slice(-1)[0];
     const meta = [
       "총무부",
-      `작성 ${store.authorText(rep)}`,
+      `${store.authorLine(rep)}`,
       `품목 ${rows.length}개`,
       `총액 ${U.won(store.orderReportTotal(rep))}원`,
       pr ? `연결 기획안 ${pr.title}` : "",
@@ -447,7 +447,7 @@
         <span class="review-poster-thumb">${p.image ? h`<img src="${p.image}" alt="${p.title || "포스터"} 썸네일">` : (S.posterArt ? S.posterArt(p) : h`<span class="review-poster-none">${icon("palette")}</span>`)}</span>
         <div class="main">
           <div class="title">${p.title || "이름 없는 포스터"}</div>
-          <div class="sub">${[p.event || "행사 미지정", `작성 ${store.authorText(p)}`, p.reviewedAt ? U.relative(p.reviewedAt) + " 결재" : ""].filter(Boolean).join(" · ")}</div>
+          <div class="sub">${[p.event || "행사 미지정", `${store.authorLine(p)}`, p.reviewedAt ? U.relative(p.reviewedAt) + " 결재" : ""].filter(Boolean).join(" · ")}</div>
         </div>
         <div class="end">
           <span class="badge ${ok ? "badge-ok" : "badge-danger"}">${ok ? "승인" : "반려"}</span>
@@ -465,7 +465,7 @@
         <span class="mini-dept-ic" style="width:30px;height:30px" data-dept="sports">${icon("doc")}</span>
         <div class="main">
           <div class="title">${r.title}</div>
-          <div class="sub">${[`작성 ${store.authorText(r)}`, U.dateLabel(r.date), r.place, (r.order || []).length + "단계", (r.events || []).length + "종목"].filter(Boolean).join(" · ")}</div>
+          <div class="sub">${[`${store.authorLine(r)}`, U.dateLabel(r.date), r.place, (r.order || []).length + "단계", (r.events || []).length + "종목"].filter(Boolean).join(" · ")}</div>
         </div>
         <div class="end">
           ${waiting ? "" : h`<span class="badge ${ok ? "badge-ok" : "badge-warn"}">${ok ? "승인" : "수정 요청"}</span>`}

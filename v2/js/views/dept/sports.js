@@ -238,7 +238,7 @@
         <p class="srep-doc-p" data-sr-out="staff">${rep.staff || "—"}</p>
         <h2 class="srep-doc-h">5. 준비물</h2>
         <p class="srep-doc-p" data-sr-out="items">${rep.items || "—"}</p>
-        <div class="srep-doc-foot">작성 ${store.authorText(rep)} · 서울미술고등학교 학생회 체육부 · ${U.dateLabel(new Date())}</div>
+        <div class="srep-doc-foot">${store.authorLine(rep)} · 서울미술고등학교 학생회 체육부 · ${U.dateLabel(new Date())}</div>
       </div>`;
   }
 
@@ -270,7 +270,7 @@
           ? reports.map((r) => S.deptDocRow({
               href: `#/dept/sports/${r.id}`,
               title: r.title || "체육대회 운영 보고서",
-              sub: [`${(r.order || []).length}단계 · ${(r.events || []).length}종목`, `작성 ${store.authorName(r)}`, r.date ? U.dateLabel(r.date) : "", r.updatedAt ? `${U.relative(r.updatedAt)} 수정` : ""].filter(Boolean).join(" · "),
+              sub: [`${(r.order || []).length}단계 · ${(r.events || []).length}종목`, `${store.authorLine(r)}`, r.date ? U.dateLabel(r.date) : "", r.updatedAt ? `${U.relative(r.updatedAt)} 수정` : ""].filter(Boolean).join(" · "),
               badge: rStatus(r),
               step: REPORT_STEP[r.status] ?? 0,
               openLabel: r.status === "draft" ? "이어 쓰기" : r.status === "revision" ? "다시 쓰기" : "보기",
@@ -297,7 +297,7 @@
       <div class="row gap-8 mb-12 pform-topbar" style="flex-wrap:wrap">
         <a class="sec-link" href="#/dept/sports/report">${icon("arrowLeft")} 진행 보고서 목록</a>
         <span class="grow"></span>
-        <span class="faint pform-author" style="font-size:11px">${icon("pen")} 작성 ${store.authorText(rep)}</span>
+        <span class="faint pform-author" style="font-size:11px">${icon("pen")} ${store.authorLine(rep)}</span>
         <span class="faint" style="font-size:11px">진행 ${(rep.order || []).length}단계 · 종목 ${(rep.events || []).length}개</span>
       </div>
 
@@ -433,7 +433,7 @@
   <h2>3. 안전 · 비상 대책</h2><p>${esc(rep.safety)}</p>
   <h2>4. 인력 배치</h2><p>${esc(rep.staff)}</p>
   <h2>5. 준비물</h2><p>${esc(rep.items)}</p>
-  <div class="foot">작성 ${esc(store.authorText(rep))} · 서울미술고등학교 학생회 체육부 · ${U.dateLabel(new Date())}</div>
+  <div class="foot">${esc(store.authorLine(rep))} · 서울미술고등학교 학생회 체육부 · ${U.dateLabel(new Date())}</div>
 </body></html>`;
   }
 

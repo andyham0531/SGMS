@@ -147,7 +147,7 @@
 
   function posterCard(p, editable) {
     const [label, cls] = statusOf(p);
-    const author = store.user(p.designerId);
+    const author = store.authorOf(p).name;
     const canReview = store.canReviewPoster() && p.status === "pending";
     const reviewNote = ((store.state.reviewNotes || {})[`poster:${p.id}`] || []).slice(-1)[0];
     return h`
@@ -160,7 +160,7 @@
           </div>
           <div class="ps-meta">
             <span>${p.event || "행사 미지정"}</span>
-            ${author ? h`<span class="dot-sep">·</span><span>작성 ${store.authorText(p)}</span>` : ""}
+            ${author ? h`<span class="dot-sep">·</span><span>${store.authorLine(p)}</span>` : ""}
             <span class="dot-sep">·</span><span>${U.relative(p.requestedAt || p.createdAt || p.date)} 요청</span>
           </div>
           ${linkedPosterProposal(p) ? h`<p class="ps-link-line">${icon("pen")} 연결 기획안 · <a href="#/dept/planning/${p.proposalId}">${linkedPosterProposal(p).title}</a></p>` : ""}

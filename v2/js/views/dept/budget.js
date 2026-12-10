@@ -97,7 +97,7 @@
       <div class="orpt-wrap">
         <div class="orpt" id="orderDoc">
           <div class="orpt-title" data-orout="title"><span data-orout="event">${rep.eventName}</span> 물품 주문 보고서</div>
-          <div class="orpt-sub">작성 ${store.authorText(rep)}</div>
+          <div class="orpt-sub">${store.authorLine(rep)}</div>
           <div class="orpt-tablescroll">
             <table class="orpt-table">
             <colgroup>
@@ -495,7 +495,7 @@
                 sub: [
                   items ? `품목 ${items}개` : "품목 없음",
                   `총액 ${U.won(store.orderReportTotal(r))}원`,
-                  `작성 ${store.authorName(r)}`,
+                  `${store.authorLine(r)}`,
                   r.updatedAt ? `${U.relative(r.updatedAt)} 수정` : "",
                 ].filter(Boolean).join(" · "),
                 badge: orderBadge(r),
@@ -575,7 +575,7 @@
           <div class="row gap-8 mb-12 pform-topbar" style="flex-wrap:wrap">
             <a class="sec-link" href="#/dept/budget/workspace">${icon("arrowLeft")} 예산안 목록</a>
             <span class="grow"></span>
-            <span class="faint pform-author" style="font-size:11px">${icon("pen")} 작성 ${store.authorText(selected)}</span>
+            <span class="faint pform-author" style="font-size:11px">${icon("pen")} ${store.authorLine(selected)}</span>
             <span class="faint" style="font-size:11px">항목 ${selected.rows.length}개 · 총액 ${numText(sum)}원</span>
           </div>
 

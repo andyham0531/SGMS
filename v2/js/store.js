@@ -459,6 +459,11 @@
       const a = this.authorOf(doc);
       return a.name || "작성자 미기록";
     },
+    /* 화면·서식에 그대로 넣는 한 줄 — “작성 함석민 · 20328 · 전교회장” / “작성자 미기록” */
+    authorLine(doc) {
+      const a = this.authorOf(doc);
+      return a.name ? `작성 ${this.authorText(doc)}` : "작성자 미기록";
+    },
     /* 제출 직전 한 번 더 남긴다 — 작성자가 아니라 제출한 사람이 다를 수 있는 경우까지 구분한다. */
     stampSubmitter(doc) {
       if (!doc) return doc;
