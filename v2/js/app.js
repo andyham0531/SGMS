@@ -4146,10 +4146,84 @@
     else { f.dept = "all"; f.role = "all"; }
     S.app.refresh();
   };
+  /* ── 구성원 수정 — 직책 · 권한 · 소속을 서로 맞춘다 ──────────────
+     직책에 ‘선생님 · 교사’를 적으면 권한을 선생님으로 바꿔 주고, 선생님일 때는
+     소속을 ‘교사 (학생회 부서 없음)’으로 고정한다. 직책만 적었는데 일반 학생으로
+     저장되던 문제(#8886)와, 선생님을 골라도 소속이 ‘일반 학생 (부서 없음)’으로
+     보이던 혼동을 화면에서 먼저 없앤다. 저장 직전에도 member-save에서 한 번 더 막는다. */
+  const ME_DEPT_NONE_LABEL = "일반 학생 (부서 없음)";
+  const ME_DEPT_TEACHER_LABEL = "교사 (학생회 부서 없음)";
+  const ME_TEACHER_POSITION = /선생님|교사/;
+  function memberEditNote(text, kind) {
+    const note = U.byId("meRoleNote");
+    if (!note) return;
+    note.textContent = text || "";
+    note.className = "helper" + (text && kind ? " " + kind : "");
+    note.style.display = text ? "" : "none";
+  }
+  /* 소속 선택창을 지금 권한에 맞춘다 — 선생님이면 부서 없음으로 잠근다. */
+  function applyMemberEditDept() {
+    const roleEl = U.byId("meRole");
+    const deptEl = U.byId("meDept");
+    if (!roleEl || !deptEl) return;
+    const empty = deptEl.querySelector('option[value=""]');
+    const help = U.byId("meDeptHelp");
+    const isTeacher = roleEl.value === "teacher";
+    if (isTeacher) {
+      /* 선생님으로 바꾸기 전에 고른 학생회 부서는 기억해 두었다가 되돌릴 때 살린다. */
+      if (!deptEl.disabled && deptEl.value) S.ui.meDeptBackup = deptEl.value;
+      deptEl.value = "";
+      if (empty) empty.textContent = ME_DEPT_TEACHER_LABEL;
+      deptEl.disabled = true;
+      if (help) help.textContent = "선생님은 학생회 부서 없이 모든 부서를 열람·결재합니다(학교 소속 부서는 가입할 때 적은 값).";
+    } else {
+      const wasLocked = deptEl.disabled;
+      deptEl.disabled = false;
+      if (empty) empty.textContent = ME_DEPT_NONE_LABEL;
+      if (help) help.textContent = "학생회 부서를 고르면 학생회 워크스페이스가 열리고, ‘일반 학생’이면 학생 앱만 씁니다.";
+      if (wasLocked && S.ui.meDeptBackup) {
+        deptEl.value = S.ui.meDeptBackup;
+        S.ui.meDeptBackup = null;
+      }
+    }
+  }
+  /* 직책에 ‘선생님 · 교사’가 들어오면 권한을 선생님으로 넘긴다(바뀌면 true).
+     부장단·전교회장·최고 관리자처럼 이미 다른 권한을 고른 상태에서는 건드리지 않는다. */
+  function syncMemberEditTeacher() {
+    const posEl = U.byId("mePosition");
+    const roleEl = U.byId("meRole");
+    if (!posEl || !roleEl) return false;
+    if (!store.canApproveTeacher()) return false;
+    if (!ME_TEACHER_POSITION.test(posEl.value)) return false;
+    if (!["student", "member"].includes(roleEl.value)) return false;
+    roleEl.value = "teacher";
+    applyMemberEditDept();
+    return true;
+  }
+  /* 직책과 권한이 서로 어긋나면 그 자리에서 알려 준다 — 저장 결과와 화면이 달라 보이지 않게. */
+  function paintMemberEditNote() {
+    const posEl = U.byId("mePosition");
+    const roleEl = U.byId("meRole");
+    if (!posEl || !roleEl) return;
+    const teacherLike = ME_TEACHER_POSITION.test(posEl.value);
+    const role = roleEl.value;
+    const noDept = !U.byId("meDept")?.value;
+    if (role === "teacher") {
+      memberEditNote(teacherLike ? "" : "직책에 ‘선생님’이 없어 저장하면 직책이 ‘선생님’으로 바뀌어요.", "");
+      return;
+    }
+    if (["student", "member"].includes(role) && noDept && teacherLike && store.canApproveTeacher()) {
+      memberEditNote("직책에 ‘선생님·교사’가 들어 있어 저장하면 선생님 계정이 돼요. 학생 계정으로 두려면 직책에서 ‘선생님·교사’를 빼 주세요.", "err");
+      return;
+    }
+    memberEditNote("");
+  }
   A["member-edit"] = (arg) => {
     const u = store.user(arg);
     if (!u) return;
     const canTeacher = store.canApproveTeacher();
+    /* 모달을 새로 열 때마다 부서 기억을 초기화한다. */
+    S.ui.meDeptBackup = null;
     UI.modal({
       title: `${u.name} 정보`,
       desc: u.email,
@@ -4164,7 +4238,7 @@
             <option value="" ${u.deptId ? "" : "selected"}>일반 학생 (부서 없음)</option>
             ${store.state.departments.map((d) => h`<option value="${d.id}" ${u.deptId === d.id ? "selected" : ""}>학생회 · ${d.name}</option>`)}
           </select>
-          <div class="helper">학생회 부서를 고르면 학생회 워크스페이스가 열리고, ‘일반 학생’이면 학생 앱만 씁니다.</div>
+          <div class="helper" id="meDeptHelp">학생회 부서를 고르면 학생회 워크스페이스가 열리고, ‘일반 학생’이면 학생 앱만 씁니다.</div>
         </div>
         <div class="field"><label class="label" for="mePosition">직책</label>
           <input class="input" id="mePosition" list="mePositions" value="${u.position || ""}" placeholder="예: 선도부 차장">
@@ -4179,7 +4253,9 @@
             ${canTeacher ? h`<option value="teacher" ${u.role === "teacher" ? "selected" : ""}>${store.roleLabel("teacher")}</option>` : ""}
           </select>
           <div class="helper">‘${store.roleLabel("student")}’은 학생 앱만, ‘차장’은 학생회 워크스페이스까지 씁니다. ‘${store.roleLabel("teacher")}’은 학생회 부서 없이 전 부서를 열람·결재합니다.</div>
+          <div class="helper ok" id="meRoleNote" style="display:none"></div>
         </div>`,
+      onMount: () => { applyMemberEditDept(); paintMemberEditNote(); },
       footer: h`
         ${store.canRemoveMember(u) ? h`<button class="btn btn-ghost btn-sm text-danger" data-action="member-del" data-arg="${u.id}">${icon("trash")} 구성원 삭제</button>` : ""}
         <button class="btn btn-secondary" data-modal-close="1">취소</button>
@@ -4204,7 +4280,13 @@
     let nextRole = role;
     let nextDept = deptId;
     let nextPosition = position;
-    if (role === "teacher") {
+    /* 안전망 — 직책에 ‘선생님·교사’를 적었는데 권한이 일반 학생이고 부서도 없으면
+       선생님으로 저장한다(화면에서 자동 전환을 놓쳤을 때도 결과가 어긋나지 않게). */
+    if (!deptId && ["student", "member"].includes(role) && ME_TEACHER_POSITION.test(position) && store.canApproveTeacher()) {
+      nextRole = "teacher";
+      nextDept = null;
+    }
+    if (nextRole === "teacher") {
       /* 선생님은 학생회 부서(deptId)에 넣지 않는다 — 학교 소속 부서는 schoolDept 로만 남긴다.
          직책도 학생 직책(부장·차장) 대신 “선생님”으로 둔다. */
       nextRole = "teacher";
@@ -4883,6 +4965,12 @@
       if (el.id === "suId") captureSignupDraft();
       return;
     }
+    if (el.id === "mePosition") {
+      /* 직책에 ‘선생님 · 교사’를 적으면 권한을 그 자리에서 선생님으로 바꾼다. */
+      if (syncMemberEditTeacher()) memberEditNote("직책에 ‘선생님’이 들어 있어 권한을 ‘선생님’으로 바꿨어요.", "ok");
+      else paintMemberEditNote();
+      return;
+    }
     if (el.id === "suPw" || el.id === "suPw2") {
       const pw = U.byId("suPw")?.value || "";
       const pw2 = U.byId("suPw2")?.value || "";
@@ -5239,6 +5327,11 @@
       return;
     }
     if (el.id === "cmAnon") S.ui.commentAnon = el.checked;
+    if (el.id === "meRole") {
+      applyMemberEditDept();
+      paintMemberEditNote();
+      return;
+    }
     if (el.id === "memberDept") {
       const f = S.ui.memberFilter;
       if (el.value === "council") return;

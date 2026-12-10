@@ -309,6 +309,8 @@ button:disabled { cursor: not-allowed; }
   box-shadow: 0 0 0 3px var(--brand-100);
 }
 .input:disabled { background: var(--surface-3); color: var(--gray-70); }
+/* 값이 고정된 선택창(예: 선생님 계정의 소속) — 고를 수 없다는 걸 한눈에 알 수 있게 */
+.select:disabled { background-image: none; background-color: var(--surface-3); color: var(--gray-70); cursor: default; }
 /* 날짜·달력 입력 — iOS Safari는 기본 최소 폭이 커서 좁은 카드·모달 안에서
    오른쪽으로 삐져나온다. 폭을 칸에 못 박고(min-width: 0 · max-width: 100%),
    테두리까지 폭에 포함시켜 어느 화면에서도 카드 안에 딱 맞게 둔다. */
