@@ -65,7 +65,6 @@
 
   function promoPosterCard(p) {
     const [label, cls] = posterStatusOf(p);
-    const designer = store.user(p.designerId);
     return h`
       <article class="pp-card">
         <button class="pp-shot" type="button" data-action="poster-view" data-arg="${p.id}" aria-label="${p.title || "포스터"} 크게 보기">
@@ -79,12 +78,13 @@
           <div class="pp-meta">
             <span>${p.event || "행사 미지정"}</span>
             <span class="dot-sep">·</span><span>${posterDateLabel(p)}</span>
-            ${designer ? h`<span class="dot-sep">·</span><span>${designer.name}</span>` : ""}
+            <span class="dot-sep">·</span><span>작성 ${store.authorText(p)}</span>
           </div>
           <div class="pp-acts">
             <button class="btn btn-sm" type="button" data-action="poster-download" data-arg="${p.id}">${icon("download")} 내려받기</button>
             <button class="btn btn-secondary btn-sm" type="button" data-action="poster-view" data-arg="${p.id}">${icon("search")} 크게 보기</button>
-            ${(store.isCouncilMember() || store.isTeacher())
+            ${/* 승인된 포스터를 공지로 올리는 일은 홍보부 몫 — 문예부 화면에서는 빠지고 여기에만 둔다. */ ""}
+            ${isApprovedPoster(p) && (store.isCouncilMember() || store.isTeacher())
               ? h`<button class="btn btn-secondary btn-sm" type="button" data-action="poster-to-notice" data-arg="${p.id}">${icon("megaphone")} 공지로 올리기</button>` : ""}
           </div>
         </div>
@@ -106,7 +106,7 @@
       <div class="sec-head">
         <div>
           <h2>문예부 포스터</h2>
-          <div class="sec-sub">문예부가 만든 포스터를 확인하고 그대로 내려받아 공식 채널에 올립니다.</div>
+          <div class="sec-sub">문예부가 만든 포스터를 확인하고 그대로 내려받아 공식 채널에 올립니다. 승인된 포스터는 공지로도 바로 올릴 수 있어요.</div>
         </div>
         <div class="row gap-6" style="flex-wrap:wrap">
           ${pending.length ? h`<span class="badge badge-info">승인 대기 ${pending.length}장</span>` : ""}

@@ -410,6 +410,61 @@
     user(id) {
       return state.users.find((u) => u.id === id) || null;
     },
+
+    /* ── 제출물 작성자 ─────────────────────────────────────
+       기획안·예산안·포스터·체육대회 보고서는 “누가 올렸는지”를 로그인 계정 그대로 남긴다.
+       이름만이 아니라 학번·직책·부서까지 함께 두어, 다른 사람이 이름을 바꾸거나
+       계정이 빠져도 그때 올린 사람을 정확히 되짚을 수 있게 한다. */
+    authorStamp(who) {
+      const u = who || this.me();
+      if (!u) return null;
+      const isTeacher = u.role === "teacher";
+      return {
+        id: u.id || null,
+        name: String(u.name || "").trim(),
+        studentId: String(u.studentId || "").trim(),
+        /* 저장된 직책을 그대로(예: “문예부 부원”·“선도부장”·“전교회장”) — 없으면 권한 이름 */
+        position: String(u.position || "").trim() || this.roleDisplay(u) || "",
+        role: u.role || "",
+        deptId: u.deptId || null,
+        deptName: isTeacher ? String(u.schoolDept || "").trim() : (this.dept(u.deptId)?.name || ""),
+        at: new Date().toISOString(),
+      };
+    },
+    /* 문서의 작성자 — 새로 남긴 author 가 먼저, 없으면 예전 필드(ownerId·designerId·requestedBy)로
+       되짚는다. 예전 문서에 작성자가 비어 있어도 화면이 깨지지 않는다. */
+    authorOf(doc) {
+      if (!doc) return { id: null, name: "", studentId: "", position: "", deptName: "", at: null };
+      if (doc.author && (doc.author.name || doc.author.id)) return doc.author;
+      const id = doc.authorId || doc.ownerId || doc.designerId || doc.requestedBy || null;
+      const u = id ? this.user(id) : null;
+      if (u) return this.authorStamp(u);
+      return { id, name: "", studentId: "", position: "", deptName: "", at: null };
+    },
+    /* 작성자 한 줄 — “함석민 · 20328 · 전교회장” / “이수현 · 선생님 · 학생부” */
+    authorText(doc) {
+      const a = this.authorOf(doc);
+      const parts = [a.name];
+      if (a.studentId) parts.push(a.studentId);
+      if (a.role === "teacher") {
+        parts.push("선생님");
+        if (a.deptName) parts.push(a.deptName);
+      } else {
+        const who = a.position || a.deptName || "";
+        if (who) parts.push(who);
+      }
+      return parts.filter(Boolean).join(" · ") || "작성자 미기록";
+    },
+    authorName(doc) {
+      const a = this.authorOf(doc);
+      return a.name || "작성자 미기록";
+    },
+    /* 제출 직전 한 번 더 남긴다 — 작성자가 아니라 제출한 사람이 다를 수 있는 경우까지 구분한다. */
+    stampSubmitter(doc) {
+      if (!doc) return doc;
+      doc.submittedBy = this.authorStamp();
+      return doc;
+    },
     pendingUsers() {
       return state.users.filter((u) => u.status === "pending");
     },
@@ -1599,6 +1654,8 @@
       const rep = {
         id: U.uid("or"),
         eventName: String(eventName || "").trim() || "새 행사",
+        ownerId: this.me()?.id || null,
+        author: this.authorStamp(),
         rows: [],
         /* 예산안도 기획안과 같은 결재 단계를 갖는다 — 작성(draft) → 제출(submitted)
            → 승인(approved) / 수정 요청(revision). */
@@ -1687,6 +1744,7 @@
       if (!rep) return null;
       rep.status = "submitted";
       rep.submittedAt = new Date().toISOString();
+      this.stampSubmitter(rep);
       rep.updatedAt = rep.submittedAt;
       this.save();
       return rep;
@@ -1851,6 +1909,8 @@
         place: String(payload.place || sp.place || "").trim(),
         teacher: String(payload.teacher || "").trim(),
         status: "draft",
+        ownerId: this.me()?.id || null,
+        author: this.authorStamp(),
         order: (sp.timeline || []).map((t) => ({ time: t.time || "", title: t.title || "", place: t.place || "", owner: t.owner || "" })),
         events: (sp.sportsList || []).map((name) => ({ name, rule: "", place: "", staff: "" })),
         safety: "",
@@ -1884,6 +1944,7 @@
       if (!rep) return null;
       rep.status = "submitted";
       rep.submittedAt = new Date().toISOString();
+      this.stampSubmitter(rep);
       rep.updatedAt = rep.submittedAt;
       this.save();
       return rep;
@@ -1963,13 +2024,17 @@
     },
     /* 포스터 승인 요청 — 부장단·선생님 승인 큐와 연결된다.
        status: draft(작성) → pending(승인 요청) → approved(승인) / rejected(반려) */
-    addPoster({ title, event, image, note }) {
+    addPoster({ title, event, image, note, proposalId }) {
       const poster = {
         id: U.uid("ps"),
         title: String(title || "").trim(),
         event: String(event || "").trim(),
         image: image || null,
         note: String(note || "").trim(),
+        /* 올린 사람 — 로그인 계정 그대로(이름·학번·직책·부서). */
+        author: this.authorStamp(),
+        /* 연결한 기획안 — 기획안 화면에도 이 포스터가 보인다. */
+        proposalId: proposalId || null,
         size: "업로드 이미지",
         variant: 0,
         status: "draft",
@@ -1988,12 +2053,25 @@
       this.save();
       return p;
     },
+    /* 포스터 ↔ 기획안 연결 — 고른 기획안의 행사명을 포스터 행사명에 채운다.
+       채운 뒤에 직접 고친 행사명은 그대로 두고, 연결을 바꿀 때만 새 제목으로 다시 채운다. */
+    linkPosterProposal(id, proposalId, { fillEvent = true } = {}) {
+      const p = this.poster(id);
+      if (!p) return null;
+      const pr = proposalId ? this.proposal(proposalId) : null;
+      p.proposalId = pr ? pr.id : null;
+      if (pr && fillEvent && String(pr.title || "").trim()) p.event = String(pr.title).trim();
+      p.updatedAt = new Date().toISOString();
+      this.save();
+      return p;
+    },
     submitPoster(id) {
       const p = this.poster(id);
       if (!p) return null;
       p.status = "pending";
       p.requestedAt = new Date().toISOString();
       p.requestedBy = this.me()?.id || null;
+      this.stampSubmitter(p);
       this.save();
       return p;
     },
@@ -2101,6 +2179,7 @@
         title: title || "새 기획서",
         status: "draft",
         ownerId: this.me()?.id,
+        author: this.authorStamp(),
         deptId: this.me()?.deptId || "planning",
         eventDate: U.ymd(U.addDays(new Date(), 30)),
         endDate: U.ymd(U.addDays(new Date(), 30)),
@@ -2131,6 +2210,7 @@
       if (!p) return;
       p.status = "submitted";
       p.submittedAt = new Date().toISOString();
+      this.stampSubmitter(p);
       p.updatedAt = p.submittedAt;
       this.save();
     },

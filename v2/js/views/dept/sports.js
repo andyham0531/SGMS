@@ -238,7 +238,7 @@
         <p class="srep-doc-p" data-sr-out="staff">${rep.staff || "—"}</p>
         <h2 class="srep-doc-h">5. 준비물</h2>
         <p class="srep-doc-p" data-sr-out="items">${rep.items || "—"}</p>
-        <div class="srep-doc-foot">서울미술고등학교 학생회 체육부 · ${U.dateLabel(new Date())}</div>
+        <div class="srep-doc-foot">작성 ${store.authorText(rep)} · 서울미술고등학교 학생회 체육부 · ${U.dateLabel(new Date())}</div>
       </div>`;
   }
 
@@ -270,7 +270,7 @@
           ? reports.map((r) => S.deptDocRow({
               href: `#/dept/sports/${r.id}`,
               title: r.title || "체육대회 운영 보고서",
-              sub: [`${(r.order || []).length}단계 · ${(r.events || []).length}종목`, r.date ? U.dateLabel(r.date) : "", r.updatedAt ? `${U.relative(r.updatedAt)} 수정` : ""].filter(Boolean).join(" · "),
+              sub: [`${(r.order || []).length}단계 · ${(r.events || []).length}종목`, `작성 ${store.authorName(r)}`, r.date ? U.dateLabel(r.date) : "", r.updatedAt ? `${U.relative(r.updatedAt)} 수정` : ""].filter(Boolean).join(" · "),
               badge: rStatus(r),
               step: REPORT_STEP[r.status] ?? 0,
               openLabel: r.status === "draft" ? "이어 쓰기" : r.status === "revision" ? "다시 쓰기" : "보기",
@@ -297,6 +297,7 @@
       <div class="row gap-8 mb-12 pform-topbar" style="flex-wrap:wrap">
         <a class="sec-link" href="#/dept/sports/report">${icon("arrowLeft")} 진행 보고서 목록</a>
         <span class="grow"></span>
+        <span class="faint pform-author" style="font-size:11px">${icon("pen")} 작성 ${store.authorText(rep)}</span>
         <span class="faint" style="font-size:11px">진행 ${(rep.order || []).length}단계 · 종목 ${(rep.events || []).length}개</span>
       </div>
 
@@ -423,6 +424,7 @@
   <div class="sub">${esc(rep.eventTitle)} 진행 계획 보고 · ${esc(period)} · ${esc(rep.place)}</div>
   <table>
     <tr><th style="width:96px">담당교사</th><td>${esc(rep.teacher)}</td><th style="width:96px">결재 상태</th><td>${esc((R_STATUS[rep.status] || R_STATUS.draft)[0])}</td></tr>
+    <tr><th>작성자</th><td colspan="3">${esc(store.authorText(rep))}</td></tr>
   </table>
   <h2>1. 진행 순서</h2>
   <table><thead><tr><th style="width:70px">시간</th><th>내용</th><th style="width:120px">장소</th><th style="width:100px">담당</th></tr></thead><tbody>${orderRows}</tbody></table>
@@ -431,7 +433,7 @@
   <h2>3. 안전 · 비상 대책</h2><p>${esc(rep.safety)}</p>
   <h2>4. 인력 배치</h2><p>${esc(rep.staff)}</p>
   <h2>5. 준비물</h2><p>${esc(rep.items)}</p>
-  <div class="foot">서울미술고등학교 학생회 체육부 · ${U.dateLabel(new Date())}</div>
+  <div class="foot">작성 ${esc(store.authorText(rep))} · 서울미술고등학교 학생회 체육부 · ${U.dateLabel(new Date())}</div>
 </body></html>`;
   }
 
@@ -441,6 +443,7 @@
       return /[",\r\n]/.test(s2) ? '"' + s2.replace(/"/g, '""') + '"' : s2;
     };
     const lines = [cell(rep.title)];
+    lines.push(["작성자", store.authorText(rep)].map(cell).join(","));
     lines.push(["구분", "시간/종목", "내용/운영 방식", "장소", "담당"].map(cell).join(","));
     (rep.order || []).forEach((o) => lines.push(["진행", o.time, o.title, o.place, o.owner].map(cell).join(",")));
     (rep.events || []).forEach((e) => lines.push(["종목", e.name, e.rule, e.place, e.staff].map(cell).join(",")));

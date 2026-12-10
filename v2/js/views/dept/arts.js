@@ -129,6 +129,22 @@
     return h`<div class="ps-thumb-art">${posterArt(p)}</div>`;
   }
 
+  /* 포스터 ↔ 기획안 연결 — 연결한 기획안의 행사명을 포스터 행사명에 채운다.
+     연결한 뒤에도 행사명은 직접 고칠 수 있다(총무부 예산안과 같은 방식). */
+  const P_LINK_STATUS = {
+    draft: "작성 중",
+    submitted: "제출",
+    revision: "보완 요청",
+    approved: "승인",
+  };
+  const proposalOptions = () => (store.state.planning?.proposals || []).slice();
+  const linkedPosterProposal = (p) => (p && p.proposalId ? store.proposal(p.proposalId) : null);
+  function posterProposalOptions(selectedId) {
+    return proposalOptions().map(
+      (pr) => h`<option value="${pr.id}" ${selectedId === pr.id ? "selected" : ""}>${pr.title} · ${P_LINK_STATUS[pr.status] || pr.status}</option>`
+    );
+  }
+
   function posterCard(p, editable) {
     const [label, cls] = statusOf(p);
     const author = store.user(p.designerId);
@@ -144,9 +160,18 @@
           </div>
           <div class="ps-meta">
             <span>${p.event || "행사 미지정"}</span>
-            ${author ? h`<span class="dot-sep">·</span><span>${author.name}</span>` : ""}
+            ${author ? h`<span class="dot-sep">·</span><span>작성 ${store.authorText(p)}</span>` : ""}
             <span class="dot-sep">·</span><span>${U.relative(p.requestedAt || p.createdAt || p.date)} 요청</span>
           </div>
+          ${linkedPosterProposal(p) ? h`<p class="ps-link-line">${icon("pen")} 연결 기획안 · <a href="#/dept/planning/${p.proposalId}">${linkedPosterProposal(p).title}</a></p>` : ""}
+          ${editable && p.status !== "pending" ? h`
+            <div class="field ps-link-pick">
+              <label class="label" for="psLink-${p.id}">연결할 기획안</label>
+              <select class="select" id="psLink-${p.id}" aria-label="이 포스터에 연결할 기획안">
+                <option value="">— 연결 안 함 —</option>
+                ${posterProposalOptions(p.proposalId)}
+              </select>
+            </div>` : ""}
           ${p.note ? h`<p class="ps-note">${p.note}</p>` : ""}
           ${p.status === "rejected" && p.reviewNote ? h`<p class="ps-review is-rejected">${icon("alert")} ${p.reviewNote}</p>` : ""}
           ${p.status === "approved" && p.reviewNote ? h`<p class="ps-review">${icon("checkCircle")} ${p.reviewNote}</p>` : ""}
@@ -154,8 +179,7 @@
           <div class="ps-actions">
             <button class="btn btn-secondary btn-sm" data-action="poster-download" data-arg="${p.id}">${icon("download")} 내려받기</button>
             ${p.status === "draft" && editable ? h`<button class="btn btn-sm" data-action="poster-submit" data-arg="${p.id}">${icon("send")} 승인 요청</button>` : ""}
-            ${(p.status === "approved" || p.status === "final") && (store.isCouncilMember() || store.isTeacher())
-              ? h`<button class="btn btn-sm" data-action="poster-to-notice" data-arg="${p.id}">${icon("megaphone")} 공지로 올리기</button>` : ""}
+            ${/* 승인된 포스터를 공지로 올리는 일은 홍보부 몫 — 문예부 화면에는 두지 않는다. */ ""}
             ${canReview ? h`
               <button class="btn btn-sm" data-action="poster-review" data-arg="${p.id}|ok">${icon("check")} 승인</button>
               <button class="btn btn-secondary btn-sm" data-action="poster-review" data-arg="${p.id}|no">반려</button>` : ""}
@@ -170,12 +194,29 @@
     const posters = st.posters;
     const pending = store.pendingPosters();
     const draft = S.ui.posterDraft || null;
+    /* 새 포스터에 연결할 기획안 — 화면을 다시 그려도 고른 값이 남도록 S.ui 에 둔다. */
+    const pickedId = S.ui.posterProposalId || "";
+    const picked = pickedId ? store.proposal(pickedId) : null;
     return h`
       <div class="ps-grid">
         <section class="card card-pad ps-upload">
           <div class="sec-head">
-            <div><h2>포스터 올리기</h2><div class="sec-sub">이미지를 올리고 승인을 요청하면 선생님 승인함으로 갑니다.</div></div>
+            <div><h2>포스터 올리기</h2><div class="sec-sub">기획안을 먼저 고르면 행사명이 그 기획안 행사명으로 채워집니다. 이미지를 올리고 승인을 요청하면 선생님 승인함으로 갑니다.</div></div>
             ${store.canReviewPoster() ? h`<span class="badge ${pending.length ? "badge-info" : "badge-neutral"}">선생님 승인 대기 ${pending.length}건</span>` : ""}
+          </div>
+          <div class="bud-link ps-link-bar">
+            <div class="bud-link-main">
+              <span class="bud-link-label">${icon("pen")} 연결할 기획안</span>
+              <select class="select" id="psProposal" ${editable ? "" : "disabled"} aria-label="새 포스터에 연결할 기획안">
+                <option value="">— 연결 안 함 —</option>
+                ${posterProposalOptions(pickedId)}
+              </select>
+            </div>
+            <div data-pslink-info style="flex-basis:100%">
+              ${picked
+                ? h`<div class="bud-link-info"><a class="bud-link-title" href="#/dept/planning/${picked.id}">${picked.title}</a><span class="badge badge-neutral">${P_LINK_STATUS[picked.status] || picked.status}</span><span class="bud-link-meta">${store.dept(picked.deptId)?.name || "기획부"} · ${U.dateLabel(picked.eventDate)}</span></div>`
+                : h`<p class="bud-link-empty">${icon("info")} 기획안을 고르면 행사명이 채워집니다. 채운 뒤에도 직접 고칠 수 있어요.</p>`}
+            </div>
           </div>
           <label class="ps-drop" for="psFile">
             ${draft ? h`<img src="${draft.dataUrl}" alt="올린 포스터 미리보기">` : h`
@@ -190,8 +231,9 @@
             <input class="input" id="psTitle" placeholder="예: 체육제 플러스 포스터" ${editable ? "" : "disabled"}>
           </div>
           <div class="field">
-            <label class="label" for="psEvent">행사</label>
-            <input class="input" id="psEvent" placeholder="예: 체육제 플러스" ${editable ? "" : "disabled"}>
+            <label class="label" for="psEvent">행사명</label>
+            <input class="input" id="psEvent" value="${picked ? esc(picked.title) : ""}" placeholder="예: 체육제 플러스" ${editable ? "" : "disabled"}>
+            <div class="helper">${picked ? "연결한 기획안의 행사명을 채웠어요. 직접 고쳐도 됩니다." : "기획안을 연결하면 그 기획안 행사명이 채워집니다."}</div>
           </div>
           <div class="field">
             <label class="label" for="psNote">요청 메모</label>
@@ -290,7 +332,7 @@
             ${UI.kv("행사", p.event || "행사 미지정")}
             ${UI.kv("규격", p.size || "업로드 이미지")}
             ${UI.kv("게시일", p.date ? U.dateLabel(p.date, true) : "날짜 미정")}
-            ${UI.kv("디자이너", store.user(p.designerId)?.name || "—")}
+            ${UI.kv("디자이너", store.authorText(p))}
             ${UI.kv("상태", statusLabel)}
             <div class="callout mt-12">${icon("info")}<div>최종본은 홍보부 게시 요청과 연결되어 있습니다.</div></div>
           </div>

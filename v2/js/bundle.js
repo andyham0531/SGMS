@@ -3434,6 +3434,61 @@
     user(id) {
       return state.users.find((u) => u.id === id) || null;
     },
+
+    /* ── 제출물 작성자 ─────────────────────────────────────
+       기획안·예산안·포스터·체육대회 보고서는 “누가 올렸는지”를 로그인 계정 그대로 남긴다.
+       이름만이 아니라 학번·직책·부서까지 함께 두어, 다른 사람이 이름을 바꾸거나
+       계정이 빠져도 그때 올린 사람을 정확히 되짚을 수 있게 한다. */
+    authorStamp(who) {
+      const u = who || this.me();
+      if (!u) return null;
+      const isTeacher = u.role === "teacher";
+      return {
+        id: u.id || null,
+        name: String(u.name || "").trim(),
+        studentId: String(u.studentId || "").trim(),
+        /* 저장된 직책을 그대로(예: “문예부 부원”·“선도부장”·“전교회장”) — 없으면 권한 이름 */
+        position: String(u.position || "").trim() || this.roleDisplay(u) || "",
+        role: u.role || "",
+        deptId: u.deptId || null,
+        deptName: isTeacher ? String(u.schoolDept || "").trim() : (this.dept(u.deptId)?.name || ""),
+        at: new Date().toISOString(),
+      };
+    },
+    /* 문서의 작성자 — 새로 남긴 author 가 먼저, 없으면 예전 필드(ownerId·designerId·requestedBy)로
+       되짚는다. 예전 문서에 작성자가 비어 있어도 화면이 깨지지 않는다. */
+    authorOf(doc) {
+      if (!doc) return { id: null, name: "", studentId: "", position: "", deptName: "", at: null };
+      if (doc.author && (doc.author.name || doc.author.id)) return doc.author;
+      const id = doc.authorId || doc.ownerId || doc.designerId || doc.requestedBy || null;
+      const u = id ? this.user(id) : null;
+      if (u) return this.authorStamp(u);
+      return { id, name: "", studentId: "", position: "", deptName: "", at: null };
+    },
+    /* 작성자 한 줄 — “함석민 · 20328 · 전교회장” / “이수현 · 선생님 · 학생부” */
+    authorText(doc) {
+      const a = this.authorOf(doc);
+      const parts = [a.name];
+      if (a.studentId) parts.push(a.studentId);
+      if (a.role === "teacher") {
+        parts.push("선생님");
+        if (a.deptName) parts.push(a.deptName);
+      } else {
+        const who = a.position || a.deptName || "";
+        if (who) parts.push(who);
+      }
+      return parts.filter(Boolean).join(" · ") || "작성자 미기록";
+    },
+    authorName(doc) {
+      const a = this.authorOf(doc);
+      return a.name || "작성자 미기록";
+    },
+    /* 제출 직전 한 번 더 남긴다 — 작성자가 아니라 제출한 사람이 다를 수 있는 경우까지 구분한다. */
+    stampSubmitter(doc) {
+      if (!doc) return doc;
+      doc.submittedBy = this.authorStamp();
+      return doc;
+    },
     pendingUsers() {
       return state.users.filter((u) => u.status === "pending");
     },
@@ -4623,6 +4678,8 @@
       const rep = {
         id: U.uid("or"),
         eventName: String(eventName || "").trim() || "새 행사",
+        ownerId: this.me()?.id || null,
+        author: this.authorStamp(),
         rows: [],
         /* 예산안도 기획안과 같은 결재 단계를 갖는다 — 작성(draft) → 제출(submitted)
            → 승인(approved) / 수정 요청(revision). */
@@ -4711,6 +4768,7 @@
       if (!rep) return null;
       rep.status = "submitted";
       rep.submittedAt = new Date().toISOString();
+      this.stampSubmitter(rep);
       rep.updatedAt = rep.submittedAt;
       this.save();
       return rep;
@@ -4875,6 +4933,8 @@
         place: String(payload.place || sp.place || "").trim(),
         teacher: String(payload.teacher || "").trim(),
         status: "draft",
+        ownerId: this.me()?.id || null,
+        author: this.authorStamp(),
         order: (sp.timeline || []).map((t) => ({ time: t.time || "", title: t.title || "", place: t.place || "", owner: t.owner || "" })),
         events: (sp.sportsList || []).map((name) => ({ name, rule: "", place: "", staff: "" })),
         safety: "",
@@ -4908,6 +4968,7 @@
       if (!rep) return null;
       rep.status = "submitted";
       rep.submittedAt = new Date().toISOString();
+      this.stampSubmitter(rep);
       rep.updatedAt = rep.submittedAt;
       this.save();
       return rep;
@@ -4987,13 +5048,17 @@
     },
     /* 포스터 승인 요청 — 부장단·선생님 승인 큐와 연결된다.
        status: draft(작성) → pending(승인 요청) → approved(승인) / rejected(반려) */
-    addPoster({ title, event, image, note }) {
+    addPoster({ title, event, image, note, proposalId }) {
       const poster = {
         id: U.uid("ps"),
         title: String(title || "").trim(),
         event: String(event || "").trim(),
         image: image || null,
         note: String(note || "").trim(),
+        /* 올린 사람 — 로그인 계정 그대로(이름·학번·직책·부서). */
+        author: this.authorStamp(),
+        /* 연결한 기획안 — 기획안 화면에도 이 포스터가 보인다. */
+        proposalId: proposalId || null,
         size: "업로드 이미지",
         variant: 0,
         status: "draft",
@@ -5012,12 +5077,25 @@
       this.save();
       return p;
     },
+    /* 포스터 ↔ 기획안 연결 — 고른 기획안의 행사명을 포스터 행사명에 채운다.
+       채운 뒤에 직접 고친 행사명은 그대로 두고, 연결을 바꿀 때만 새 제목으로 다시 채운다. */
+    linkPosterProposal(id, proposalId, { fillEvent = true } = {}) {
+      const p = this.poster(id);
+      if (!p) return null;
+      const pr = proposalId ? this.proposal(proposalId) : null;
+      p.proposalId = pr ? pr.id : null;
+      if (pr && fillEvent && String(pr.title || "").trim()) p.event = String(pr.title).trim();
+      p.updatedAt = new Date().toISOString();
+      this.save();
+      return p;
+    },
     submitPoster(id) {
       const p = this.poster(id);
       if (!p) return null;
       p.status = "pending";
       p.requestedAt = new Date().toISOString();
       p.requestedBy = this.me()?.id || null;
+      this.stampSubmitter(p);
       this.save();
       return p;
     },
@@ -5125,6 +5203,7 @@
         title: title || "새 기획서",
         status: "draft",
         ownerId: this.me()?.id,
+        author: this.authorStamp(),
         deptId: this.me()?.deptId || "planning",
         eventDate: U.ymd(U.addDays(new Date(), 30)),
         endDate: U.ymd(U.addDays(new Date(), 30)),
@@ -5155,6 +5234,7 @@
       if (!p) return;
       p.status = "submitted";
       p.submittedAt = new Date().toISOString();
+      this.stampSubmitter(p);
       p.updatedAt = p.submittedAt;
       this.save();
     },
@@ -11160,12 +11240,11 @@
 
   /* ① 기획안 카드 — 보기 · 문서 내려받기(.doc) · 인쇄 · 승인/수정 요청 */
   function proposalReviewCard(p) {
-    const owner = store.user(p.ownerId);
     const dept = store.dept(p.deptId);
     /* 빈 값(장소 미정 등)은 빼고 점(·)으로 잇는다 — 끝에 · 가 남지 않게. */
     const meta = [
       dept?.name || "기획부",
-      owner?.name || "—",
+      `작성 ${store.authorText(p)}`,
       `${U.dateLabel(p.eventDate, new Date(p.eventDate).getFullYear() !== new Date().getFullYear())} ${U.dday(p.eventDate)}`.trim(),
       p.place,
     ].filter((t) => String(t || "").trim());
@@ -11212,6 +11291,7 @@
     const last = (rep.feedback || []).filter((f) => String(f.text || "").trim()).slice(-1)[0];
     const meta = [
       "총무부",
+      `작성 ${store.authorText(rep)}`,
       `품목 ${rows.length}개`,
       `총액 ${U.won(store.orderReportTotal(rep))}원`,
       pr ? `연결 기획안 ${pr.title}` : "",
@@ -11258,14 +11338,13 @@
 
   /* ③ 포스터 — 처리 완료된 포스터 한 줄. 문예부·홍보부 화면처럼 실제 포스터 썸네일을 함께 보여 준다. */
   function posterReviewRow(p) {
-    const author = store.user(p.requestedBy || p.designerId);
     const ok = p.status === "approved" || p.status === "final";
     return h`
       <div class="list-row review-row">
         <span class="review-poster-thumb">${p.image ? h`<img src="${p.image}" alt="${p.title || "포스터"} 썸네일">` : (S.posterArt ? S.posterArt(p) : h`<span class="review-poster-none">${icon("palette")}</span>`)}</span>
         <div class="main">
           <div class="title">${p.title || "이름 없는 포스터"}</div>
-          <div class="sub">${[p.event || "행사 미지정", author?.name || "—", p.reviewedAt ? U.relative(p.reviewedAt) + " 결재" : ""].filter(Boolean).join(" · ")}</div>
+          <div class="sub">${[p.event || "행사 미지정", `작성 ${store.authorText(p)}`, p.reviewedAt ? U.relative(p.reviewedAt) + " 결재" : ""].filter(Boolean).join(" · ")}</div>
         </div>
         <div class="end">
           <span class="badge ${ok ? "badge-ok" : "badge-danger"}">${ok ? "승인" : "반려"}</span>
@@ -11283,7 +11362,7 @@
         <span class="mini-dept-ic" style="width:30px;height:30px" data-dept="sports">${icon("doc")}</span>
         <div class="main">
           <div class="title">${r.title}</div>
-          <div class="sub">${[U.dateLabel(r.date), r.place, (r.order || []).length + "단계", (r.events || []).length + "종목"].filter(Boolean).join(" · ")}</div>
+          <div class="sub">${[`작성 ${store.authorText(r)}`, U.dateLabel(r.date), r.place, (r.order || []).length + "단계", (r.events || []).length + "종목"].filter(Boolean).join(" · ")}</div>
         </div>
         <div class="end">
           ${waiting ? "" : h`<span class="badge ${ok ? "badge-ok" : "badge-warn"}">${ok ? "승인" : "수정 요청"}</span>`}
@@ -12718,7 +12797,6 @@
 
   /* 포스터 승인 카드 — 승인·반려는 선생님만. 회장단·관리자가 보면 상태 안내만 보여 준다. */
   function posterApprovalCard(p) {
-    const author = store.user(p.requestedBy || p.designerId);
     const canReview = store.canReviewPoster();
     return h`
       <article class="pa-card">
@@ -12729,7 +12807,7 @@
         </div>
         <div class="pa-main">
           <div class="pa-title">${p.title || "이름 없는 포스터"}</div>
-          <div class="pa-meta">${p.event || "행사 미지정"} · ${author?.name || "—"} · ${U.relative(p.requestedAt || p.createdAt || p.date)} 요청</div>
+          <div class="pa-meta">${p.event || "행사 미지정"} · 작성 ${store.authorText(p)} · ${U.relative(p.requestedAt || p.createdAt || p.date)} 요청</div>
           ${p.note ? h`<p class="pa-note">${p.note}</p>` : ""}
           ${canReview ? "" : h`<p class="pa-note pa-lock">선생님 승인 대기 중이에요. 승인·반려는 선생님만 할 수 있습니다.</p>`}
         </div>
@@ -14672,7 +14750,6 @@
 
   function promoPosterCard(p) {
     const [label, cls] = posterStatusOf(p);
-    const designer = store.user(p.designerId);
     return h`
       <article class="pp-card">
         <button class="pp-shot" type="button" data-action="poster-view" data-arg="${p.id}" aria-label="${p.title || "포스터"} 크게 보기">
@@ -14686,12 +14763,13 @@
           <div class="pp-meta">
             <span>${p.event || "행사 미지정"}</span>
             <span class="dot-sep">·</span><span>${posterDateLabel(p)}</span>
-            ${designer ? h`<span class="dot-sep">·</span><span>${designer.name}</span>` : ""}
+            <span class="dot-sep">·</span><span>작성 ${store.authorText(p)}</span>
           </div>
           <div class="pp-acts">
             <button class="btn btn-sm" type="button" data-action="poster-download" data-arg="${p.id}">${icon("download")} 내려받기</button>
             <button class="btn btn-secondary btn-sm" type="button" data-action="poster-view" data-arg="${p.id}">${icon("search")} 크게 보기</button>
-            ${(store.isCouncilMember() || store.isTeacher())
+            ${/* 승인된 포스터를 공지로 올리는 일은 홍보부 몫 — 문예부 화면에서는 빠지고 여기에만 둔다. */ ""}
+            ${isApprovedPoster(p) && (store.isCouncilMember() || store.isTeacher())
               ? h`<button class="btn btn-secondary btn-sm" type="button" data-action="poster-to-notice" data-arg="${p.id}">${icon("megaphone")} 공지로 올리기</button>` : ""}
           </div>
         </div>
@@ -14713,7 +14791,7 @@
       <div class="sec-head">
         <div>
           <h2>문예부 포스터</h2>
-          <div class="sec-sub">문예부가 만든 포스터를 확인하고 그대로 내려받아 공식 채널에 올립니다.</div>
+          <div class="sec-sub">문예부가 만든 포스터를 확인하고 그대로 내려받아 공식 채널에 올립니다. 승인된 포스터는 공지로도 바로 올릴 수 있어요.</div>
         </div>
         <div class="row gap-6" style="flex-wrap:wrap">
           ${pending.length ? h`<span class="badge badge-info">승인 대기 ${pending.length}장</span>` : ""}
@@ -15057,6 +15135,8 @@
   function orderCsv(rep) {
     const head = ["no.", "내용", "옵션", "수량", "단가(원)", "배송비", "합계금액(원)", "구매사이트", "링크"];
     const lines = [csvField(store.orderTitle(rep))];
+    /* 누가 올린 보고서인지 — 엑셀로 내려받아도 작성자 줄이 함께 남는다. */
+    lines.push(["작성자", store.authorText(rep)].map(csvField).join(","));
     lines.push(head.map(csvField).join(","));
     (rep.rows || []).forEach((r, i) => {
       lines.push(
@@ -15101,6 +15181,7 @@
       <div class="orpt-wrap">
         <div class="orpt" id="orderDoc">
           <div class="orpt-title" data-orout="title"><span data-orout="event">${rep.eventName}</span> 물품 주문 보고서</div>
+          <div class="orpt-sub">작성 ${store.authorText(rep)}</div>
           <div class="orpt-tablescroll">
             <table class="orpt-table">
             <colgroup>
@@ -15427,7 +15508,7 @@
           event: store.orderTitle(rep),
           label: [r.name, r.option].filter(Boolean).join(" · ") || "-",
           kind: `예산안 · ${stLabel}`,
-          by: store.user(rep.ownerId)?.name || "총무부",
+          by: store.authorOf(rep).name || "총무부",
           amount: store.orderRowTotal(r),
         });
       });
@@ -15498,6 +15579,7 @@
                 sub: [
                   items ? `품목 ${items}개` : "품목 없음",
                   `총액 ${U.won(store.orderReportTotal(r))}원`,
+                  `작성 ${store.authorName(r)}`,
                   r.updatedAt ? `${U.relative(r.updatedAt)} 수정` : "",
                 ].filter(Boolean).join(" · "),
                 badge: orderBadge(r),
@@ -15570,12 +15652,14 @@
                 <span class="badge ${(pStatus[linked.status] || ["", "badge-neutral"])[1]}">${(pStatus[linked.status] || [linked.status])[0]}</span>
                 <span class="bud-link-meta">${store.dept(linked.deptId)?.name || "기획부"} · ${U.dateLabel(linked.eventDate)} ${U.dday(linked.eventDate)}</span>
                 <a class="sec-link" href="#/dept/planning/${linked.id}">기획안 보기 ${icon("chevronRight")}</a>
-              </div>` : h`<p class="bud-link-empty">${icon("info")} 기획안을 연결하면 이 보고서가 그 기획안의 예산과 함께 묶여 보입니다.</p>`}
+              </div>` : h`<p class="bud-link-empty">${icon("info")} 기획안을 고르면 행사명이 그 기획안 행사명으로 채워집니다. 채운 뒤에도 직접 고칠 수 있어요.</p>`}
+            <p class="bud-link-note">${icon("pen")} 연결을 바꾸면 행사명도 새 기획안 행사명으로 다시 채워집니다.</p>
           </div>
 
           <div class="row gap-8 mb-12 pform-topbar" style="flex-wrap:wrap">
             <a class="sec-link" href="#/dept/budget/workspace">${icon("arrowLeft")} 예산안 목록</a>
             <span class="grow"></span>
+            <span class="faint pform-author" style="font-size:11px">${icon("pen")} 작성 ${store.authorText(selected)}</span>
             <span class="faint" style="font-size:11px">항목 ${selected.rows.length}개 · 총액 ${numText(sum)}원</span>
           </div>
 
@@ -15924,6 +16008,22 @@
     return h`<div class="ps-thumb-art">${posterArt(p)}</div>`;
   }
 
+  /* 포스터 ↔ 기획안 연결 — 연결한 기획안의 행사명을 포스터 행사명에 채운다.
+     연결한 뒤에도 행사명은 직접 고칠 수 있다(총무부 예산안과 같은 방식). */
+  const P_LINK_STATUS = {
+    draft: "작성 중",
+    submitted: "제출",
+    revision: "보완 요청",
+    approved: "승인",
+  };
+  const proposalOptions = () => (store.state.planning?.proposals || []).slice();
+  const linkedPosterProposal = (p) => (p && p.proposalId ? store.proposal(p.proposalId) : null);
+  function posterProposalOptions(selectedId) {
+    return proposalOptions().map(
+      (pr) => h`<option value="${pr.id}" ${selectedId === pr.id ? "selected" : ""}>${pr.title} · ${P_LINK_STATUS[pr.status] || pr.status}</option>`
+    );
+  }
+
   function posterCard(p, editable) {
     const [label, cls] = statusOf(p);
     const author = store.user(p.designerId);
@@ -15939,9 +16039,18 @@
           </div>
           <div class="ps-meta">
             <span>${p.event || "행사 미지정"}</span>
-            ${author ? h`<span class="dot-sep">·</span><span>${author.name}</span>` : ""}
+            ${author ? h`<span class="dot-sep">·</span><span>작성 ${store.authorText(p)}</span>` : ""}
             <span class="dot-sep">·</span><span>${U.relative(p.requestedAt || p.createdAt || p.date)} 요청</span>
           </div>
+          ${linkedPosterProposal(p) ? h`<p class="ps-link-line">${icon("pen")} 연결 기획안 · <a href="#/dept/planning/${p.proposalId}">${linkedPosterProposal(p).title}</a></p>` : ""}
+          ${editable && p.status !== "pending" ? h`
+            <div class="field ps-link-pick">
+              <label class="label" for="psLink-${p.id}">연결할 기획안</label>
+              <select class="select" id="psLink-${p.id}" aria-label="이 포스터에 연결할 기획안">
+                <option value="">— 연결 안 함 —</option>
+                ${posterProposalOptions(p.proposalId)}
+              </select>
+            </div>` : ""}
           ${p.note ? h`<p class="ps-note">${p.note}</p>` : ""}
           ${p.status === "rejected" && p.reviewNote ? h`<p class="ps-review is-rejected">${icon("alert")} ${p.reviewNote}</p>` : ""}
           ${p.status === "approved" && p.reviewNote ? h`<p class="ps-review">${icon("checkCircle")} ${p.reviewNote}</p>` : ""}
@@ -15949,8 +16058,7 @@
           <div class="ps-actions">
             <button class="btn btn-secondary btn-sm" data-action="poster-download" data-arg="${p.id}">${icon("download")} 내려받기</button>
             ${p.status === "draft" && editable ? h`<button class="btn btn-sm" data-action="poster-submit" data-arg="${p.id}">${icon("send")} 승인 요청</button>` : ""}
-            ${(p.status === "approved" || p.status === "final") && (store.isCouncilMember() || store.isTeacher())
-              ? h`<button class="btn btn-sm" data-action="poster-to-notice" data-arg="${p.id}">${icon("megaphone")} 공지로 올리기</button>` : ""}
+            ${/* 승인된 포스터를 공지로 올리는 일은 홍보부 몫 — 문예부 화면에는 두지 않는다. */ ""}
             ${canReview ? h`
               <button class="btn btn-sm" data-action="poster-review" data-arg="${p.id}|ok">${icon("check")} 승인</button>
               <button class="btn btn-secondary btn-sm" data-action="poster-review" data-arg="${p.id}|no">반려</button>` : ""}
@@ -15965,12 +16073,29 @@
     const posters = st.posters;
     const pending = store.pendingPosters();
     const draft = S.ui.posterDraft || null;
+    /* 새 포스터에 연결할 기획안 — 화면을 다시 그려도 고른 값이 남도록 S.ui 에 둔다. */
+    const pickedId = S.ui.posterProposalId || "";
+    const picked = pickedId ? store.proposal(pickedId) : null;
     return h`
       <div class="ps-grid">
         <section class="card card-pad ps-upload">
           <div class="sec-head">
-            <div><h2>포스터 올리기</h2><div class="sec-sub">이미지를 올리고 승인을 요청하면 선생님 승인함으로 갑니다.</div></div>
+            <div><h2>포스터 올리기</h2><div class="sec-sub">기획안을 먼저 고르면 행사명이 그 기획안 행사명으로 채워집니다. 이미지를 올리고 승인을 요청하면 선생님 승인함으로 갑니다.</div></div>
             ${store.canReviewPoster() ? h`<span class="badge ${pending.length ? "badge-info" : "badge-neutral"}">선생님 승인 대기 ${pending.length}건</span>` : ""}
+          </div>
+          <div class="bud-link ps-link-bar">
+            <div class="bud-link-main">
+              <span class="bud-link-label">${icon("pen")} 연결할 기획안</span>
+              <select class="select" id="psProposal" ${editable ? "" : "disabled"} aria-label="새 포스터에 연결할 기획안">
+                <option value="">— 연결 안 함 —</option>
+                ${posterProposalOptions(pickedId)}
+              </select>
+            </div>
+            <div data-pslink-info style="flex-basis:100%">
+              ${picked
+                ? h`<div class="bud-link-info"><a class="bud-link-title" href="#/dept/planning/${picked.id}">${picked.title}</a><span class="badge badge-neutral">${P_LINK_STATUS[picked.status] || picked.status}</span><span class="bud-link-meta">${store.dept(picked.deptId)?.name || "기획부"} · ${U.dateLabel(picked.eventDate)}</span></div>`
+                : h`<p class="bud-link-empty">${icon("info")} 기획안을 고르면 행사명이 채워집니다. 채운 뒤에도 직접 고칠 수 있어요.</p>`}
+            </div>
           </div>
           <label class="ps-drop" for="psFile">
             ${draft ? h`<img src="${draft.dataUrl}" alt="올린 포스터 미리보기">` : h`
@@ -15985,8 +16110,9 @@
             <input class="input" id="psTitle" placeholder="예: 체육제 플러스 포스터" ${editable ? "" : "disabled"}>
           </div>
           <div class="field">
-            <label class="label" for="psEvent">행사</label>
-            <input class="input" id="psEvent" placeholder="예: 체육제 플러스" ${editable ? "" : "disabled"}>
+            <label class="label" for="psEvent">행사명</label>
+            <input class="input" id="psEvent" value="${picked ? esc(picked.title) : ""}" placeholder="예: 체육제 플러스" ${editable ? "" : "disabled"}>
+            <div class="helper">${picked ? "연결한 기획안의 행사명을 채웠어요. 직접 고쳐도 됩니다." : "기획안을 연결하면 그 기획안 행사명이 채워집니다."}</div>
           </div>
           <div class="field">
             <label class="label" for="psNote">요청 메모</label>
@@ -16085,7 +16211,7 @@
             ${UI.kv("행사", p.event || "행사 미지정")}
             ${UI.kv("규격", p.size || "업로드 이미지")}
             ${UI.kv("게시일", p.date ? U.dateLabel(p.date, true) : "날짜 미정")}
-            ${UI.kv("디자이너", store.user(p.designerId)?.name || "—")}
+            ${UI.kv("디자이너", store.authorText(p))}
             ${UI.kv("상태", statusLabel)}
             <div class="callout mt-12">${icon("info")}<div>최종본은 홍보부 게시 요청과 연결되어 있습니다.</div></div>
           </div>
@@ -16181,16 +16307,17 @@
   };
 
   function docFields(p) {
-    const owner = store.user(p.ownerId);
     const dept = store.dept(p.deptId) || store.dept("planning");
     /* 문서에 찍히는 부서명은 그 기획안을 실제로 올린 부서 — 푸터도 같은 이름을 쓴다. */
     const deptName = dept?.name || "기획부";
+    /* 작성자 — 올린 계정의 이름·학번·직책(예전 문서는 ownerId로 되짚는다). */
+    const writer = store.authorText(p);
     const start = p.eventDate;
     const end = p.endDate || p.eventDate;
     const content = p.sections.content || [p.sections.overview, p.sections.program].filter(Boolean).join("\n\n");
     return {
       deptName,
-      writer: owner?.position || "기획부장",
+      writer,
       teacher: p.teacher || "",
       title: p.title || "",
       period: start ? `${kd(start)}부터 ~ ${kd(end)}까지` : "",
@@ -16326,7 +16453,7 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
           ? proposals.map((p) => S.deptDocRow({
               href: `#/dept/planning/${p.id}`,
               title: p.title,
-              sub: `${store.dept(p.deptId)?.name || "기획부"} · ${U.dateLabel(p.eventDate)} ${U.dday(p.eventDate)} · ${U.relative(p.updatedAt)} 수정`,
+              sub: `${store.dept(p.deptId)?.name || "기획부"} · 작성 ${store.authorName(p)} · ${U.dateLabel(p.eventDate)} ${U.dday(p.eventDate)} · ${U.relative(p.updatedAt)} 수정`,
               badge: statusBadge(p),
               step: stepIndex(p),
               openLabel: p.status === "draft" ? "이어 쓰기" : "보기",
@@ -16350,14 +16477,13 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
       if (tab && /^pl/.test(tab)) {
         const p = store.proposal(tab);
         if (!p) return UI.empty("doc", "기획서를 찾을 수 없어요");
-        const owner = store.user(p.ownerId);
-        const dept = store.dept(p.deptId) || store.dept("planning");
         const budget = p.linked?.budgetEventId ? store.budgetEvent(p.linked.budgetEventId) : null;
         /* 총무부가 이 기획안에 붙인 예산안(물품 주문 보고서) — 예산안 쪽에서 기획안을 고르면
            기획안 화면에도 “예산 미연결”이 아니라 그 예산안이 보여야 한다. */
         const linkedOrder = (store.orderReports() || []).filter((r) => r.proposalId === p.id).slice(-1)[0] || null;
         const linkedOrderTotal = linkedOrder ? store.orderReportTotal(linkedOrder) : 0;
-        const poster = p.linked?.posterId ? store.poster(p.linked.posterId) : null;
+        const poster = (store.posters() || []).find((x) => x.proposalId === p.id)
+          || (p.linked?.posterId ? store.poster(p.linked.posterId) : null);
         const locked = !editable || p.status === "approved";
         const idx = stepIndex(p);
         const start = p.eventDate;
@@ -16421,7 +16547,7 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
           <div class="row gap-8 mb-12 pform-topbar" style="flex-wrap:wrap">
             <a class="sec-link" href="#/dept/planning/list">${icon("arrowLeft")} 기획서 목록</a>
             <span class="grow"></span>
-            <span class="faint" style="font-size:11px">${owner?.name || ""}</span>
+            <span class="faint pform-author" style="font-size:11px">${icon("pen")} 작성 ${store.authorText(p)}</span>
           </div>
 
           ${UI.docBar({
@@ -16465,10 +16591,8 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
                   ? h`<a class="rail-item done" href="#/dept/budget/workspace">${icon("wallet")} ${budget.name} 예산</a>`
                   : linkedOrder
                     ? h`<a class="rail-item done" href="#/dept/budget/${linkedOrder.id}">${icon("wallet")} ${store.orderTitle(linkedOrder)} 예산안 · ${U.won(linkedOrderTotal)}원</a>`
-                    : store.canEdit("budget")
-                      ? h`<button type="button" class="rail-item rail-btn" data-action="proposal-make-budget" data-arg="${p.id}">${icon("wallet")} 이 기획안으로 예산안 만들기</button>`
-                      : h`<div class="rail-item">${icon("wallet")} 예산 미연결</div>`}
-                ${poster ? h`<a class="rail-item done" href="#/dept/arts/posters">${icon("palette")} ${poster.title}</a>` : h`<div class="rail-item">${icon("palette")} 포스터 미요청</div>`}
+                    : h`<div class="rail-item">${icon("wallet")} 예산 미연결</div>`}
+                ${poster ? h`<a class="rail-item done" href="#/dept/arts/posters">${icon("palette")} ${poster.title}</a>` : h`<div class="rail-item">${icon("palette")} 포스터 미연결</div>`}
                 ${p.linked?.postId ? h`<a class="rail-item done" href="#/dept/promo">${icon("megaphone")} 홍보 게시 예약</a>` : h`<div class="rail-item">${icon("megaphone")} 홍보 미연결</div>`}
               </div>
             </section>
@@ -16776,7 +16900,7 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
         <p class="srep-doc-p" data-sr-out="staff">${rep.staff || "—"}</p>
         <h2 class="srep-doc-h">5. 준비물</h2>
         <p class="srep-doc-p" data-sr-out="items">${rep.items || "—"}</p>
-        <div class="srep-doc-foot">서울미술고등학교 학생회 체육부 · ${U.dateLabel(new Date())}</div>
+        <div class="srep-doc-foot">작성 ${store.authorText(rep)} · 서울미술고등학교 학생회 체육부 · ${U.dateLabel(new Date())}</div>
       </div>`;
   }
 
@@ -16808,7 +16932,7 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
           ? reports.map((r) => S.deptDocRow({
               href: `#/dept/sports/${r.id}`,
               title: r.title || "체육대회 운영 보고서",
-              sub: [`${(r.order || []).length}단계 · ${(r.events || []).length}종목`, r.date ? U.dateLabel(r.date) : "", r.updatedAt ? `${U.relative(r.updatedAt)} 수정` : ""].filter(Boolean).join(" · "),
+              sub: [`${(r.order || []).length}단계 · ${(r.events || []).length}종목`, `작성 ${store.authorName(r)}`, r.date ? U.dateLabel(r.date) : "", r.updatedAt ? `${U.relative(r.updatedAt)} 수정` : ""].filter(Boolean).join(" · "),
               badge: rStatus(r),
               step: REPORT_STEP[r.status] ?? 0,
               openLabel: r.status === "draft" ? "이어 쓰기" : r.status === "revision" ? "다시 쓰기" : "보기",
@@ -16835,6 +16959,7 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
       <div class="row gap-8 mb-12 pform-topbar" style="flex-wrap:wrap">
         <a class="sec-link" href="#/dept/sports/report">${icon("arrowLeft")} 진행 보고서 목록</a>
         <span class="grow"></span>
+        <span class="faint pform-author" style="font-size:11px">${icon("pen")} 작성 ${store.authorText(rep)}</span>
         <span class="faint" style="font-size:11px">진행 ${(rep.order || []).length}단계 · 종목 ${(rep.events || []).length}개</span>
       </div>
 
@@ -16961,6 +17086,7 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
   <div class="sub">${esc(rep.eventTitle)} 진행 계획 보고 · ${esc(period)} · ${esc(rep.place)}</div>
   <table>
     <tr><th style="width:96px">담당교사</th><td>${esc(rep.teacher)}</td><th style="width:96px">결재 상태</th><td>${esc((R_STATUS[rep.status] || R_STATUS.draft)[0])}</td></tr>
+    <tr><th>작성자</th><td colspan="3">${esc(store.authorText(rep))}</td></tr>
   </table>
   <h2>1. 진행 순서</h2>
   <table><thead><tr><th style="width:70px">시간</th><th>내용</th><th style="width:120px">장소</th><th style="width:100px">담당</th></tr></thead><tbody>${orderRows}</tbody></table>
@@ -16969,7 +17095,7 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
   <h2>3. 안전 · 비상 대책</h2><p>${esc(rep.safety)}</p>
   <h2>4. 인력 배치</h2><p>${esc(rep.staff)}</p>
   <h2>5. 준비물</h2><p>${esc(rep.items)}</p>
-  <div class="foot">서울미술고등학교 학생회 체육부 · ${U.dateLabel(new Date())}</div>
+  <div class="foot">작성 ${esc(store.authorText(rep))} · 서울미술고등학교 학생회 체육부 · ${U.dateLabel(new Date())}</div>
 </body></html>`;
   }
 
@@ -16979,6 +17105,7 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
       return /[",\r\n]/.test(s2) ? '"' + s2.replace(/"/g, '""') + '"' : s2;
     };
     const lines = [cell(rep.title)];
+    lines.push(["작성자", store.authorText(rep)].map(cell).join(","));
     lines.push(["구분", "시간/종목", "내용/운영 방식", "장소", "담당"].map(cell).join(","));
     (rep.order || []).forEach((o) => lines.push(["진행", o.time, o.title, o.place, o.owner].map(cell).join(",")));
     (rep.events || []).forEach((e) => lines.push(["종목", e.name, e.rule, e.place, e.staff].map(cell).join(",")));
@@ -18468,16 +18595,20 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
   A["poster-create"] = () => {
     const title = (U.byId("psTitle")?.value || "").trim();
     if (!title) return UI.toast("포스터 제목을 입력해 주세요", "warn");
+    const proposalId = S.ui.posterProposalId || null;
+    const pr = proposalId ? store.proposal(proposalId) : null;
     const p = store.addPoster({
       title,
       event: (U.byId("psEvent")?.value || "").trim(),
       image: S.ui.posterDraft?.dataUrl || null,
       note: (U.byId("psNote")?.value || "").trim(),
+      proposalId: pr ? pr.id : null,
     });
     store.submitPoster(p.id);
     pushSubmitted("poster", p);
     S.ui.posterDraft = null;
-    UI.toast("포스터를 승인 요청했어요 · 선생님 승인 큐에 올라갑니다");
+    S.ui.posterProposalId = null;
+    UI.toast(pr ? `“${pr.title}” 기획안에 연결해 포스터를 승인 요청했어요` : "포스터를 승인 요청했어요 · 선생님 승인 큐에 올라갑니다");
     S.app.refresh();
   };
   A["poster-submit"] = (arg) => {
@@ -19354,7 +19485,7 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
     }
     openNoticeCompose();
   };
-  /* 승인된 포스터 → 공지사항 (홍보부·문예부·회장단·선생님이 이어서 올린다) */
+  /* 승인된 포스터 → 공지사항 (홍보부가 올린다 · 회장단·선생님도 올릴 수 있다) */
   A["poster-to-notice"] = (arg) => {
     const p = store.poster(arg);
     if (!p) return UI.toast("포스터를 찾을 수 없어요", "warn");
@@ -19364,7 +19495,7 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
       fromPoster: true,
       title: p.title || "",
       body: [p.event, p.note].filter((x) => String(x || "").trim()).join("\n"),
-      deptId: "arts",
+      deptId: "promo",
       images: p.image ? [p.image] : [],
     });
   };
@@ -20729,23 +20860,8 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
       },
     });
   };
-  /* 기획안 → 예산안: 기획안 화면에서 바로 예산안(물품 주문 보고서)을 만들어 연결한다.
-     예산을 다루는 부서(총무부)와 회장단·부장단·선생님만 만들 수 있다. */
-  A["proposal-make-budget"] = (arg) => {
-    const p = store.proposal(arg);
-    if (!p) return;
-    if (!store.canEdit("budget")) return UI.toast("예산안은 총무부와 부장단·선생님이 만들 수 있어요", "warn");
-    const existing = (store.orderReports() || []).filter((r) => r.proposalId === p.id).slice(-1)[0];
-    if (existing) {
-      S.router.go("dept/budget/" + existing.id);
-      return UI.toast("이미 연결된 예산안이 있어 그 예산안을 열었어요");
-    }
-    const rep = store.addOrderReport(p.title || "새 행사");
-    store.linkOrderProposal(rep.id, p.id);
-    S.router.go("dept/budget/" + rep.id);
-    S.app.refresh();
-    UI.toast("예산안을 만들어 연결했어요 · 품목과 금액을 채워 주세요");
-  };
+  /* 기획안 → 예산안은 기획안 화면에서 만들지 않는다. 예산안은 총무부 화면 위쪽의
+     “연결할 기획안”에서 고르고, 그 자리에서 행사명이 채워진다(proposal-make-budget 은 없앰). */
   A["proposal-review"] = (arg) => {
     const [id, preset] = String(arg).split("|");
     const p = store.proposal(id);
@@ -22488,8 +22604,37 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
       return;
     }
     if (el.id === "orProposal") {
-      store.linkOrderProposal(S.ui.orderReportId, el.value || null);
-      UI.toast(el.value ? "기획안을 연결했어요" : "기획안 연결을 해제했어요");
+      const pr = el.value ? store.proposal(el.value) : null;
+      store.linkOrderProposal(S.ui.orderReportId, pr ? pr.id : null);
+      /* 연결하면 그 기획안 행사명을 채워 둔다 — 이후에 직접 고친 값은 그대로 저장된다. */
+      if (pr) store.renameOrderReport(S.ui.orderReportId, pr.title || "");
+      UI.toast(pr ? `“${pr.title}” 기획안에 연결했어요 · 행사명을 채웠습니다` : "기획안 연결을 해제했어요 · 행사명은 직접 고칠 수 있어요");
+      S.app.refresh();
+      return;
+    }
+    /* 문예부 포스터 — 새 포스터에 연결할 기획안을 고르면 행사명을 채운다(그 자리에서 고칠 수 있음). */
+    if (el.id === "psProposal") {
+      const pr = el.value ? store.proposal(el.value) : null;
+      S.ui.posterProposalId = pr ? pr.id : null;
+      const ev = U.byId("psEvent");
+      if (pr && ev) ev.value = pr.title || "";
+      const ti = U.byId("psTitle");
+      if (pr && ti && !ti.value.trim()) ti.value = pr.title || "";
+      const box = document.querySelector("[data-pslink-info]");
+      if (box) {
+        box.innerHTML = pr
+          ? String(h`<div class="bud-link-info"><a class="bud-link-title" href="#/dept/planning/${pr.id}">${pr.title}</a><span class="bud-link-meta">${store.dept(pr.deptId)?.name || "기획부"} · ${U.dateLabel(pr.eventDate)}</span><a class="sec-link" href="#/dept/planning/${pr.id}">기획안 보기</a></div>`)
+          : String(h`<p class="bud-link-empty">${icon("info")} 기획안을 고르면 행사명이 채워집니다. 채운 뒤에도 직접 고칠 수 있어요.</p>`);
+      }
+      UI.toast(pr ? `“${pr.title}” 기획안에 연결했어요 · 행사명을 채웠습니다` : "기획안 연결을 해제했어요 · 행사명은 직접 고칠 수 있어요");
+      return;
+    }
+    /* 이미 올린 포스터의 연결 기획안을 바꿀 때 — 행사명도 새 기획안 행사명으로 다시 채운다. */
+    if (el.id && el.id.indexOf("psLink-") === 0) {
+      const id = el.id.slice(7);
+      const pr = el.value ? store.proposal(el.value) : null;
+      store.linkPosterProposal(id, pr ? pr.id : null);
+      UI.toast(pr ? `“${pr.title}” 기획안에 연결했어요 · 행사명을 채웠습니다` : "기획안 연결을 해제했어요 · 행사명은 직접 고칠 수 있어요");
       S.app.refresh();
       return;
     }

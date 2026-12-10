@@ -343,12 +343,11 @@
 
   /* ① 기획안 카드 — 보기 · 문서 내려받기(.doc) · 인쇄 · 승인/수정 요청 */
   function proposalReviewCard(p) {
-    const owner = store.user(p.ownerId);
     const dept = store.dept(p.deptId);
     /* 빈 값(장소 미정 등)은 빼고 점(·)으로 잇는다 — 끝에 · 가 남지 않게. */
     const meta = [
       dept?.name || "기획부",
-      owner?.name || "—",
+      `작성 ${store.authorText(p)}`,
       `${U.dateLabel(p.eventDate, new Date(p.eventDate).getFullYear() !== new Date().getFullYear())} ${U.dday(p.eventDate)}`.trim(),
       p.place,
     ].filter((t) => String(t || "").trim());
@@ -395,6 +394,7 @@
     const last = (rep.feedback || []).filter((f) => String(f.text || "").trim()).slice(-1)[0];
     const meta = [
       "총무부",
+      `작성 ${store.authorText(rep)}`,
       `품목 ${rows.length}개`,
       `총액 ${U.won(store.orderReportTotal(rep))}원`,
       pr ? `연결 기획안 ${pr.title}` : "",
@@ -441,14 +441,13 @@
 
   /* ③ 포스터 — 처리 완료된 포스터 한 줄. 문예부·홍보부 화면처럼 실제 포스터 썸네일을 함께 보여 준다. */
   function posterReviewRow(p) {
-    const author = store.user(p.requestedBy || p.designerId);
     const ok = p.status === "approved" || p.status === "final";
     return h`
       <div class="list-row review-row">
         <span class="review-poster-thumb">${p.image ? h`<img src="${p.image}" alt="${p.title || "포스터"} 썸네일">` : (S.posterArt ? S.posterArt(p) : h`<span class="review-poster-none">${icon("palette")}</span>`)}</span>
         <div class="main">
           <div class="title">${p.title || "이름 없는 포스터"}</div>
-          <div class="sub">${[p.event || "행사 미지정", author?.name || "—", p.reviewedAt ? U.relative(p.reviewedAt) + " 결재" : ""].filter(Boolean).join(" · ")}</div>
+          <div class="sub">${[p.event || "행사 미지정", `작성 ${store.authorText(p)}`, p.reviewedAt ? U.relative(p.reviewedAt) + " 결재" : ""].filter(Boolean).join(" · ")}</div>
         </div>
         <div class="end">
           <span class="badge ${ok ? "badge-ok" : "badge-danger"}">${ok ? "승인" : "반려"}</span>
@@ -466,7 +465,7 @@
         <span class="mini-dept-ic" style="width:30px;height:30px" data-dept="sports">${icon("doc")}</span>
         <div class="main">
           <div class="title">${r.title}</div>
-          <div class="sub">${[U.dateLabel(r.date), r.place, (r.order || []).length + "단계", (r.events || []).length + "종목"].filter(Boolean).join(" · ")}</div>
+          <div class="sub">${[`작성 ${store.authorText(r)}`, U.dateLabel(r.date), r.place, (r.order || []).length + "단계", (r.events || []).length + "종목"].filter(Boolean).join(" · ")}</div>
         </div>
         <div class="end">
           ${waiting ? "" : h`<span class="badge ${ok ? "badge-ok" : "badge-warn"}">${ok ? "승인" : "수정 요청"}</span>`}

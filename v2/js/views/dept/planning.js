@@ -37,16 +37,17 @@
   };
 
   function docFields(p) {
-    const owner = store.user(p.ownerId);
     const dept = store.dept(p.deptId) || store.dept("planning");
     /* 문서에 찍히는 부서명은 그 기획안을 실제로 올린 부서 — 푸터도 같은 이름을 쓴다. */
     const deptName = dept?.name || "기획부";
+    /* 작성자 — 올린 계정의 이름·학번·직책(예전 문서는 ownerId로 되짚는다). */
+    const writer = store.authorText(p);
     const start = p.eventDate;
     const end = p.endDate || p.eventDate;
     const content = p.sections.content || [p.sections.overview, p.sections.program].filter(Boolean).join("\n\n");
     return {
       deptName,
-      writer: owner?.position || "기획부장",
+      writer,
       teacher: p.teacher || "",
       title: p.title || "",
       period: start ? `${kd(start)}부터 ~ ${kd(end)}까지` : "",
@@ -182,7 +183,7 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
           ? proposals.map((p) => S.deptDocRow({
               href: `#/dept/planning/${p.id}`,
               title: p.title,
-              sub: `${store.dept(p.deptId)?.name || "기획부"} · ${U.dateLabel(p.eventDate)} ${U.dday(p.eventDate)} · ${U.relative(p.updatedAt)} 수정`,
+              sub: `${store.dept(p.deptId)?.name || "기획부"} · 작성 ${store.authorName(p)} · ${U.dateLabel(p.eventDate)} ${U.dday(p.eventDate)} · ${U.relative(p.updatedAt)} 수정`,
               badge: statusBadge(p),
               step: stepIndex(p),
               openLabel: p.status === "draft" ? "이어 쓰기" : "보기",
@@ -206,14 +207,13 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
       if (tab && /^pl/.test(tab)) {
         const p = store.proposal(tab);
         if (!p) return UI.empty("doc", "기획서를 찾을 수 없어요");
-        const owner = store.user(p.ownerId);
-        const dept = store.dept(p.deptId) || store.dept("planning");
         const budget = p.linked?.budgetEventId ? store.budgetEvent(p.linked.budgetEventId) : null;
         /* 총무부가 이 기획안에 붙인 예산안(물품 주문 보고서) — 예산안 쪽에서 기획안을 고르면
            기획안 화면에도 “예산 미연결”이 아니라 그 예산안이 보여야 한다. */
         const linkedOrder = (store.orderReports() || []).filter((r) => r.proposalId === p.id).slice(-1)[0] || null;
         const linkedOrderTotal = linkedOrder ? store.orderReportTotal(linkedOrder) : 0;
-        const poster = p.linked?.posterId ? store.poster(p.linked.posterId) : null;
+        const poster = (store.posters() || []).find((x) => x.proposalId === p.id)
+          || (p.linked?.posterId ? store.poster(p.linked.posterId) : null);
         const locked = !editable || p.status === "approved";
         const idx = stepIndex(p);
         const start = p.eventDate;
@@ -277,7 +277,7 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
           <div class="row gap-8 mb-12 pform-topbar" style="flex-wrap:wrap">
             <a class="sec-link" href="#/dept/planning/list">${icon("arrowLeft")} 기획서 목록</a>
             <span class="grow"></span>
-            <span class="faint" style="font-size:11px">${owner?.name || ""}</span>
+            <span class="faint pform-author" style="font-size:11px">${icon("pen")} 작성 ${store.authorText(p)}</span>
           </div>
 
           ${UI.docBar({
@@ -321,10 +321,8 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
                   ? h`<a class="rail-item done" href="#/dept/budget/workspace">${icon("wallet")} ${budget.name} 예산</a>`
                   : linkedOrder
                     ? h`<a class="rail-item done" href="#/dept/budget/${linkedOrder.id}">${icon("wallet")} ${store.orderTitle(linkedOrder)} 예산안 · ${U.won(linkedOrderTotal)}원</a>`
-                    : store.canEdit("budget")
-                      ? h`<button type="button" class="rail-item rail-btn" data-action="proposal-make-budget" data-arg="${p.id}">${icon("wallet")} 이 기획안으로 예산안 만들기</button>`
-                      : h`<div class="rail-item">${icon("wallet")} 예산 미연결</div>`}
-                ${poster ? h`<a class="rail-item done" href="#/dept/arts/posters">${icon("palette")} ${poster.title}</a>` : h`<div class="rail-item">${icon("palette")} 포스터 미요청</div>`}
+                    : h`<div class="rail-item">${icon("wallet")} 예산 미연결</div>`}
+                ${poster ? h`<a class="rail-item done" href="#/dept/arts/posters">${icon("palette")} ${poster.title}</a>` : h`<div class="rail-item">${icon("palette")} 포스터 미연결</div>`}
                 ${p.linked?.postId ? h`<a class="rail-item done" href="#/dept/promo">${icon("megaphone")} 홍보 게시 예약</a>` : h`<div class="rail-item">${icon("megaphone")} 홍보 미연결</div>`}
               </div>
             </section>

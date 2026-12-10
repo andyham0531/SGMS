@@ -51,6 +51,8 @@
   function orderCsv(rep) {
     const head = ["no.", "내용", "옵션", "수량", "단가(원)", "배송비", "합계금액(원)", "구매사이트", "링크"];
     const lines = [csvField(store.orderTitle(rep))];
+    /* 누가 올린 보고서인지 — 엑셀로 내려받아도 작성자 줄이 함께 남는다. */
+    lines.push(["작성자", store.authorText(rep)].map(csvField).join(","));
     lines.push(head.map(csvField).join(","));
     (rep.rows || []).forEach((r, i) => {
       lines.push(
@@ -95,6 +97,7 @@
       <div class="orpt-wrap">
         <div class="orpt" id="orderDoc">
           <div class="orpt-title" data-orout="title"><span data-orout="event">${rep.eventName}</span> 물품 주문 보고서</div>
+          <div class="orpt-sub">작성 ${store.authorText(rep)}</div>
           <div class="orpt-tablescroll">
             <table class="orpt-table">
             <colgroup>
@@ -421,7 +424,7 @@
           event: store.orderTitle(rep),
           label: [r.name, r.option].filter(Boolean).join(" · ") || "-",
           kind: `예산안 · ${stLabel}`,
-          by: store.user(rep.ownerId)?.name || "총무부",
+          by: store.authorOf(rep).name || "총무부",
           amount: store.orderRowTotal(r),
         });
       });
@@ -492,6 +495,7 @@
                 sub: [
                   items ? `품목 ${items}개` : "품목 없음",
                   `총액 ${U.won(store.orderReportTotal(r))}원`,
+                  `작성 ${store.authorName(r)}`,
                   r.updatedAt ? `${U.relative(r.updatedAt)} 수정` : "",
                 ].filter(Boolean).join(" · "),
                 badge: orderBadge(r),
@@ -564,12 +568,14 @@
                 <span class="badge ${(pStatus[linked.status] || ["", "badge-neutral"])[1]}">${(pStatus[linked.status] || [linked.status])[0]}</span>
                 <span class="bud-link-meta">${store.dept(linked.deptId)?.name || "기획부"} · ${U.dateLabel(linked.eventDate)} ${U.dday(linked.eventDate)}</span>
                 <a class="sec-link" href="#/dept/planning/${linked.id}">기획안 보기 ${icon("chevronRight")}</a>
-              </div>` : h`<p class="bud-link-empty">${icon("info")} 기획안을 연결하면 이 보고서가 그 기획안의 예산과 함께 묶여 보입니다.</p>`}
+              </div>` : h`<p class="bud-link-empty">${icon("info")} 기획안을 고르면 행사명이 그 기획안 행사명으로 채워집니다. 채운 뒤에도 직접 고칠 수 있어요.</p>`}
+            <p class="bud-link-note">${icon("pen")} 연결을 바꾸면 행사명도 새 기획안 행사명으로 다시 채워집니다.</p>
           </div>
 
           <div class="row gap-8 mb-12 pform-topbar" style="flex-wrap:wrap">
             <a class="sec-link" href="#/dept/budget/workspace">${icon("arrowLeft")} 예산안 목록</a>
             <span class="grow"></span>
+            <span class="faint pform-author" style="font-size:11px">${icon("pen")} 작성 ${store.authorText(selected)}</span>
             <span class="faint" style="font-size:11px">항목 ${selected.rows.length}개 · 총액 ${numText(sum)}원</span>
           </div>
 

@@ -962,16 +962,20 @@
   A["poster-create"] = () => {
     const title = (U.byId("psTitle")?.value || "").trim();
     if (!title) return UI.toast("포스터 제목을 입력해 주세요", "warn");
+    const proposalId = S.ui.posterProposalId || null;
+    const pr = proposalId ? store.proposal(proposalId) : null;
     const p = store.addPoster({
       title,
       event: (U.byId("psEvent")?.value || "").trim(),
       image: S.ui.posterDraft?.dataUrl || null,
       note: (U.byId("psNote")?.value || "").trim(),
+      proposalId: pr ? pr.id : null,
     });
     store.submitPoster(p.id);
     pushSubmitted("poster", p);
     S.ui.posterDraft = null;
-    UI.toast("포스터를 승인 요청했어요 · 선생님 승인 큐에 올라갑니다");
+    S.ui.posterProposalId = null;
+    UI.toast(pr ? `“${pr.title}” 기획안에 연결해 포스터를 승인 요청했어요` : "포스터를 승인 요청했어요 · 선생님 승인 큐에 올라갑니다");
     S.app.refresh();
   };
   A["poster-submit"] = (arg) => {
@@ -1848,7 +1852,7 @@
     }
     openNoticeCompose();
   };
-  /* 승인된 포스터 → 공지사항 (홍보부·문예부·회장단·선생님이 이어서 올린다) */
+  /* 승인된 포스터 → 공지사항 (홍보부가 올린다 · 회장단·선생님도 올릴 수 있다) */
   A["poster-to-notice"] = (arg) => {
     const p = store.poster(arg);
     if (!p) return UI.toast("포스터를 찾을 수 없어요", "warn");
@@ -1858,7 +1862,7 @@
       fromPoster: true,
       title: p.title || "",
       body: [p.event, p.note].filter((x) => String(x || "").trim()).join("\n"),
-      deptId: "arts",
+      deptId: "promo",
       images: p.image ? [p.image] : [],
     });
   };
@@ -3223,23 +3227,8 @@
       },
     });
   };
-  /* 기획안 → 예산안: 기획안 화면에서 바로 예산안(물품 주문 보고서)을 만들어 연결한다.
-     예산을 다루는 부서(총무부)와 회장단·부장단·선생님만 만들 수 있다. */
-  A["proposal-make-budget"] = (arg) => {
-    const p = store.proposal(arg);
-    if (!p) return;
-    if (!store.canEdit("budget")) return UI.toast("예산안은 총무부와 부장단·선생님이 만들 수 있어요", "warn");
-    const existing = (store.orderReports() || []).filter((r) => r.proposalId === p.id).slice(-1)[0];
-    if (existing) {
-      S.router.go("dept/budget/" + existing.id);
-      return UI.toast("이미 연결된 예산안이 있어 그 예산안을 열었어요");
-    }
-    const rep = store.addOrderReport(p.title || "새 행사");
-    store.linkOrderProposal(rep.id, p.id);
-    S.router.go("dept/budget/" + rep.id);
-    S.app.refresh();
-    UI.toast("예산안을 만들어 연결했어요 · 품목과 금액을 채워 주세요");
-  };
+  /* 기획안 → 예산안은 기획안 화면에서 만들지 않는다. 예산안은 총무부 화면 위쪽의
+     “연결할 기획안”에서 고르고, 그 자리에서 행사명이 채워진다(proposal-make-budget 은 없앰). */
   A["proposal-review"] = (arg) => {
     const [id, preset] = String(arg).split("|");
     const p = store.proposal(id);
@@ -4982,8 +4971,37 @@
       return;
     }
     if (el.id === "orProposal") {
-      store.linkOrderProposal(S.ui.orderReportId, el.value || null);
-      UI.toast(el.value ? "기획안을 연결했어요" : "기획안 연결을 해제했어요");
+      const pr = el.value ? store.proposal(el.value) : null;
+      store.linkOrderProposal(S.ui.orderReportId, pr ? pr.id : null);
+      /* 연결하면 그 기획안 행사명을 채워 둔다 — 이후에 직접 고친 값은 그대로 저장된다. */
+      if (pr) store.renameOrderReport(S.ui.orderReportId, pr.title || "");
+      UI.toast(pr ? `“${pr.title}” 기획안에 연결했어요 · 행사명을 채웠습니다` : "기획안 연결을 해제했어요 · 행사명은 직접 고칠 수 있어요");
+      S.app.refresh();
+      return;
+    }
+    /* 문예부 포스터 — 새 포스터에 연결할 기획안을 고르면 행사명을 채운다(그 자리에서 고칠 수 있음). */
+    if (el.id === "psProposal") {
+      const pr = el.value ? store.proposal(el.value) : null;
+      S.ui.posterProposalId = pr ? pr.id : null;
+      const ev = U.byId("psEvent");
+      if (pr && ev) ev.value = pr.title || "";
+      const ti = U.byId("psTitle");
+      if (pr && ti && !ti.value.trim()) ti.value = pr.title || "";
+      const box = document.querySelector("[data-pslink-info]");
+      if (box) {
+        box.innerHTML = pr
+          ? String(h`<div class="bud-link-info"><a class="bud-link-title" href="#/dept/planning/${pr.id}">${pr.title}</a><span class="bud-link-meta">${store.dept(pr.deptId)?.name || "기획부"} · ${U.dateLabel(pr.eventDate)}</span><a class="sec-link" href="#/dept/planning/${pr.id}">기획안 보기</a></div>`)
+          : String(h`<p class="bud-link-empty">${icon("info")} 기획안을 고르면 행사명이 채워집니다. 채운 뒤에도 직접 고칠 수 있어요.</p>`);
+      }
+      UI.toast(pr ? `“${pr.title}” 기획안에 연결했어요 · 행사명을 채웠습니다` : "기획안 연결을 해제했어요 · 행사명은 직접 고칠 수 있어요");
+      return;
+    }
+    /* 이미 올린 포스터의 연결 기획안을 바꿀 때 — 행사명도 새 기획안 행사명으로 다시 채운다. */
+    if (el.id && el.id.indexOf("psLink-") === 0) {
+      const id = el.id.slice(7);
+      const pr = el.value ? store.proposal(el.value) : null;
+      store.linkPosterProposal(id, pr ? pr.id : null);
+      UI.toast(pr ? `“${pr.title}” 기획안에 연결했어요 · 행사명을 채웠습니다` : "기획안 연결을 해제했어요 · 행사명은 직접 고칠 수 있어요");
       S.app.refresh();
       return;
     }
