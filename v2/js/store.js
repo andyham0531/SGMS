@@ -432,10 +432,23 @@
       };
     },
     /* 문서의 작성자 — 새로 남긴 author 가 먼저, 없으면 예전 필드(ownerId·designerId·requestedBy)로
-       되짚는다. 예전 문서에 작성자가 비어 있어도 화면이 깨지지 않는다. */
+       되짚는다. 예전 문서에 작성자가 비어 있어도 화면이 깨지지 않는다.
+       공개 문서에는 학번을 남기지 않으므로, 계정 id가 있으면 로그인한 화면에서 학번·직책을 채운다. */
     authorOf(doc) {
       if (!doc) return { id: null, name: "", studentId: "", position: "", deptName: "", at: null };
-      if (doc.author && (doc.author.name || doc.author.id)) return doc.author;
+      const a = doc.author;
+      if (a && (a.name || a.id)) {
+        if (a.studentId || !a.id) return a;
+        const u = this.user(a.id);
+        if (!u) return a;
+        const full = this.authorStamp(u);
+        return Object.assign({}, a, {
+          studentId: full.studentId || "",
+          position: a.position || full.position,
+          deptName: a.deptName || full.deptName,
+          role: a.role || full.role,
+        });
+      }
       const id = doc.authorId || doc.ownerId || doc.designerId || doc.requestedBy || null;
       const u = id ? this.user(id) : null;
       if (u) return this.authorStamp(u);
@@ -469,6 +482,14 @@
       if (!doc) return doc;
       doc.submittedBy = this.authorStamp();
       return doc;
+    },
+    /* 공개 읽기 문서(포스터)에 남기는 작성자 — 학번은 넣지 않는다.
+       v2_posters 는 비로그인도 읽으므로 학번을 실으면 그대로 공개된다.
+       화면은 id로 사용자 정보를 되짚아 로그인한 사람에게만 학번까지 보여 준다. */
+    publicAuthorStamp() {
+      const a = this.authorStamp();
+      if (a) delete a.studentId;
+      return a;
     },
     pendingUsers() {
       return state.users.filter((u) => u.status === "pending");
@@ -2036,8 +2057,8 @@
         event: String(event || "").trim(),
         image: image || null,
         note: String(note || "").trim(),
-        /* 올린 사람 — 로그인 계정 그대로(이름·학번·직책·부서). */
-        author: this.authorStamp(),
+        /* 올린 사람 — 로그인 계정 그대로(이름·직책·부서). 포스터 문서는 공개 읽기라 학번은 넣지 않는다. */
+        author: this.publicAuthorStamp(),
         /* 연결한 기획안 — 기획안 화면에도 이 포스터가 보인다. */
         proposalId: proposalId || null,
         size: "업로드 이미지",
@@ -2076,7 +2097,8 @@
       p.status = "pending";
       p.requestedAt = new Date().toISOString();
       p.requestedBy = this.me()?.id || null;
-      this.stampSubmitter(p);
+      /* 포스터 문서는 공개 읽기 — 제출자도 학번 없이 남긴다. */
+      p.submittedBy = this.publicAuthorStamp();
       this.save();
       return p;
     },
