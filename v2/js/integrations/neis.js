@@ -4,8 +4,10 @@
    · 학교: 서울미술고등학교 (서울특별시교육청 B10 / 학교코드 7010185)
    · 급식(mealServiceDietInfo) · 학사일정(SchoolSchedule) · 학급 시간표(hisTimetable)
    · open.neis.go.kr 은 CORS(Access-Control-Allow-Origin: *)를 허용하므로
-     브라우저에서 바로 호출한다. 인증키 없이도 위 3개 서비스는 조회된다.
-     (키를 발급받으면 CONFIG.key 에 넣기만 하면 자동으로 함께 전송된다.)
+     브라우저에서 바로 호출한다. 인증키 없이도 위 3개 서비스는 조회되지만
+     한 번에 5건까지만 내려와서 6·7교시가 잘린다. 2026-12-11에 학교 운영계정
+     인증키를 발급받아 CONFIG.key 에 넣었고, 이제 한 번에 1,000건(한 주·한 달치)을
+     받는다 — 시간표는 7교시까지, 급식·학사일정은 기간을 한 번에 조회한다.
    · 응답은 localStorage에 캐시(급식 6시간 · 학사일정 12시간 · 시간표 12시간)해
      오프라인·재방문에서도 화면이 비지 않게 한다.
    ============================================================ */
@@ -14,7 +16,7 @@
 
   const CONFIG = {
     base: "https://open.neis.go.kr/hub",
-    key: "",                 /* 선택: open.neis.go.kr 인증키 (없어도 조회 가능) */
+    key: "f2dd7826e6da45bdbfa6b0649c0f4381", /* open.neis.go.kr 인증키 — 서울미술고등학교+ 운영계정 (2026-12-11 발급) */
     office: "B10",           /* 서울특별시교육청 */
     school: "7010185",       /* 서울미술고등학교 */
     schoolName: "서울미술고등학교",
@@ -23,7 +25,8 @@
     homepage: "https://seoul-art.sen.hs.kr/",
   };
 
-  const CACHE_PREFIX = "sgms.neis.v3.";
+  /* v4 — 인증키 적용 전에 캐시된 5교시짜리 시간표를 쓰지 않게 올렸다. */
+  const CACHE_PREFIX = "sgms.neis.v4.";
   const TTL = { meal: 6 * 3600 * 1000, schedule: 12 * 3600 * 1000, timetable: 12 * 3600 * 1000 };
 
   const pad = (n) => String(n).padStart(2, "0");
@@ -56,11 +59,14 @@
     }
   }
 
-  async function request(path, params) {
+  /* NEIS 한 번 호출 — { rows, total } 을 돌려준다.
+     total(list_total_count)과 rows 길이를 비교하면 "잘렸는지"를 알 수 있다.
+     인증키가 없으면 total 8인 날도 5행만 오므로 그 차이가 곧 잘림이다. */
+  async function requestRaw(path, params) {
     const qs = new URLSearchParams({
       Type: "json",
       pIndex: "1",
-      pSize: "100",
+      pSize: "1000",
       ATPT_OFCDC_SC_CODE: CONFIG.office,
       SD_SCHUL_CODE: CONFIG.school,
       ...params,
@@ -69,15 +75,26 @@
     const res = await fetch(`${CONFIG.base}/${path}?${qs.toString()}`, { cache: "no-store" });
     if (!res.ok) throw new Error("NEIS 요청 실패 (" + res.status + ")");
     const json = await res.json();
-    const wrap = json[path];
-    if (!wrap) throw new Error("NEIS 응답 형식 오류");
-    const head = Array.isArray(wrap) ? wrap[0] : null;
-    const code = head && head.RESULT ? head.RESULT.CODE : "INFO-000";
-    if (code && code !== "INFO-000" && code !== "INFO-200") {
-      throw new Error("NEIS: " + (head.RESULT.MESSAGE || code));
+    /* 인증키 오류(ERROR-290)·일일 트래픽 초과(ERROR-337)는 목록 대신 바깥 RESULT 로 온다 */
+    if (json && json.RESULT && json.RESULT.CODE) {
+      throw new Error("NEIS: " + (json.RESULT.MESSAGE || json.RESULT.CODE));
     }
-    const body = Array.isArray(wrap) ? wrap[1] : null;
-    return (body && body.row) || [];
+    const wrap = json[path];
+    if (!Array.isArray(wrap)) throw new Error("NEIS 응답 형식 오류");
+    const head = wrap[0] && Array.isArray(wrap[0].head) ? wrap[0].head : [];
+    const result = (head[1] && head[1].RESULT) || {};
+    const code = result.CODE || "INFO-000";
+    if (code !== "INFO-000" && code !== "INFO-200") {
+      throw new Error("NEIS: " + (result.MESSAGE || code));
+    }
+    const body = wrap[1];
+    const rows = (body && body.row) || [];
+    const total = Number(head[0] && head[0].list_total_count);
+    return { rows, total: Number.isFinite(total) ? total : rows.length, code };
+  }
+
+  async function request(path, params) {
+    return (await requestRaw(path, params)).rows;
   }
 
   /* ── 메뉴 파싱: "참치비빔밥/달걀프라이 (1.5.6.13) 건새우아욱국 (5.6.9)" ── */
@@ -168,7 +185,9 @@
      달을 주 단위(월~금 = 최대 5일)로 끊어 불러 합친다.
      결과는 날짜별 true/false로 localStorage에 6시간 캐시하고,
      같은 달을 여러 화면에서 물어도 요청은 한 번만 나간다. */
-  const LUNCH_PREFIX = "sgms.lunch.v1.";
+  /* v2 — 인증키 적용 전(한 주 5건까지만 오던 때) 색인을 버린다. 그때는 목~금이
+     "급식 없음"으로 남아 있었을 수 있다. */
+  const LUNCH_PREFIX = "sgms.lunch.v2.";
   const lunchIndex = {};   /* 'YYYY-MM-DD' → true | false (모르면 없음) */
   const lunchMonths = {};  /* 'YYYY-MM' → { at, days } */
   const lunchLoading = {}; /* 'YYYY-MM' → 진행 중인 요청 */
@@ -205,7 +224,26 @@
       const last = new Date(year, month + 1, 0);
       const days = Object.assign({}, saved ? saved.days : {});
       let complete = true;
-      for (let cursor = new Date(first); cursor <= last; ) {
+      /* 인증키가 있으면 그 달을 한 번에 받는다 — 주 단위로 다섯 번 부를 필요가 없다. */
+      if (CONFIG.key) {
+        try {
+          const part = await requestRaw("mealServiceDietInfo", {
+            MLSV_FROM_YMD: compact(ymdOf(first)),
+            MLSV_TO_YMD: compact(ymdOf(last)),
+          });
+          const lunch = new Set(
+            part.rows.filter((r) => String(r.MMEAL_SC_CODE) === "2").map((r) => expand(r.MLSV_YMD))
+          );
+          if (part.rows.length < part.total) complete = false;
+          for (let d = new Date(first); d <= last; d = new Date(d.getTime() + 86400000)) {
+            const k = ymdOf(d);
+            days[k] = lunch.has(k);
+          }
+        } catch (e) {
+          complete = false;
+        }
+      }
+      for (let cursor = new Date(first); !CONFIG.key && cursor <= last; ) {
         const mon = mondayOf(cursor);
         const from = mon < first ? first : mon;
         const fri = new Date(mon.getTime() + 4 * 86400000);
@@ -255,23 +293,24 @@
   const PERIOD_TIMES = ["08:40", "09:40", "10:40", "11:40", "13:20", "14:20", "15:20"];
 
   /* NEIS 응답 → [{date, periods:[{period, subject, time}]}]
-     같은 교시가 여러 번 오는 경우(같은 반 시간표가 중복으로 등록된 날)가 있어
-     날짜+교시 기준으로 한 번만 남긴다. */
+     · 같은 교시가 두 줄로 오는 날이 있다 — 2학년 3반처럼 한 반이 선택과목으로
+       갈라지면(여행지리 / 윤리문제 탐구) 같은 PERIO 가 두 번 내려온다.
+       한 칸에 두 과목을 "/"로 이어 적어 어느 한쪽만 남지 않게 한다.
+     · 같은 과목이 그대로 두 번 온 경우(중복 등록)는 한 번만 남긴다. */
   function timetableDays(rows) {
     const byDate = {};
     rows.forEach((r) => {
       const date = expand(r.ALL_TI_YMD);
       const period = Number(r.PERIO) || 0;
+      const subject = String(r.ITRT_CNTNT || "").trim() || "—";
       if (!date || !period) return;
       const list = (byDate[date] = byDate[date] || []);
-      if (list.some((p) => p.period === period)) return;
-      list.push({
-        period,
-        subject: String(r.ITRT_CNTNT || "").trim() || "—",
-        room: "",
-        teacher: "",
-        moving: false,
-      });
+      const hit = list.find((p) => p.period === period);
+      if (hit) {
+        if (!hit.subjects.includes(subject)) hit.subjects.push(subject);
+        return;
+      }
+      list.push({ period, subjects: [subject], room: "", teacher: "", moving: false });
     });
     return Object.keys(byDate)
       .sort()
@@ -279,18 +318,26 @@
         date,
         periods: byDate[date]
           .sort((a, b) => a.period - b.period)
-          .map((p) => ({ ...p, time: PERIOD_TIMES[p.period - 1] || "" })),
+          .map((p) => ({
+            period: p.period,
+            subject: p.subjects.join(" / "),
+            room: p.room,
+            teacher: p.teacher,
+            moving: p.moving,
+            time: PERIOD_TIMES[p.period - 1] || "",
+          })),
       }));
   }
 
-  /* 학사일정 한 구간 — 키 없이 조회하면 5건까지만 오므로, 결과가 5건으로
-     가득 차면 기간을 반으로 나눠 더 받는다(같은 날짜·이름은 한 번만). */
+  /* 학사일정 한 구간 — 응답이 잘렸으면(받은 건수 < 전체 건수) 기간을 반으로
+     나눠 더 받는다(같은 날짜·이름은 한 번만). 인증키가 없을 때는 5건에서,
+     있을 때는 1,000건에서 잘리므로 같은 규칙이 그대로 통한다. */
   async function scheduleRows(fromYmd, toYmd, depth = 0) {
     const from = ymdOf(fromYmd);
     const to = ymdOf(toYmd);
-    let rows;
+    let part;
     try {
-      rows = await request("SchoolSchedule", {
+      part = await requestRaw("SchoolSchedule", {
         AA_FROM_YMD: compact(from),
         AA_TO_YMD: compact(to),
         pSize: "1000",
@@ -298,7 +345,8 @@
     } catch (e) {
       return [];
     }
-    if (rows.length >= 5 && depth < 5 && from !== to) {
+    const rows = part.rows;
+    if (rows.length < part.total && depth < 5 && from !== to) {
       const a = new Date(from + "T00:00:00");
       const b = new Date(to + "T00:00:00");
       const mid = new Date((a.getTime() + b.getTime()) / 2);
@@ -362,7 +410,8 @@
       return meal;
     },
 
-    /** 기간 급식 (월~금) — 하루씩 조회해 합친다(기간 조회는 서버에서 무시되는 경우가 있다) */
+    /** 기간 급식 (한 주 · 한 달) — 인증키가 있으면 기간을 한 번에 받고,
+        없으면 하루씩 조회해 합친다(키가 없으면 기간 조회도 5건까지만 온다). */
     async meals(fromYmd, toYmd) {
       const key = { from: compact(fromYmd), to: compact(toYmd) };
       const cached = readCache("meal", key);
@@ -370,6 +419,29 @@
       const out = [];
       const start = new Date(String(fromYmd).slice(0, 10) + "T00:00:00");
       const end = new Date(String(toYmd).slice(0, 10) + "T00:00:00");
+      if (CONFIG.key) {
+        try {
+          const part = await requestRaw("mealServiceDietInfo", {
+            MLSV_FROM_YMD: compact(ymdOf(start)),
+            MLSV_TO_YMD: compact(ymdOf(end)),
+          });
+          const byDate = {};
+          part.rows.forEach((r) => {
+            const d = expand(r.MLSV_YMD);
+            (byDate[d] = byDate[d] || []).push(r);
+          });
+          Object.keys(byDate).sort().forEach((d) => {
+            const one = mealFromRows(d, byDate[d]);
+            if ((one.breakfast || []).length || (one.lunch || []).length || (one.dinner || []).length) out.push(one);
+          });
+          if (out.length) {
+            writeCache("meal", key, out);
+            return out;
+          }
+        } catch (e) {
+          /* 기간 조회가 안 되면(서버가 기간을 무시하는 경우) 아래에서 하루씩 받는다 */
+        }
+      }
       for (let d = start; d <= end; d = new Date(d.getTime() + 86400000)) {
         const ymd = ymdOf(d);
         try {
@@ -390,16 +462,28 @@
       if (cached) return cached;
       const from = new Date(String(fromYmd).slice(0, 10) + "T00:00:00");
       const to = new Date(String(toYmd).slice(0, 10) + "T00:00:00");
-      /* 주 단위로 나눠 받는다 — 한 번에 5건까지만 오기 때문에 달 단위로
-         받으면 그 달의 앞 5건만 남는다(예: 12월이면 기말고사까지만). */
-      let cursor = mondayOf(from);
       const rows = [];
-      while (cursor <= to) {
-        const weekEnd = new Date(cursor.getTime() + 6 * 86400000);
-        const a = cursor < from ? from : cursor;
-        const b = weekEnd > to ? to : weekEnd;
-        rows.push(...(await scheduleRows(a, b)));
-        cursor = new Date(cursor.getTime() + 7 * 86400000);
+      if (CONFIG.key) {
+        /* 인증키가 있으면 달마다 한 번에 받는다 — 12월 13건처럼 1,000건 안쪽이라 잘리지 않는다. */
+        let cursor = new Date(from.getFullYear(), from.getMonth(), 1);
+        while (cursor <= to) {
+          const monthEnd = new Date(cursor.getFullYear(), cursor.getMonth() + 1, 0);
+          const a = cursor < from ? from : cursor;
+          const b = monthEnd > to ? to : monthEnd;
+          rows.push(...(await scheduleRows(a, b)));
+          cursor = new Date(cursor.getFullYear(), cursor.getMonth() + 1, 1);
+        }
+      } else {
+        /* 인증키가 없으면 한 번에 5건까지만 오므로 주 단위로 나누어 받는다
+           (달 단위로 받으면 그 달의 앞 5건만 남는다 — 예: 12월이면 기말고사까지만). */
+        let cursor = mondayOf(from);
+        while (cursor <= to) {
+          const weekEnd = new Date(cursor.getTime() + 6 * 86400000);
+          const a = cursor < from ? from : cursor;
+          const b = weekEnd > to ? to : weekEnd;
+          rows.push(...(await scheduleRows(a, b)));
+          cursor = new Date(cursor.getTime() + 7 * 86400000);
+        }
       }
       const out = groupSchedule(rows);
       writeCache("schedule", key, out);
@@ -407,8 +491,9 @@
     },
 
     /** 학급 시간표 (한 주 · 월~금)
-        NEIS는 인증키 없이 한 번에 5행까지만 돌려주기 때문에, 한 주를 통째로
-        부르면 월요일(또는 월·화)만 받는다. 그래서 하루씩 나눠 부르고 합친다. */
+        인증키가 있으면 한 주를 한 번에 받는다(월~금·7교시까지 30행 안팎).
+        키가 없거나 한 주 조회가 실패하면 하루씩 나눠 부른다 — 그때는 NEIS가
+        한 번에 5행까지만 주므로 6·7교시가 잘릴 수 있다. */
     async timetable(weekStartYmd, grade, cls) {
       const start = new Date(weekStartYmd + "T00:00:00");
       const key = { from: compact(ymdOf(start)), grade: Number(grade), cls: Number(cls) };
@@ -417,21 +502,31 @@
       const daysOfWeek = Array.from({ length: 5 }, (_, i) => new Date(start.getTime() + i * 86400000));
       const rows = [];
       let capped = false;
-      for (const d of daysOfWeek) {
-        const ymd = compact(ymdOf(d));
+      const query = { GRADE: String(grade), CLASS_NM: String(cls), pSize: "1000" };
+      if (CONFIG.key) {
         try {
-          const part = await request("hisTimetable", {
-            TI_FROM_YMD: ymd,
-            TI_TO_YMD: ymd,
-            GRADE: String(grade),
-            CLASS_NM: String(cls),
+          const part = await requestRaw("hisTimetable", {
+            ...query,
+            TI_FROM_YMD: compact(ymdOf(daysOfWeek[0])),
+            TI_TO_YMD: compact(ymdOf(daysOfWeek[4])),
           });
-          /* 인증키 없이 부르면 NEIS가 한 번에 5행까지만 준다 — 5행이 꽉 차면
-             그날 시간표가 잘렸을 수 있다는 표시(화면에서 한 줄로 알려 준다). */
-          if (part.length >= 5) capped = true;
-          rows.push(...part);
+          rows.push(...part.rows);
+          /* 받은 행이 서버가 말한 전체 건수보다 적으면 잘린 것이다 */
+          capped = part.rows.length < part.total;
         } catch (e) {
-          /* 그날만 실패해도 나머지 날은 보여 준다 */
+          /* 한 주 조회가 실패하면 아래에서 하루씩 받는다 */
+        }
+      }
+      if (!rows.length) {
+        for (const d of daysOfWeek) {
+          const ymd = compact(ymdOf(d));
+          try {
+            const part = await requestRaw("hisTimetable", { ...query, TI_FROM_YMD: ymd, TI_TO_YMD: ymd });
+            if (part.rows.length < part.total) capped = true;
+            rows.push(...part.rows);
+          } catch (e) {
+            /* 그날만 실패해도 나머지 날은 보여 준다 */
+          }
         }
       }
       const days = timetableDays(rows);
