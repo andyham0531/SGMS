@@ -4291,7 +4291,7 @@
          직책도 학생 직책(부장·차장) 대신 “선생님”으로 둔다. */
       nextRole = "teacher";
       nextDept = null;
-      if (!/선생님/.test(nextPosition)) nextPosition = "선생님";
+      if (!ME_TEACHER_POSITION.test(nextPosition)) nextPosition = "선생님";
     } else {
       /* 소속과 권한을 서로 맞춘다 — 부서가 없으면 일반 학생, 부서가 있으면 학생회 임원. */
       if (!deptId && ["student", "member"].includes(role)) nextRole = "student";
