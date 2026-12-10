@@ -24,7 +24,7 @@
        캐시된 껍데기를 곧바로 띄우고 최신 버전은 뒤에서 받아 다음 방문에 쓴다.
        (새 배포는 BUILD 값이 바뀌므로 캐시 이름과 파일 주소가 함께 바뀐다.)
    ============================================================ */
-const BUILD = "19caebac";
+const BUILD = "ebc335d3";
 const CACHE = "smhs-plus-shell-" + BUILD;
 const ASSETS = [
   "./",

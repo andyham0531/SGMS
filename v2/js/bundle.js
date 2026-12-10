@@ -21558,8 +21558,8 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
           </div>
           <div class="field"><label class="label" for="apRole">권한</label>
             <select class="select" id="apRole">
-              <option value="member">${store.roleLabel("member", { deptId: "x" })} (부서 임원)</option>
-              <option value="vice">${store.roleLabel("vice")} (전체 열람)</option>
+              <option value="member">차장 (부서 임원)</option>
+              <option value="vice">부장단 (전체 열람)</option>
               ${canTeacher ? h`<option value="teacher">${store.roleLabel("teacher")}</option>` : ""}
             </select>
           </div>
@@ -21643,12 +21643,12 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
         <div class="field"><label class="label" for="meRole">권한</label>
           <select class="select" id="meRole">
             <option value="student" ${u.role === "student" || (!u.deptId && u.role === "member") ? "selected" : ""}>${store.roleLabel("student")}</option>
-            <option value="member" ${u.deptId && u.role === "member" ? "selected" : ""}>${store.roleLabel("member", { deptId: "x" })} (학생회 부서)</option>
-            <option value="vice" ${u.role === "vice" ? "selected" : ""}>${store.roleLabel("vice")} (전체 열람)</option>
+            <option value="member" ${u.deptId && u.role === "member" ? "selected" : ""}>차장 (학생회 부서)</option>
+            <option value="vice" ${u.role === "vice" ? "selected" : ""}>부장단 (전체 열람)</option>
             ${u.role === "admin" ? h`<option value="admin" selected>${store.roleLabel("admin")}</option>` : ""}
             ${canTeacher ? h`<option value="teacher" ${u.role === "teacher" ? "selected" : ""}>${store.roleLabel("teacher")}</option>` : ""}
           </select>
-          <div class="helper">‘${store.roleLabel("student")}’은 학생 앱만, ‘부원’은 학생회 워크스페이스까지 씁니다. ‘${store.roleLabel("teacher")}’은 학생회 부서 없이 전 부서를 열람·결재합니다.</div>
+          <div class="helper">‘${store.roleLabel("student")}’은 학생 앱만, ‘차장’은 학생회 워크스페이스까지 씁니다. ‘${store.roleLabel("teacher")}’은 학생회 부서 없이 전 부서를 열람·결재합니다.</div>
         </div>`,
       footer: h`
         ${store.canRemoveMember(u) ? h`<button class="btn btn-ghost btn-sm text-danger" data-action="member-del" data-arg="${u.id}">${icon("trash")} 구성원 삭제</button>` : ""}

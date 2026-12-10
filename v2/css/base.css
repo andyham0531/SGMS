@@ -212,6 +212,16 @@ button:disabled { cursor: not-allowed; }
   box-shadow: 0 0 0 3px var(--brand-100);
 }
 .input:disabled { background: var(--surface-3); color: var(--gray-70); }
+/* 날짜·달력 입력 — iOS Safari는 기본 최소 폭이 커서 좁은 카드·모달 안에서
+   오른쪽으로 삐져나온다. 폭을 칸에 못 박고(min-width: 0 · max-width: 100%),
+   테두리까지 폭에 포함시켜 어느 화면에서도 카드 안에 딱 맞게 둔다. */
+input[type="date"], input[type="time"], input[type="datetime-local"], input[type="month"] {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
 .textarea { min-height: 96px; resize: vertical; line-height: 1.65; }
 .select {
   appearance: none;
@@ -222,7 +232,7 @@ button:disabled { cursor: not-allowed; }
   background-position: right 11px center;
   cursor: pointer;
 }
-.field { margin-bottom: 14px; }
+.field { margin-bottom: 14px; min-width: 0; }
 .field-row { display: flex; gap: 10px; }
 .field-row > * { flex: 1; min-width: 0; }
 .input-wrap { position: relative; display: flex; align-items: center; }
