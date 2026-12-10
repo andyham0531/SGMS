@@ -4250,7 +4250,7 @@
             <option value="member" ${u.deptId && u.role === "member" ? "selected" : ""}>차장 (학생회 부서)</option>
             <option value="vice" ${u.role === "vice" ? "selected" : ""}>부장단 (전체 열람)</option>
             ${u.role === "admin" ? h`<option value="admin" selected>${store.roleLabel("admin")}</option>` : ""}
-            ${canTeacher ? h`<option value="teacher" ${u.role === "teacher" ? "selected" : ""}>${store.roleLabel("teacher")}</option>` : ""}
+            ${canTeacher || u.role === "teacher" ? h`<option value="teacher" ${u.role === "teacher" ? "selected" : ""} ${canTeacher ? "" : "disabled"}>${store.roleLabel("teacher")}</option>` : ""}
           </select>
           <div class="helper">‘${store.roleLabel("student")}’은 학생 앱만, ‘차장’은 학생회 워크스페이스까지 씁니다. ‘${store.roleLabel("teacher")}’은 학생회 부서 없이 전 부서를 열람·결재합니다.</div>
           <div class="helper ok" id="meRoleNote" style="display:none"></div>
@@ -4273,8 +4273,9 @@
     if (typedId && !U.isStudentId(typedId)) {
       return UI.toast("학번 5자리를 확인해 주세요 — 20328처럼 학년(1~3)·반(01~05)·번호(01~99)로 읽혀야 해요", "warn");
     }
-    /* 선생님 권한은 회장단·최고관리자·기존 교사만 줄 수 있다(화면에서 숨기는 것과 별개로 여기서도 막는다). */
-    if (role === "teacher" && !store.canApproveTeacher()) {
+    /* 선생님 권한은 회장단·최고관리자·기존 교사만 줄 수 있다(화면에서 숨기는 것과 별개로 여기서도 막는다).
+       이미 선생님인 계정을 그대로 두고 다른 칸만 고치는 것은 막지 않는다. */
+    if (role === "teacher" && u?.role !== "teacher" && !store.canApproveTeacher()) {
       return UI.toast("선생님 권한은 회장단·선생님만 줄 수 있어요", "warn");
     }
     let nextRole = role;
@@ -4296,6 +4297,12 @@
       /* 소속과 권한을 서로 맞춘다 — 부서가 없으면 일반 학생, 부서가 있으면 학생회 임원. */
       if (!deptId && ["student", "member"].includes(role)) nextRole = "student";
       if (deptId && role === "student") nextRole = "member";
+    }
+    /* 선생님 계정은 교사 권한을 줄 수 있는 사람만 권한을 바꾼다 — 부장단이 열어 저장해도
+       선생님이 일반 학생으로 내려가지 않게 한다(직책 등 다른 칸은 그대로 고칠 수 있다). */
+    if (u?.role === "teacher" && !store.canApproveTeacher()) {
+      nextRole = "teacher";
+      nextDept = null;
     }
     store.updateUser(arg, {
       deptId: nextDept,
