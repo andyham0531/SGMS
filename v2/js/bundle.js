@@ -6507,9 +6507,10 @@
     const c = Number(cls) || 3;
     try {
       const { days, capped } = await api.timetable(ymdOf(mondayOf(new Date())), g, c);
-      /* at — 이 학급 시간표를 마지막으로 확인한 시각. 자료가 비어 있을 때
-         화면이 “불러오는 중”에 머물지 않고 “아직 없어요”로 끝낼 수 있게 한다. */
-      st.state.timetable = { className: `${g}학년 ${c}반`, days, capped: !!capped, at: new Date().toISOString() };
+      st.state.timetable = { className: `${g}학년 ${c}반`, days, capped: !!capped };
+      /* 어느 학급을 언제 확인했는지 — 자료가 비어 있거나 실패했을 때
+         화면이 “불러오는 중”에 머물지 않고 “아직 없어요/못 가져왔어요”로 끝낼 수 있게 한다. */
+      st.state.ttSync = { className: `${g}학년 ${c}반`, at: new Date().toISOString(), error: null };
       if (!silent && S.ui) {
         S.ui.toast(days.length ? `${g}학년 ${c}반 시간표를 나이스에서 가져왔어요` : "이번 주 시간표가 아직 없어요", days.length ? "ok" : "warn");
       }
@@ -6518,6 +6519,8 @@
       return days;
     } catch (err) {
       api.lastError = err.message || String(err);
+      /* 실패도 기록해 둔다 — 화면이 계속 “불러오는 중”에 머물지 않게(기존 자료는 그대로 둔다). */
+      st.state.ttSync = { className: `${g}학년 ${c}반`, at: new Date().toISOString(), error: api.lastError };
       if (!silent && S.ui) S.ui.toast("시간표를 가져오지 못했어요: " + api.lastError, "warn");
       return [];
     }
@@ -9710,10 +9713,13 @@
     const days = Array.isArray(tt.days) ? tt.days : [];
     /* 지금 자료가 고른 학급 것인지 — 아니면 동기화가 끝날 때까지 기다린다 */
     const loaded = days.length > 0 && store.isDemoTimetable();
-    /* 이 학급 시간표를 한 번 확인했는데 자료가 비어 있는 경우 — 계속 “불러오는 중”에
-       머물지 않고 “아직 없어요”로 끝낸다(나이스에 학급 시간표가 없는 학급). */
-    const checkedEmpty = !loaded && store.isDemoTimetable() && !!tt.at;
     const prefLabel = store.classLabel(pref);
+    /* 이 학급 시간표를 한 번 확인한 결과 — 자료가 비었는지, 못 가져왔는지에 따라
+       화면을 끝낸다(계속 “불러오는 중”에 머물지 않게). */
+    const syncInfo = store.state.ttSync || {};
+    const checkedPref = syncInfo.className === prefLabel && !!syncInfo.at;
+    const syncFailed = !loaded && checkedPref && !!syncInfo.error && (tt.className === prefLabel ? !days.length : true);
+    const checkedEmpty = !loaded && !syncFailed && checkedPref && !syncInfo.error && !days.length;
     const gradePills = [1, 2, 3].map((g) => h`
       <button class="num-pill ${pref.grade === g ? "is-active" : ""}" data-action="tt-grade" data-arg="${g}" aria-pressed="${pref.grade === g ? "true" : "false"}">${g}</button>`);
     const classPills = [1, 2, 3, 4, 5].map((c) => h`
@@ -9767,13 +9773,17 @@
             ${tt.capped ? h`<p class="ttg-note">${icon("info")} 학교 시간표에 아직 올라오지 않은 교시가 있어 비어 보일 수 있어요.</p>` : ""}
           </div>` : h`
           <section class="card card-pad">
-            ${checkedEmpty
-              ? UI.empty("grid", `${prefLabel} 시간표가 아직 없어요`,
-                  `나이스에 ${prefLabel} 시간표가 올라오면 이 화면에 자동으로 채워집니다. 다른 학년·반을 골라 볼 수도 있어요.`,
-                  `<button class="btn btn-secondary" data-action="tt-sync">새로 고침</button>`)
-              : UI.empty("grid", `${prefLabel} 시간표를 불러오는 중이에요`,
-                  "잠시 뒤에도 그대로면 ‘새로 고침’을 눌러 주세요.",
-                  `<button class="btn" data-action="tt-sync">새로 고침</button>`)}
+            ${syncFailed
+              ? UI.empty("alert", `${prefLabel} 시간표를 가져오지 못했어요`,
+                  `${syncInfo.error || "나이스 연결을 확인해 주세요."} 잠시 뒤 ‘새로 고침’을 눌러 다시 받아 보세요.`,
+                  `<button class="btn" data-action="tt-sync">새로 고침</button>`)
+              : checkedEmpty
+                ? UI.empty("grid", `${prefLabel} 시간표가 아직 없어요`,
+                    `나이스에 ${prefLabel} 시간표가 올라오면 이 화면에 자동으로 채워집니다. 다른 학년·반을 골라 볼 수도 있어요.`,
+                    `<button class="btn btn-secondary" data-action="tt-sync">새로 고침</button>`)
+                : UI.empty("grid", `${prefLabel} 시간표를 불러오는 중이에요`,
+                    "잠시 뒤에도 그대로면 ‘새로 고침’을 눌러 주세요.",
+                    `<button class="btn" data-action="tt-sync">새로 고침</button>`)}
           </section>`}
       </div>`;
   };
@@ -17794,6 +17804,26 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
     });
 
     maybeAutoUmbrellaReminders(route);
+    ensureTimetableFor(route);
+  }
+
+  /* 시간표 화면 — 지금 고른 학급 자료가 없으면 그 학급으로 한 번 받아 온다.
+     로그인 전에 기본 학급(1학년 1반)으로 받아 둔 자료가 남아 있으면
+     화면이 “불러오는 중”에 머물던 문제를 막는다(학급이 바뀔 때만 요청). */
+  let ttSyncKey = null;
+  let ttSyncing = false;
+  function ensureTimetableFor(route) {
+    if (!route || route.name !== "timetable" || !S.neis || !S.neis.syncTimetable) return;
+    if (S.db && S.db.settled === false) return;
+    if (store.isDemoTimetable()) { ttSyncKey = null; return; }
+    const pref = store.timetablePref();
+    const key = pref.grade + "-" + pref.cls;
+    if (ttSyncing || ttSyncKey === key) return;
+    ttSyncKey = key;
+    ttSyncing = true;
+    Promise.resolve(S.neis.syncTimetable(pref.grade, pref.cls, { silent: true }))
+      .catch(() => {})
+      .finally(() => { ttSyncing = false; });
   }
 
   /* 선도부·회장단·관리자가 우산/선도 화면을 열면 — 오늘 아직 독촉을 안 보낸

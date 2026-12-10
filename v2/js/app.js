@@ -311,6 +311,26 @@
     });
 
     maybeAutoUmbrellaReminders(route);
+    ensureTimetableFor(route);
+  }
+
+  /* 시간표 화면 — 지금 고른 학급 자료가 없으면 그 학급으로 한 번 받아 온다.
+     로그인 전에 기본 학급(1학년 1반)으로 받아 둔 자료가 남아 있으면
+     화면이 “불러오는 중”에 머물던 문제를 막는다(학급이 바뀔 때만 요청). */
+  let ttSyncKey = null;
+  let ttSyncing = false;
+  function ensureTimetableFor(route) {
+    if (!route || route.name !== "timetable" || !S.neis || !S.neis.syncTimetable) return;
+    if (S.db && S.db.settled === false) return;
+    if (store.isDemoTimetable()) { ttSyncKey = null; return; }
+    const pref = store.timetablePref();
+    const key = pref.grade + "-" + pref.cls;
+    if (ttSyncing || ttSyncKey === key) return;
+    ttSyncKey = key;
+    ttSyncing = true;
+    Promise.resolve(S.neis.syncTimetable(pref.grade, pref.cls, { silent: true }))
+      .catch(() => {})
+      .finally(() => { ttSyncing = false; });
   }
 
   /* 선도부·회장단·관리자가 우산/선도 화면을 열면 — 오늘 아직 독촉을 안 보낸
