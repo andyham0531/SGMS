@@ -8733,9 +8733,14 @@
   function loginBody() {
     const isTeacher = S.ui.loginType === "teacher";
     const draft = (S.ui.loginDraft || {})[isTeacher ? "teacher" : "student"] || "";
+    /* QR·권한 화면에서 로그인하러 온 경우 — 로그인 뒤 어디로 가는지 미리 알린다. */
+    const NEXT_LABEL = { umbrella: "우산 대여", ask: "인권 Ask", community: "커뮤니티", council: "학생회 워크스페이스", date: "" };
+    const nextKey = String(S.ui.nextRoute || "").split("/")[0];
+    const nextLabel = NEXT_LABEL[nextKey] || "";
     return h`
       ${tabs("login")}
       <h2 class="auth-box-title">다시 만나서 반가워요</h2>
+      ${nextLabel ? h`<div class="callout callout-muted mt-8">${icon("logout")}<div>로그인하면 <b>${nextLabel}</b> 화면으로 바로 이동해요.</div></div>` : ""}
       <p class="auth-box-sub">${isTeacher
         ? "선생님 이메일과 비밀번호로 로그인하세요. 결재함·전 부서 열람은 승인 후 바로 열립니다."
         : "학번 5자리와 비밀번호로 로그인하세요. 로그인하지 않아도 급식·시간표·학사일정·공지사항은 볼 수 있어요."}</p>
