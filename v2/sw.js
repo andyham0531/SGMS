@@ -1,6 +1,13 @@
 /* ============================================================
    SGMS v2 — service worker (PWA 캐시)
 
+   v25 (2026-12-10)
+     · 푸시가 실제로 도착했는지·화면에 떴는지를 캐시(smhs-plus-push-receipt)에
+       남긴다. 푸시 서비스의 201 은 '접수'일 뿐이라, 그걸로 성공이라고 알리던
+       것을 앱이 서비스 워커의 확인으로 바꿀 수 있게 했다.
+     · showNotification 이 옵션 때문에 거부되면(데스크톱 크롬·엣지에서 조용히
+       사라지던 경우) 아이콘·배지·timestamp·renotify 를 뺀 최소 옵션으로 한 번
+       더 시도하고, 그래도 실패하면 그 오류 문구를 남긴다.
    v24 (2026-12-09)
      · 인쇄 / PDF 네 곳(예산 합산표·물품 주문 보고서·체육 보고서·기획안)을
        문서 한 장(is-print-doc)으로 통일. 모달 등장 애니메이션(opacity 0 → 1)이
@@ -24,8 +31,11 @@
        캐시된 껍데기를 곧바로 띄우고 최신 버전은 뒤에서 받아 다음 방문에 쓴다.
        (새 배포는 BUILD 값이 바뀌므로 캐시 이름과 파일 주소가 함께 바뀐다.)
    ============================================================ */
-const BUILD = "f06dc96a";
+const BUILD = "873f13a1";
 const CACHE = "smhs-plus-shell-" + BUILD;
+/* 이 기기 도착 기록(receipt) 캐시 — 배포 릴리스와 별개로 유지한다. */
+const RECEIPT_CACHE = "smhs-plus-push-receipt";
+const RECEIPT_PATH = "__push-receipt.json";
 const ASSETS = [
   "./",
   "./index.html",
@@ -53,7 +63,8 @@ self.addEventListener("activate", (event) => {
   event.waitUntil(
     caches
       .keys()
-      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k))))
+      /* 도착 기록(RECEIPT_CACHE)은 배포 릴리스와 별개라 지우지 않는다. */
+      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE && k !== RECEIPT_CACHE).map((k) => caches.delete(k))))
       .then(() => self.clients.claim())
   );
 });
@@ -143,6 +154,44 @@ const VAPID_PUBLIC_KEY =
 const PUSH_ICON = "./assets/icons/icon-192.png";
 const PUSH_BADGE = "./assets/icons/favicon-64.png";
 
+/* ── 이 기기 도착 기록(receipt) ───────────────────────────────
+   푸시 서비스가 201 을 돌려줘도 그건 '접수했다'는 뜻일 뿐이고, 브라우저가
+   복호화·표시에 실패하면 알림은 아무 표시 없이 사라진다. 그래서 서비스 워커가
+   받은 시각·띄웠는지·실패했다면 그 오류를 캐시에 남긴다.
+   앱(js/push.js)은 같은 캐시를 읽어 「내 기기로 테스트」가 진짜 도착을 확인한다. */
+
+function receiptUrl() {
+  try {
+    return new URL("./" + RECEIPT_PATH, self.registration.scope).href;
+  } catch (e) {
+    return self.location.href.replace(/sw\.js.*$/, "") + RECEIPT_PATH;
+  }
+}
+
+function errText(e) {
+  if (!e) return "unknown";
+  const name = e.name ? e.name + ": " : "";
+  return String(name + (e.message || e)).slice(0, 300);
+}
+
+function saveReceipt(rec) {
+  try {
+    return caches
+      .open(RECEIPT_CACHE)
+      .then((cache) =>
+        cache.put(
+          new Request(receiptUrl()),
+          new Response(JSON.stringify(rec), {
+            headers: { "Content-Type": "application/json", "Cache-Control": "no-store" },
+          })
+        )
+      )
+      .catch(() => undefined);
+  } catch (e) {
+    return Promise.resolve(undefined);
+  }
+}
+
 function scopeUrl(path) {
   try {
     return new URL(path || "./index.html#/home", self.registration.scope).href;
@@ -152,24 +201,71 @@ function scopeUrl(path) {
 }
 
 self.addEventListener("push", (event) => {
+  const at = Date.now();
+  let raw = null;
   let data = {};
   try {
-    data = event.data ? event.data.json() : {};
+    raw = event.data ? event.data.text() : null;
+    data = raw ? JSON.parse(raw) : {};
+    if (!data || typeof data !== "object") data = { body: raw || "" };
   } catch (e) {
-    data = { body: event.data ? event.data.text() : "" };
+    data = { body: raw || "" };
   }
-  const title = data.title || "서울미술고등학교+";
-  const options = {
-    body: data.body || "새 소식이 도착했어요.",
+  const str = (v, fallback) => (typeof v === "string" && v.trim() ? v : fallback);
+  const title = str(data.title, "서울미술고등학교+");
+  const tag = str(data.tag, "sgms-alert");
+  const tsRaw = Number(data.ts);
+  const timestamp = Number.isFinite(tsRaw) && tsRaw > 0 ? tsRaw : at;
+  const link = scopeUrl(data.url);
+
+  /* 데스크톱 크롬·엣지에서 문제가 될 수 있는 옵션(아이콘·배지·timestamp·renotify)을
+     모두 담은 기본안과, 그것들을 뺀 최소안. 기본안이 거부되면 최소안으로 한 번 더. */
+  const full = {
+    body: str(data.body, "새 소식이 도착했어요."),
     icon: scopeUrl(data.icon || PUSH_ICON),
     badge: scopeUrl(data.badge || PUSH_BADGE),
-    tag: data.tag || "sgms-alert",
-    renotify: !!data.tag,
-    data: { url: scopeUrl(data.url) },
-    timestamp: Number(data.ts) || Date.now(),
+    tag: tag,
+    renotify: true,
+    data: { url: link },
+    timestamp: timestamp,
     lang: "ko-KR",
   };
-  event.waitUntil(self.registration.showNotification(title, options));
+  const minimal = { body: full.body, tag: tag, data: { url: link } };
+
+  event.waitUntil(
+    (async () => {
+      const rec = { at: at, title: title, tag: tag, payload: !!raw, ok: false, mode: "full", error: null };
+      try {
+        await self.registration.showNotification(title, full);
+        rec.ok = true;
+      } catch (e1) {
+        rec.mode = "minimal";
+        rec.error = errText(e1);
+        try {
+          await self.registration.showNotification(title, minimal);
+          rec.ok = true;
+          rec.recovered = true;
+        } catch (e2) {
+          rec.error = errText(e2);
+        }
+      }
+      if (rec.ok) rec.shownAt = Date.now();
+      await saveReceipt(rec);
+      /* 열려 있는 창(설정 화면)에도 바로 알린다 — 앱이 기다리지 않고 결과를 보여 준다. */
+      try {
+        const list = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+        list.forEach((c) => {
+          try {
+            c.postMessage({ type: "PUSH_RECEIVED", receipt: rec });
+          } catch (e) {
+            /* 창이 닫히는 중이면 무시 */
+          }
+        });
+      } catch (e) {
+        /* clients API 실패는 무시 */
+      }
+    })()
+  );
 });
 
 self.addEventListener("notificationclick", (event) => {

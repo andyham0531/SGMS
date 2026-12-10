@@ -3560,13 +3560,30 @@
     UI.toast("테스트 알림을 보내는 중이에요…");
     const res = await S.push.sendTest();
     const one = res && res.results && res.results[0];
-    if (one && (one.status === 200 || one.status === 201)) {
-      UI.toast("보냈어요 · 잠금화면에서 확인해 주세요", "ok");
-    } else if ((res && res.error === "no_subscription") || (one && one.error === "invalid_subscription")) {
+    const code = (res && res.code) || "";
+    const receipt = res && res.receipt;
+    if (code === "denied") {
+      UI.toast("브라우저가 이 사이트의 알림을 막고 있어요 · 주소창 옆 아이콘 → 알림 → 허용", "warn");
+    } else if (code === "ios-needs-home") {
+      UI.toast("아이폰은 홈 화면에 추가한 앱에서만 알림을 켤 수 있어요", "warn");
+    } else if (code === "subscribe-failed" || code === "unsupported") {
+      UI.toast("이 기기에서 알림을 등록하지 못했어요 · 잠시 뒤 다시 시도해 주세요", "warn");
+    } else if (res && res.delivered) {
+      UI.toast("이 기기로 알림이 도착했어요 · 잠금화면·알림센터를 확인해 주세요", "ok");
+    } else if (receipt && receipt.error) {
+      UI.toast("푸시는 도착했는데 화면에 못 띄웠어요 — " + String(receipt.error).slice(0, 50), "warn");
+    } else if ((res && res.accepted) || (one && (one.status === 200 || one.status === 201))) {
+      UI.toast(
+        (res && res.resubscribed ? "알림을 새로 등록했어요 · " : "") +
+          "보냈지만 이 기기에 도착하지 않았어요 · 한 번 더 눌러 주세요",
+        "warn"
+      );
+    } else if (code === "no_subscription" || (one && one.error === "invalid_subscription")) {
       UI.toast("먼저 알림을 켜 주세요", "warn");
     } else {
       UI.toast("보내지 못했어요" + (one && one.status ? " (" + one.status + ")" : ""), "warn");
     }
+    if (S.push.refreshPanel) S.push.refreshPanel();
   };
   /* 스와이프로 드러난 삭제 버튼 — 확인 창을 한 번 거친 뒤 방과 메시지를 지운다. */
   A["chat-delete"] = (arg) => {

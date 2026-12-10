@@ -97,6 +97,75 @@
     }
   }
 
+  /* ── 이 기기 도착 기록(receipt) ─────────────────────────────
+     서비스 워커(sw.js)가 push 를 받았을 때 캐시에 남기는 기록.
+     푸시 서비스의 200·201 은 '접수'일 뿐이라, 이 기록이 있어야
+     "이 기기에 실제로 도착했는가"를 알 수 있다. */
+  const RECEIPT_CACHE = "smhs-plus-push-receipt";
+
+  function receiptUrl() {
+    return location.origin + location.pathname.replace(/[^/]*$/, "") + "__push-receipt.json";
+  }
+
+  async function readReceipt() {
+    try {
+      if (!("caches" in window)) return null;
+      const cache = await caches.open(RECEIPT_CACHE);
+      const hit = await cache.match(receiptUrl());
+      return hit ? await hit.json() : null;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  /* 방금 보낸 푸시가 이 기기에 도착했는지 기다린다(서비스 워커 메시지 + 캐시 확인).
+     도착한 기록이 없으면 null — '안 왔다'는 것도 중요한 답이다. */
+  function waitForReceipt(since, ms) {
+    return new Promise((resolve) => {
+      let done = false;
+      let timer = null;
+      let deadline = null;
+      const finish = (v) => {
+        if (done) return;
+        done = true;
+        if (timer) clearInterval(timer);
+        if (deadline) clearTimeout(deadline);
+        try {
+          navigator.serviceWorker.removeEventListener("message", onMessage);
+        } catch (e) {
+          /* 무시 */
+        }
+        resolve(v);
+      };
+      const accept = (r) => {
+        if (r && Number(r.at) >= since) finish(r);
+        return !!(r && Number(r.at) >= since);
+      };
+      const onMessage = (e) => {
+        if (e.data && e.data.type === "PUSH_RECEIVED") accept(e.data.receipt);
+      };
+      try {
+        navigator.serviceWorker.addEventListener("message", onMessage);
+      } catch (e) {
+        /* 무시 */
+      }
+      timer = setInterval(() => {
+        readReceipt().then(accept);
+      }, 1200);
+      deadline = setTimeout(() => finish(null), ms);
+      readReceipt().then(accept);
+    });
+  }
+
+  function readExpiry(sub) {
+    const j = sub && typeof sub.toJSON === "function" ? sub.toJSON() : sub;
+    return {
+      json: j,
+      expired: !!(j && typeof j.expirationTime === "number" && j.expirationTime > 0 && j.expirationTime < Date.now()),
+      brokenKeys: !(j && j.keys && j.keys.p256dh && j.keys.auth),
+    };
+  }
+
   function mutedChannelIds() {
     const map = (S.store && S.store.state && S.store.state.mutedChannels) || {};
     return Object.keys(map).filter((k) => map[k]);
@@ -136,6 +205,19 @@
     let sub = null;
     try {
       sub = await reg.pushManager.getSubscription();
+      /* 만료됐거나 키가 비어 있는 구독은 브라우저에 남아 있어도 알림이 오지 않는다.
+         (그런 endpoint 에도 푸시 서비스는 한동안 200·201 을 돌려준다) */
+      if (sub) {
+        const st = readExpiry(sub);
+        if (st.expired || st.brokenKeys) {
+          try {
+            await sub.unsubscribe();
+          } catch (e) {
+            /* 이미 만료된 구독이면 그대로 둔다 */
+          }
+          sub = null;
+        }
+      }
       if (!sub) {
         sub = await reg.pushManager.subscribe({
           userVisibleOnly: true,
@@ -561,23 +643,75 @@
     return sendUmbrellaReminders({ silent: true });
   }
 
-  /* 이 기기로 테스트 — 구독만 있으면 Firestore 없이도 동작 */
+  /* 이 기기로 테스트 — 구독만 있으면 Firestore 없이도 동작한다.
+
+     예전에는 푸시 서비스가 200·201 을 돌려주면 "보냈어요"라고 알렸는데,
+     그건 '접수됐다'는 뜻일 뿐이라 브라우저가 복호화·표시에 실패하면
+     아무 일도 일어나지 않는다. 이제는 서비스 워커가 남긴 도착 기록을 기다려
+     정말 이 기기에 왔는지(delivered)까지 확인해서 돌려준다. */
   async function sendTest() {
-    const sub = await current();
-    const j = sub && typeof sub.toJSON === "function" ? sub.toJSON() : sub;
-    const rec = localRecord();
-    const endpoint = (j && j.endpoint) || (rec && rec.endpoint);
-    const keys = (j && j.keys) || (rec && rec.keys);
-    if (!endpoint || !keys || !keys.p256dh) return { ok: false, code: "no_subscription" };
+    if (!supported()) return { ok: false, code: "unsupported" };
+    if (isIos() && !isStandalone()) return { ok: false, code: "ios-needs-home" };
+    if (!("Notification" in window) || Notification.permission !== "granted") {
+      return { ok: false, code: "denied", permission: "Notification" in window ? Notification.permission : "unsupported" };
+    }
+    const reg = await registration();
+    if (!reg || !reg.pushManager) return { ok: false, code: "unsupported" };
+
+    let sub = await current();
+    let resubscribed = false;
+    if (sub) {
+      const st = readExpiry(sub);
+      if (st.expired || st.brokenKeys) {
+        try {
+          await sub.unsubscribe();
+        } catch (e) {
+          /* 무시 */
+        }
+        sub = null;
+      }
+    }
+    if (!sub) {
+      /* 알림을 끈 적이 있거나 구독이 만료·손상된 상태 — 이 자리에서 다시 등록한다.
+         localStorage 기록만 믿고 죽은 endpoint 로 보내면 201 이 와도 아무 일도 없다. */
+      try {
+        sub = await reg.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: urlB64ToUint8(VAPID_PUBLIC_KEY),
+        });
+        resubscribed = true;
+      } catch (e) {
+        return { ok: false, code: "subscribe-failed", message: (e && e.message) || String(e) };
+      }
+      if (!sub) return { ok: false, code: "no_subscription" };
+      saveLocal(recordFrom(sub));
+    }
+
+    const j = typeof sub.toJSON === "function" ? sub.toJSON() : sub;
+    if (!j || !j.endpoint || !j.keys || !j.keys.p256dh || !j.keys.auth) {
+      return { ok: false, code: "no_subscription" };
+    }
+    const sentAt = Date.now();
     const res = await post("/send", {
       title: "서울미술고등학교+ 알림 테스트",
       body: "이 알림이 잠금화면에 보이면 설정이 끝났어요.",
       url: appUrl("/home"),
-      tag: "sgms-test",
+      /* 테스트마다 태그를 새로 준다 — 같은 태그면 브라우저가 '교체'로 처리해
+         데스크톱에서 배너 없이 조용히 넘어갈 수 있다. */
+      tag: "sgms-test-" + sentAt,
       ttl: 300,
-      subscriptions: [{ endpoint, keys: { p256dh: keys.p256dh, auth: keys.auth } }],
+      subscriptions: [{ endpoint: j.endpoint, keys: { p256dh: j.keys.p256dh, auth: j.keys.auth } }],
     });
-    return res;
+    const one = res && res.results && res.results[0];
+    const accepted = !!(one && (one.status === 200 || one.status === 201));
+    const receipt = accepted ? await waitForReceipt(sentAt - 1500, 8000) : null;
+    return Object.assign({}, res, {
+      accepted: accepted,
+      delivered: !!(receipt && receipt.ok),
+      receipt: receipt,
+      resubscribed: resubscribed,
+      endpoint: j.endpoint,
+    });
   }
 
   /* 앱을 열 때마다: 이 기기 구독이 아직 살아 있으면 서버 기록도 맞춘다
@@ -635,6 +769,7 @@
       endpoint,
       cloud: inDoc || cloudState === true,
       device: deviceName(),
+      lastReceipt: await readReceipt(),
     };
   }
 
@@ -678,10 +813,37 @@
     return "";
   }
 
+  /* 이 기기 진단 한 줄 — 크롬·엣지에서 알림이 조용히 사라질 때 원인을 짚기 위한
+     최소 정보(관리자 화면에 보여 줄 개인정보는 없다: 권한 상태·마지막 도착 시각·오류). */
+  function two(n) {
+    return String(n).padStart(2, "0");
+  }
+
+  function deviceDiagHtml(st) {
+    const perm =
+      st.permission === "granted" ? "허용"
+        : st.permission === "denied" ? "차단"
+          : st.permission === "unsupported" ? "지원 안 함" : "아직 묻지 않음";
+    const r = st.lastReceipt;
+    let last = "이 기기에서 받은 푸시 기록이 없어요";
+    if (r && r.at) {
+      const d = new Date(Number(r.at));
+      const when = two(d.getMonth() + 1) + "/" + two(d.getDate()) + " " + two(d.getHours()) + ":" + two(d.getMinutes());
+      last = r.ok
+        ? when + " 푸시 도착 · 표시 성공" + (r.recovered ? " (간단한 옵션으로 표시)" : "")
+        : when + " 푸시 도착 · 표시 실패" + (r.error ? " — " + r.error : "");
+    }
+    return `<div class="helper mt-8">이 기기 진단 · 알림 권한 <b>${U.esc(perm)}</b> · ${U.esc(last)}</div>`;
+  }
+
   function bodyHtml(st) {
     const canEnable = st.supported && !(st.ios && !st.standalone) && st.permission !== "denied";
+    const canTest = st.permission === "granted";
+    const testBtn = canTest
+      ? `<button type="button" class="btn btn-block" data-action="push-test">${S.icon ? S.icon("send") : ""} 내 기기로 푸시 테스트 보내기</button>`
+      : `<div class="helper">지금은 이 사이트의 알림이 브라우저에서 차단되어 있어 테스트할 수 없어요. 위 안내대로 <b>허용</b>으로 바꾸고 새로고침해 주세요.</div>`;
     const buttons = st.subscribed
-      ? `<button type="button" class="btn btn-block" data-action="push-test">${S.icon ? S.icon("send") : ""} 내 기기로 푸시 테스트 보내기</button>
+      ? `${testBtn}
          <button type="button" class="btn btn-secondary btn-block mt-8" data-action="push-toggle" data-arg="off">알림 끄기</button>`
       : `<button type="button" class="btn btn-block" data-action="push-toggle" data-arg="on" ${canEnable ? "" : "disabled"}>${S.icon ? S.icon("bell") : ""} 실시간 푸시 알림 켜기</button>`;
     return `
@@ -694,6 +856,7 @@
           <li>방마다 오는 알림은 대화 정보에서 방별로 끌 수 있어요.</li>
           <li>알림은 이 기기마다 따로 켜요. 아이폰·맥·안드로이드 각각 켜면 모두 받아요.</li>
         </ul>
+        ${deviceDiagHtml(st)}
       </div>`;
   }
 
