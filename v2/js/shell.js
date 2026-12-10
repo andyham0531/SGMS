@@ -276,6 +276,20 @@
       </div>`;
   }
 
+  /* 사이드바(모바일은 「전체」 메뉴) — 검색과 알림은 어느 화면에서든 여기서 연다.
+     학생 홈·학생회 홈은 화면 자체 머리글을 쓰므로 상단 바의 돋보기·종이 없는데,
+     그 두 기능이 사라지지 않도록 메뉴 첫머리에 두었다. */
+  function sidebarTools() {
+    if (!store.me()) return "";
+    const n = store.unreadNotices() + store.totalUnread();
+    return h`
+      <div class="nav-section">
+        <div class="nav-section-label">찾기</div>
+        <button type="button" class="nav-item nav-btn" data-action="open-search">${icon("search")}<span class="nav-label">검색</span></button>
+        <button type="button" class="nav-item nav-btn" data-action="notices-menu">${icon("bell")}<span class="nav-label">알림</span>${n ? h`<span class="nav-count accent">${n > 99 ? "99+" : n}</span>` : ""}</button>
+      </div>`;
+  }
+
   function sidebar() {
     return h`
       <aside class="sidebar" id="sidebar" aria-label="주 메뉴">
@@ -283,6 +297,7 @@
           ${brandBlock()}
           ${modeSwitch()}
           <div class="sidebar-scroll">
+            ${sidebarTools()}
             ${mode() === "teacher" ? teacherSidebar() : mode() === "council" ? councilSidebar() : studentSidebar()}
 
           </div>

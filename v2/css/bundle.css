@@ -1243,6 +1243,10 @@ kbd {
   transition: background .14s ease, color .14s ease;
 }
 .nav-item:hover { background: var(--surface-3); color: var(--ink-2); }
+/* 메뉴 안 버튼(검색·알림) — 링크와 같은 모양으로 */
+.nav-item.nav-btn { border: 0; background: transparent; font-family: inherit; cursor: pointer; }
+.nav-item.nav-btn:hover { background: var(--surface-3); }
+
 .nav-item svg { width: 17px; height: 17px; flex: none; color: var(--gray-40); transition: color .14s; }
 .nav-item:hover svg { color: var(--gray-70); }
 .nav-item .nav-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
