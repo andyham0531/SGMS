@@ -208,7 +208,7 @@
   }
 
   /* 메시지(v2_messages)는 학생회만 읽을 수 있다(보안 규칙 isCouncil).
-     '전체 공지' 채널은 모든 로그인 사용자가 목록에서 보지만 실제 대화는 학생회 전용이라,
+     '전체 톡' 채널은 모든 로그인 사용자가 목록에서 보지만 실제 대화는 학생회 전용이라,
      일반 학생에게 학생회 대화 미리보기가 알림으로 새지 않게 수신자를 걸러 낸다. */
   function canReceiveMessages(u) {
     if (!u || u.status !== "approved" || u.transferred) return false;
@@ -280,7 +280,7 @@
     const who = (sender && sender.name) || "학생회";
     const title =
       channel.type === "dm" ? who + " 님의 새 메시지"
-        : channel.type === "all" && !channel.studentsOnly ? "전체 공지 새 메시지"
+        : channel.type === "all" && !channel.studentsOnly ? "전체 톡 새 메시지"
           : (S.store.channelTitle(channel) || "메시지") + " 새 메시지";
     return fanout(subs, {
       title,
@@ -332,8 +332,10 @@
   }
 
   /* ── 결재·가입 승인 알림 (양방향) ──────────────────────
-     · 제출 · 가입 신청 → 승인 담당자(선생님 · 회장단 · 부장단)
-     · 승인 / 수정 요청(반려) → 그 문서를 쓴 사람(없으면 해당 부서원)
+     · 서류 제출 → 승인된 선생님만 (결재는 선생님만 한다)
+     · 서류 승인 → 학생회 구성원 전원 (선생님 · 일반 학생 제외)
+     · 수정 요청 · 반려 → 그 문서를 쓴 사람(없으면 해당 부서원)
+     · 가입 신청 · 재신청 → 승인 담당자(선생님 · 회장단 · 부장단)
      계정 id로 찾아 그 계정의 기기(pushSubs)로만 보낸다. */
   function approvedAll() {
     if (!S.store) return [];
@@ -357,7 +359,8 @@
   }
 
   /* 승인 권한자 — 선생님 · 회장단 · 부장단(부서장). 선생님 기기는 결재함(#/teacher),
-     학생회는 승인 콘솔(#/admin/approvals)로 열리게 나눠 보낸다. */
+     학생회는 승인 콘솔(#/admin/approvals)로 열리게 나눠 보낸다.
+     지금은 가입 신청·재신청 알림만 쓴다 — 서류 제출은 notifyDocSubmitted(선생님만). */
   function isApprover(u) {
     if (!u || u.status !== "approved" || u.transferred) return false;
     if (["president", "vice", "admin", "teacher"].includes(u.role)) return true;
@@ -382,6 +385,30 @@
       (acc, r) => ({ ok: acc.ok || !!(r && r.ok), sent: acc.sent + ((r && r.sent) || 0), total: acc.total + ((r && r.total) || 0) }),
       { ok: false, sent: 0, total: 0 }
     ));
+  }
+
+  /* 서류 제출 — 승인된 선생님에게만. 회장단·부장단(학생)에게는 가지 않는다.
+     결재를 선생님만 하므로 알림도 선생님 기기로만 보내고, 제출한 본인 기기는 뺀다. */
+  function notifyDocSubmitted(payload) {
+    const teachers = approvedAll().filter(
+      (u) => u && u.role === "teacher" && u.status === "approved" && !u.transferred
+    );
+    if (!teachers.length) return Promise.resolve({ ok: false, code: "no_teacher", sent: 0, total: 0 });
+    const subs = collect(teachers, null, {});
+    if (!subs.length) return Promise.resolve({ ok: false, code: "no_subscribers", sent: 0, total: 0 });
+    return fanout(subs, Object.assign({ ttl: 43200 }, payload, { url: appUrl("/teacher") }));
+  }
+
+  /* 서류 승인 — 학생회 구성원 전원(승인된 학생회 학생)에게.
+     선생님과 일반 학생에게는 가지 않고, 결재한 선생님 기기·승인한 본인 기기도 뺀다. */
+  function notifyCouncilApproved(payload) {
+    const list = (S.store && S.store.councilMembers ? S.store.councilMembers() : []).filter(
+      (u) => u && u.status === "approved" && !u.transferred && u.role !== "teacher"
+    );
+    if (!list.length) return Promise.resolve({ ok: false, code: "no_council", sent: 0, total: 0 });
+    const subs = collect(list, null, {});
+    if (!subs.length) return Promise.resolve({ ok: false, code: "no_subscribers", sent: 0, total: 0 });
+    return fanout(subs, Object.assign({ ttl: 43200 }, payload));
   }
 
   /* 교사 전체 — 결재 요청 */
@@ -903,6 +930,8 @@
     notifyUserIds,
     notifyApprovers,
     notifyTeachers,
+    notifyDocSubmitted,
+    notifyCouncilApproved,
     notifyUmbrellaOverdue,
     sendUmbrellaReminders,
     autoUmbrellaReminders,

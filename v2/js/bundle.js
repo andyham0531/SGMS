@@ -2926,12 +2926,12 @@
         desc: "체육제를 총괄하고 매년 기록을 인수인계합니다.", purpose: "체육 행사 운영과 연도별 아카이브", leadId: null },
     ];
 
-    /* 기본 채널 틀 — 학생 전체방 1개 + 전체 공지(학생·선생님) 1개 + 부서 8개. 대화는 비어 있다.
+    /* 기본 채널 틀 — 학생만 톡 1개 + 전체 톡(학생·선생님) 1개 + 부서 8개. 대화는 비어 있다.
        · students : 학생만 있는 방(선생님에게는 목록에도 열리지 않는다). 학생의 메인방.
        · general  : 학생과 선생님이 함께 있는 방. 선생님의 메인방. */
     const channels = [
-      { id: "students", name: "학생 전체방", type: "all", studentsOnly: true, desc: "학생만 보는 방" },
-      { id: "general", name: "전체 공지", type: "all", desc: "학생·선생님 공지" },
+      { id: "students", name: "학생만 톡", type: "all", studentsOnly: true, desc: "학생만 보는 방" },
+      { id: "general", name: "전체 톡", type: "all", desc: "학생·선생님 함께 보는 방" },
       ...departments.map((d) => ({
         id: "dept-" + d.id,
         name: d.name,
@@ -3165,6 +3165,9 @@
     }
     return changed;
   }
+
+  /* 기본 메시지방 이름 — 학생에게는 「학생만 톡」이 「전체 톡」보다 위에 보인다. */
+  const CHANNEL_NAMES = { students: "학생만 톡", general: "전체 톡" };
 
   /* 기본 항목 중 빠진 것만 뒤에 붙인다 — 사용자가 고친 이름·설정은 그대로 둔다. */
   function fillMissing(list, base) {
@@ -3614,13 +3617,19 @@
       if (rosterName === signupName) return { state: "match", studentId: id, signupName, rosterName };
       return { state: "mismatch", studentId: id, signupName, rosterName };
     },
-    /* 부서 8개 · 기본 채널(전체 공지 + 부서 8)을 빠짐없이 채운다.
+    /* 부서 8개 · 기본 채널(학생만 톡 + 전체 톡 + 부서 8)을 빠짐없이 채운다.
        Firestore가 비었거나 일부만 있어도 앱은 늘 같은 틀로 동작한다. */
     ensureBase() {
       if (!Array.isArray(state.departments)) state.departments = BASE.departments.map((d) => Object.assign({}, d));
       else fillMissing(state.departments, BASE.departments);
       if (!Array.isArray(state.channels)) state.channels = [];
       fillMissing(state.channels, BASE.channels);
+      /* 기본 방 이름은 화면에서 늘 같아야 한다 — Firestore에 예전 이름(학생 전체방 ·
+         전체 공지)으로 저장된 문서가 있어도 읽어 들일 때 지금 이름으로 맞춘다(저장은 건드리지 않는다). */
+      state.channels.forEach((c) => {
+        if (!c || c.type !== "all") return;
+        if (CHANNEL_NAMES[c.id]) c.name = CHANNEL_NAMES[c.id];
+      });
       if (!state.messages || typeof state.messages !== "object") state.messages = {};
       if (!state.readAt || typeof state.readAt !== "object") state.readAt = {};
       return state.channels;
@@ -3629,8 +3638,8 @@
       this.ensureBase();
       return state.channels.find((c) => c.id === id) || null;
     },
-    /* 메시지방의 주인 — 학생은 “학생만 있는 방”, 선생님은 “학생·선생님 함께 방”.
-       그 방이 없으면 예전처럼 전체 공지 → 첫 채널 순으로 연다. */
+    /* 메시지방의 주인 — 학생은 「학생만 톡」, 선생님은 「전체 톡」.
+       그 방이 없으면 예전처럼 전체 톡 → 첫 채널 순으로 연다. */
     mainChannel() {
       this.ensureBase();
       const me = this.me();
@@ -7463,7 +7472,7 @@
   }
 
   /* 메시지(v2_messages)는 학생회만 읽을 수 있다(보안 규칙 isCouncil).
-     '전체 공지' 채널은 모든 로그인 사용자가 목록에서 보지만 실제 대화는 학생회 전용이라,
+     '전체 톡' 채널은 모든 로그인 사용자가 목록에서 보지만 실제 대화는 학생회 전용이라,
      일반 학생에게 학생회 대화 미리보기가 알림으로 새지 않게 수신자를 걸러 낸다. */
   function canReceiveMessages(u) {
     if (!u || u.status !== "approved" || u.transferred) return false;
@@ -7535,7 +7544,7 @@
     const who = (sender && sender.name) || "학생회";
     const title =
       channel.type === "dm" ? who + " 님의 새 메시지"
-        : channel.type === "all" && !channel.studentsOnly ? "전체 공지 새 메시지"
+        : channel.type === "all" && !channel.studentsOnly ? "전체 톡 새 메시지"
           : (S.store.channelTitle(channel) || "메시지") + " 새 메시지";
     return fanout(subs, {
       title,
@@ -7587,8 +7596,10 @@
   }
 
   /* ── 결재·가입 승인 알림 (양방향) ──────────────────────
-     · 제출 · 가입 신청 → 승인 담당자(선생님 · 회장단 · 부장단)
-     · 승인 / 수정 요청(반려) → 그 문서를 쓴 사람(없으면 해당 부서원)
+     · 서류 제출 → 승인된 선생님만 (결재는 선생님만 한다)
+     · 서류 승인 → 학생회 구성원 전원 (선생님 · 일반 학생 제외)
+     · 수정 요청 · 반려 → 그 문서를 쓴 사람(없으면 해당 부서원)
+     · 가입 신청 · 재신청 → 승인 담당자(선생님 · 회장단 · 부장단)
      계정 id로 찾아 그 계정의 기기(pushSubs)로만 보낸다. */
   function approvedAll() {
     if (!S.store) return [];
@@ -7612,7 +7623,8 @@
   }
 
   /* 승인 권한자 — 선생님 · 회장단 · 부장단(부서장). 선생님 기기는 결재함(#/teacher),
-     학생회는 승인 콘솔(#/admin/approvals)로 열리게 나눠 보낸다. */
+     학생회는 승인 콘솔(#/admin/approvals)로 열리게 나눠 보낸다.
+     지금은 가입 신청·재신청 알림만 쓴다 — 서류 제출은 notifyDocSubmitted(선생님만). */
   function isApprover(u) {
     if (!u || u.status !== "approved" || u.transferred) return false;
     if (["president", "vice", "admin", "teacher"].includes(u.role)) return true;
@@ -7637,6 +7649,30 @@
       (acc, r) => ({ ok: acc.ok || !!(r && r.ok), sent: acc.sent + ((r && r.sent) || 0), total: acc.total + ((r && r.total) || 0) }),
       { ok: false, sent: 0, total: 0 }
     ));
+  }
+
+  /* 서류 제출 — 승인된 선생님에게만. 회장단·부장단(학생)에게는 가지 않는다.
+     결재를 선생님만 하므로 알림도 선생님 기기로만 보내고, 제출한 본인 기기는 뺀다. */
+  function notifyDocSubmitted(payload) {
+    const teachers = approvedAll().filter(
+      (u) => u && u.role === "teacher" && u.status === "approved" && !u.transferred
+    );
+    if (!teachers.length) return Promise.resolve({ ok: false, code: "no_teacher", sent: 0, total: 0 });
+    const subs = collect(teachers, null, {});
+    if (!subs.length) return Promise.resolve({ ok: false, code: "no_subscribers", sent: 0, total: 0 });
+    return fanout(subs, Object.assign({ ttl: 43200 }, payload, { url: appUrl("/teacher") }));
+  }
+
+  /* 서류 승인 — 학생회 구성원 전원(승인된 학생회 학생)에게.
+     선생님과 일반 학생에게는 가지 않고, 결재한 선생님 기기·승인한 본인 기기도 뺀다. */
+  function notifyCouncilApproved(payload) {
+    const list = (S.store && S.store.councilMembers ? S.store.councilMembers() : []).filter(
+      (u) => u && u.status === "approved" && !u.transferred && u.role !== "teacher"
+    );
+    if (!list.length) return Promise.resolve({ ok: false, code: "no_council", sent: 0, total: 0 });
+    const subs = collect(list, null, {});
+    if (!subs.length) return Promise.resolve({ ok: false, code: "no_subscribers", sent: 0, total: 0 });
+    return fanout(subs, Object.assign({ ttl: 43200 }, payload));
   }
 
   /* 교사 전체 — 결재 요청 */
@@ -8158,6 +8194,8 @@
     notifyUserIds,
     notifyApprovers,
     notifyTeachers,
+    notifyDocSubmitted,
+    notifyCouncilApproved,
     notifyUmbrellaOverdue,
     sendUmbrellaReminders,
     autoUmbrellaReminders,
@@ -8254,7 +8292,7 @@
     { id: "teacher", label: "승인 · 결재", icon: "checkCircle", href: "#/teacher" },
     { id: "teacher-morning", label: "아침선도 벌점", icon: "sun", href: "#/teacher-morning" },
     { id: "teacher-lunch", label: "급식선도", icon: "meal", href: "#/teacher-lunch" },
-    { id: "messages", label: "메시지", icon: "chat", href: "#/messages/general" },
+    { id: "messages", label: "메시지", icon: "chat", href: "#/messages" },
   ];
 
   /* ── 상단 머리 ─────────────────────────────────────────
@@ -8434,7 +8472,7 @@
       <div class="nav-section">
         <div class="nav-section-label">워크스페이스</div>
         <a class="nav-item ${route.name === "council" ? "is-active" : ""}" href="#/council">${icon("layers")}<span class="nav-label">학생회 홈</span></a>
-        <a class="nav-item ${route.name === "messages" ? "is-active" : ""}" href="#/messages/general">${icon("chat")}<span class="nav-label">메시지</span>${unread ? h`<span class="nav-count accent">${unread}</span>` : ""}</a>
+        <a class="nav-item ${route.name === "messages" ? "is-active" : ""}" href="#/messages">${icon("chat")}<span class="nav-label">메시지</span>${unread ? h`<span class="nav-count accent">${unread}</span>` : ""}</a>
         <a class="nav-item ${route.name === "archive" ? "is-active" : ""}" href="#/archive">${icon("archive")}<span class="nav-label">아카이브</span></a>
       </div>
       <div class="nav-section">
@@ -8483,7 +8521,7 @@
         ${item("teacher", "승인 · 결재", "checkCircle", "#/teacher", pendingUsers + docWait, route.name === "teacher")}
         ${item("teacher-morning", "아침선도 벌점", "sun", "#/teacher-morning", dueRows, route.name === "teacher-morning")}
         ${item("teacher-lunch", "급식선도", "meal", "#/teacher-lunch", lunchDue, isLunch)}
-        ${item("messages", "메시지", "chat", "#/messages/general", unread, route.name === "messages")}
+        ${item("messages", "메시지", "chat", "#/messages", unread, route.name === "messages")}
       </div>
       <div class="nav-section">
         <div class="nav-section-label">학생 화면</div>
@@ -8652,7 +8690,7 @@
       const lunchDue = store.lunchList().filter((r) => Math.floor((r.count || 0) / 2) > 0).length;
       const items = [
         { id: "teacher-home", label: "홈", icon: "home", href: "#/teacher-home" },
-        { id: "messages", label: "메시지", icon: "chat", href: "#/messages/general", count: store.totalUnread() },
+        { id: "messages", label: "메시지", icon: "chat", href: "#/messages", count: store.totalUnread() },
         { id: "teacher", label: "승인·결재", icon: "checkCircle", href: "#/teacher", count: pendingUsers + docWait },
         { id: "teacher-morning", label: "아침 벌점", icon: "sun", href: "#/teacher-morning", count: dueRows },
         { id: "teacher-lunch", label: "급식선도", icon: "meal", href: "#/teacher-lunch", count: lunchDue },
@@ -8673,7 +8711,7 @@
        아카이브는 전체 메뉴(사이드바·드로어)의 공유 도구로 옮겼다. */
     const councilItems = [
       { id: "council", label: "홈", icon: "layers", href: "#/council" },
-      { id: "messages", label: "메시지", icon: "chat", href: "#/messages/general" },
+      { id: "messages", label: "메시지", icon: "chat", href: "#/messages" },
       myDept
         ? { id: myDept.id, label: "내 부서", icon: myDept.icon, href: "#/dept/" + myDept.id }
         : { id: "_hub", label: "내 부서", icon: "building", href: "#/dept" },
@@ -12123,8 +12161,13 @@
 
   function channelGroups() {
     const list = store.channelsForMe();
+    /* 학생에게는 「학생만 톡」이 「전체 톡」보다 위에 온다. 선생님에게는 학생만 톡이
+       아예 보이지 않는다(canSeeChannel). */
+    const alls = list.filter((c) => c.type === "all")
+      .slice()
+      .sort((a, b) => (b.studentsOnly ? 1 : 0) - (a.studentsOnly ? 1 : 0));
     return [
-      { label: "전체", items: list.filter((c) => c.type === "all") },
+      { label: "전체", items: alls },
       { label: "부서", items: list.filter((c) => c.type === "dept") },
       { label: "프로젝트 그룹", items: list.filter((c) => c.type === "group") },
       { label: "1:1 메시지", items: list.filter((c) => c.type === "dm") },
@@ -12341,7 +12384,7 @@
         ${nobody ? h`
           <div class="callout mt-16">${icon("userPlus")}<div>
             <b>승인된 다른 학생회 임원이 아직 없습니다.</b>
-            <div class="faint" style="margin-top:4px">선생님이나 임원이 가입해 승인되면 여기에서 1:1 대화와 그룹방을 만들 수 있어요. 그전에는 부서 채널과 전체 공지를 쓰면 돼요.</div>
+            <div class="faint" style="margin-top:4px">선생님이나 임원이 가입해 승인되면 여기에서 1:1 대화와 그룹방을 만들 수 있어요. 그전에는 부서 채널과 전체 톡을 쓰면 돼요.</div>
           </div></div>
           ${dmMode ? "" : h`
           <div class="field mt-12">
@@ -13509,7 +13552,7 @@
                 <li><b>일정</b> — 부서 일정을 등록하고 학생회 전체 일정과 함께 봅니다.</li>
                 <li><b>문서</b> — 기획안·예산안·보고서를 부서 도구에서 작성해 결재로 올립니다.</li>
                 <li><b>선도</b> — 아침선도·급식선도 조를 짜고 기록을 남깁니다.</li>
-                <li><b>메시지</b> — 부서 방과 전체 공지방에서 이야기합니다.</li>
+                <li><b>메시지</b> — 부서 방과 전체 톡에서 이야기합니다.</li>
               </ul>
             </div>
             <div class="card card-pad">
@@ -17969,13 +18012,15 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
       }
     }
 
-    /* #/messages — 방을 고르지 않고 들어오면 기본 방(학생은 학생 전체방 · 선생님은 학생·선생님 방)을 연다.
-       단, 대화 화면에서 방 목록으로 돌아온 경우(S.ui.msgList)에는 목록을 그대로 보여 준다. */
+    /* #/messages — 방을 고르지 않고 들어오면 기본 방(학생은 「학생만 톡」 · 선생님은 「전체 톡」)을 연다.
+       단, 대화 화면에서 방 목록으로 돌아온 경우(S.ui.msgList)에는 목록을 그대로 보여 준다.
+       주소로 방을 콕 집어 들어온 경우(#/messages/dept-planning)는 그 방을 그대로 연다. */
     if (route.name === "messages") {
       if (route.param) S.ui.msgList = false;
       else if (!S.ui.msgList) {
         const ch = store.defaultChannel ? store.defaultChannel() : null;
-        S.router.go("messages/" + (ch?.id || "general"), { replace: true });
+        const fallback = store.isTeacher && store.isTeacher() ? "general" : "students";
+        S.router.go("messages/" + (ch?.id || fallback), { replace: true });
         return;
       }
     }
@@ -20307,6 +20352,20 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
       .then((r) => console.info("[SGMS] 승인 담당자 알림", (r && r.sent) || 0, "대"))
       .catch((e) => console.info("[SGMS] 승인 담당자 알림 실패", (e && e.message) || e));
   }
+  /* 서류 제출 — 승인된 선생님에게만 */
+  function pushDocSubmitted(payload) {
+    if (!S.push || !S.push.notifyDocSubmitted) return;
+    S.push.notifyDocSubmitted(payload)
+      .then((r) => console.info("[SGMS] 서류 제출 알림(선생님)", (r && r.sent) || 0, "대"))
+      .catch((e) => console.info("[SGMS] 서류 제출 알림 실패", (e && e.message) || e));
+  }
+  /* 서류 승인 — 학생회 구성원 전원(선생님 · 일반 학생 제외) */
+  function pushCouncilApproved(payload) {
+    if (!S.push || !S.push.notifyCouncilApproved) return;
+    S.push.notifyCouncilApproved(payload)
+      .then((r) => console.info("[SGMS] 서류 승인 알림(학생회)", (r && r.sent) || 0, "대"))
+      .catch((e) => console.info("[SGMS] 서류 승인 알림 실패", (e && e.message) || e));
+  }
   function pushToUsers(ids, payload) {
     if (!S.push || !S.push.notifyUserIds) return;
     S.push.notifyUserIds(ids, payload)
@@ -20329,10 +20388,10 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
   const DOC_LABEL = { proposal: "기획안", order: "예산안", poster: "포스터", sports: "체육 보고서" };
   function pushSubmitted(kind, doc) {
     const name = kind === "order" ? store.orderTitle(doc) : (doc.title || DOC_LABEL[kind]);
-    pushApproval({
+    pushDocSubmitted({
       title: "📋 [결재 요청]",
       body: `${name} (${DOC_LABEL[kind]})이 제출됐어요.`,
-      tag: "sgms-approval",
+      tag: "sgms-approval-" + kind,
     });
   }
   function pushReviewed(kind, doc, decision, feedback, href) {
@@ -20343,8 +20402,10 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
       ? { title: "✅ [결재 승인]", body: `'${name}'이(가) 승인됐어요.` }
       : { title: "✏️ [수정 요청]", body: `'${name}'에 검토 의견이 도착했어요.${note ? " · " + note.slice(0, 100) : ""}` };
     payload.url = S.push && S.push.appUrl ? S.push.appUrl(href) : null;
-    payload.tag = "sgms-approval-result";
-    pushToUsers(docRecipientIds(kind, doc), payload);
+    payload.tag = "sgms-approval-result-" + kind + "-" + (doc && doc.id ? doc.id : "");
+    /* 승인은 학생회 학생 모두에게(작성자 포함), 수정 요청·반려는 그 문서를 쓴 사람에게. */
+    if (approved) pushCouncilApproved(payload);
+    else pushToUsers(docRecipientIds(kind, doc), payload);
   }
 
   /* ── 아침선도 기록 (원본 SGMS morning.html 그대로) ────── */
@@ -22285,7 +22346,7 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
       const myDept = store.dept(store.me()?.deptId);
       /* 선생님에게는 학생회 공간 입구(워크스페이스)를 찾기 목록에도 두지 않는다. */
       if (!store.isTeacher()) items.push({ group: "바로가기", title: "학생회 워크스페이스", type: "페이지", href: "#/council", icon: "layers" });
-      items.push({ group: "바로가기", title: "메시지", type: "페이지", href: "#/messages/general", icon: "chat" });
+      items.push({ group: "바로가기", title: "메시지", type: "페이지", href: "#/messages", icon: "chat" });
       items.push({ group: "바로가기", title: "아카이브", type: "페이지", href: "#/archive", icon: "archive" });
       (canAll ? store.state.departments : [myDept].filter(Boolean)).forEach((d) => items.push({ group: "부서", title: d.name, type: "부서", href: "#/dept/" + d.id, icon: d.icon }));
       if (canAll) {

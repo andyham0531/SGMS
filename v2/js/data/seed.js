@@ -61,12 +61,12 @@
         desc: "체육제를 총괄하고 매년 기록을 인수인계합니다.", purpose: "체육 행사 운영과 연도별 아카이브", leadId: null },
     ];
 
-    /* 기본 채널 틀 — 학생 전체방 1개 + 전체 공지(학생·선생님) 1개 + 부서 8개. 대화는 비어 있다.
+    /* 기본 채널 틀 — 학생만 톡 1개 + 전체 톡(학생·선생님) 1개 + 부서 8개. 대화는 비어 있다.
        · students : 학생만 있는 방(선생님에게는 목록에도 열리지 않는다). 학생의 메인방.
        · general  : 학생과 선생님이 함께 있는 방. 선생님의 메인방. */
     const channels = [
-      { id: "students", name: "학생 전체방", type: "all", studentsOnly: true, desc: "학생만 보는 방" },
-      { id: "general", name: "전체 공지", type: "all", desc: "학생·선생님 공지" },
+      { id: "students", name: "학생만 톡", type: "all", studentsOnly: true, desc: "학생만 보는 방" },
+      { id: "general", name: "전체 톡", type: "all", desc: "학생·선생님 함께 보는 방" },
       ...departments.map((d) => ({
         id: "dept-" + d.id,
         name: d.name,

@@ -281,13 +281,15 @@
       }
     }
 
-    /* #/messages — 방을 고르지 않고 들어오면 기본 방(학생은 학생 전체방 · 선생님은 학생·선생님 방)을 연다.
-       단, 대화 화면에서 방 목록으로 돌아온 경우(S.ui.msgList)에는 목록을 그대로 보여 준다. */
+    /* #/messages — 방을 고르지 않고 들어오면 기본 방(학생은 「학생만 톡」 · 선생님은 「전체 톡」)을 연다.
+       단, 대화 화면에서 방 목록으로 돌아온 경우(S.ui.msgList)에는 목록을 그대로 보여 준다.
+       주소로 방을 콕 집어 들어온 경우(#/messages/dept-planning)는 그 방을 그대로 연다. */
     if (route.name === "messages") {
       if (route.param) S.ui.msgList = false;
       else if (!S.ui.msgList) {
         const ch = store.defaultChannel ? store.defaultChannel() : null;
-        S.router.go("messages/" + (ch?.id || "general"), { replace: true });
+        const fallback = store.isTeacher && store.isTeacher() ? "general" : "students";
+        S.router.go("messages/" + (ch?.id || fallback), { replace: true });
         return;
       }
     }
@@ -2619,6 +2621,20 @@
       .then((r) => console.info("[SGMS] 승인 담당자 알림", (r && r.sent) || 0, "대"))
       .catch((e) => console.info("[SGMS] 승인 담당자 알림 실패", (e && e.message) || e));
   }
+  /* 서류 제출 — 승인된 선생님에게만 */
+  function pushDocSubmitted(payload) {
+    if (!S.push || !S.push.notifyDocSubmitted) return;
+    S.push.notifyDocSubmitted(payload)
+      .then((r) => console.info("[SGMS] 서류 제출 알림(선생님)", (r && r.sent) || 0, "대"))
+      .catch((e) => console.info("[SGMS] 서류 제출 알림 실패", (e && e.message) || e));
+  }
+  /* 서류 승인 — 학생회 구성원 전원(선생님 · 일반 학생 제외) */
+  function pushCouncilApproved(payload) {
+    if (!S.push || !S.push.notifyCouncilApproved) return;
+    S.push.notifyCouncilApproved(payload)
+      .then((r) => console.info("[SGMS] 서류 승인 알림(학생회)", (r && r.sent) || 0, "대"))
+      .catch((e) => console.info("[SGMS] 서류 승인 알림 실패", (e && e.message) || e));
+  }
   function pushToUsers(ids, payload) {
     if (!S.push || !S.push.notifyUserIds) return;
     S.push.notifyUserIds(ids, payload)
@@ -2641,10 +2657,10 @@
   const DOC_LABEL = { proposal: "기획안", order: "예산안", poster: "포스터", sports: "체육 보고서" };
   function pushSubmitted(kind, doc) {
     const name = kind === "order" ? store.orderTitle(doc) : (doc.title || DOC_LABEL[kind]);
-    pushApproval({
+    pushDocSubmitted({
       title: "📋 [결재 요청]",
       body: `${name} (${DOC_LABEL[kind]})이 제출됐어요.`,
-      tag: "sgms-approval",
+      tag: "sgms-approval-" + kind,
     });
   }
   function pushReviewed(kind, doc, decision, feedback, href) {
@@ -2655,8 +2671,10 @@
       ? { title: "✅ [결재 승인]", body: `'${name}'이(가) 승인됐어요.` }
       : { title: "✏️ [수정 요청]", body: `'${name}'에 검토 의견이 도착했어요.${note ? " · " + note.slice(0, 100) : ""}` };
     payload.url = S.push && S.push.appUrl ? S.push.appUrl(href) : null;
-    payload.tag = "sgms-approval-result";
-    pushToUsers(docRecipientIds(kind, doc), payload);
+    payload.tag = "sgms-approval-result-" + kind + "-" + (doc && doc.id ? doc.id : "");
+    /* 승인은 학생회 학생 모두에게(작성자 포함), 수정 요청·반려는 그 문서를 쓴 사람에게. */
+    if (approved) pushCouncilApproved(payload);
+    else pushToUsers(docRecipientIds(kind, doc), payload);
   }
 
   /* ── 아침선도 기록 (원본 SGMS morning.html 그대로) ────── */
@@ -4597,7 +4615,7 @@
       const myDept = store.dept(store.me()?.deptId);
       /* 선생님에게는 학생회 공간 입구(워크스페이스)를 찾기 목록에도 두지 않는다. */
       if (!store.isTeacher()) items.push({ group: "바로가기", title: "학생회 워크스페이스", type: "페이지", href: "#/council", icon: "layers" });
-      items.push({ group: "바로가기", title: "메시지", type: "페이지", href: "#/messages/general", icon: "chat" });
+      items.push({ group: "바로가기", title: "메시지", type: "페이지", href: "#/messages", icon: "chat" });
       items.push({ group: "바로가기", title: "아카이브", type: "페이지", href: "#/archive", icon: "archive" });
       (canAll ? store.state.departments : [myDept].filter(Boolean)).forEach((d) => items.push({ group: "부서", title: d.name, type: "부서", href: "#/dept/" + d.id, icon: d.icon }));
       if (canAll) {

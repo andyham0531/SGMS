@@ -11,8 +11,13 @@
 
   function channelGroups() {
     const list = store.channelsForMe();
+    /* 학생에게는 「학생만 톡」이 「전체 톡」보다 위에 온다. 선생님에게는 학생만 톡이
+       아예 보이지 않는다(canSeeChannel). */
+    const alls = list.filter((c) => c.type === "all")
+      .slice()
+      .sort((a, b) => (b.studentsOnly ? 1 : 0) - (a.studentsOnly ? 1 : 0));
     return [
-      { label: "전체", items: list.filter((c) => c.type === "all") },
+      { label: "전체", items: alls },
       { label: "부서", items: list.filter((c) => c.type === "dept") },
       { label: "프로젝트 그룹", items: list.filter((c) => c.type === "group") },
       { label: "1:1 메시지", items: list.filter((c) => c.type === "dm") },
@@ -229,7 +234,7 @@
         ${nobody ? h`
           <div class="callout mt-16">${icon("userPlus")}<div>
             <b>승인된 다른 학생회 임원이 아직 없습니다.</b>
-            <div class="faint" style="margin-top:4px">선생님이나 임원이 가입해 승인되면 여기에서 1:1 대화와 그룹방을 만들 수 있어요. 그전에는 부서 채널과 전체 공지를 쓰면 돼요.</div>
+            <div class="faint" style="margin-top:4px">선생님이나 임원이 가입해 승인되면 여기에서 1:1 대화와 그룹방을 만들 수 있어요. 그전에는 부서 채널과 전체 톡을 쓰면 돼요.</div>
           </div></div>
           ${dmMode ? "" : h`
           <div class="field mt-12">

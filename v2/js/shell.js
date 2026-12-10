@@ -36,7 +36,7 @@
     { id: "teacher", label: "승인 · 결재", icon: "checkCircle", href: "#/teacher" },
     { id: "teacher-morning", label: "아침선도 벌점", icon: "sun", href: "#/teacher-morning" },
     { id: "teacher-lunch", label: "급식선도", icon: "meal", href: "#/teacher-lunch" },
-    { id: "messages", label: "메시지", icon: "chat", href: "#/messages/general" },
+    { id: "messages", label: "메시지", icon: "chat", href: "#/messages" },
   ];
 
   /* ── 상단 머리 ─────────────────────────────────────────
@@ -216,7 +216,7 @@
       <div class="nav-section">
         <div class="nav-section-label">워크스페이스</div>
         <a class="nav-item ${route.name === "council" ? "is-active" : ""}" href="#/council">${icon("layers")}<span class="nav-label">학생회 홈</span></a>
-        <a class="nav-item ${route.name === "messages" ? "is-active" : ""}" href="#/messages/general">${icon("chat")}<span class="nav-label">메시지</span>${unread ? h`<span class="nav-count accent">${unread}</span>` : ""}</a>
+        <a class="nav-item ${route.name === "messages" ? "is-active" : ""}" href="#/messages">${icon("chat")}<span class="nav-label">메시지</span>${unread ? h`<span class="nav-count accent">${unread}</span>` : ""}</a>
         <a class="nav-item ${route.name === "archive" ? "is-active" : ""}" href="#/archive">${icon("archive")}<span class="nav-label">아카이브</span></a>
       </div>
       <div class="nav-section">
@@ -265,7 +265,7 @@
         ${item("teacher", "승인 · 결재", "checkCircle", "#/teacher", pendingUsers + docWait, route.name === "teacher")}
         ${item("teacher-morning", "아침선도 벌점", "sun", "#/teacher-morning", dueRows, route.name === "teacher-morning")}
         ${item("teacher-lunch", "급식선도", "meal", "#/teacher-lunch", lunchDue, isLunch)}
-        ${item("messages", "메시지", "chat", "#/messages/general", unread, route.name === "messages")}
+        ${item("messages", "메시지", "chat", "#/messages", unread, route.name === "messages")}
       </div>
       <div class="nav-section">
         <div class="nav-section-label">학생 화면</div>
@@ -434,7 +434,7 @@
       const lunchDue = store.lunchList().filter((r) => Math.floor((r.count || 0) / 2) > 0).length;
       const items = [
         { id: "teacher-home", label: "홈", icon: "home", href: "#/teacher-home" },
-        { id: "messages", label: "메시지", icon: "chat", href: "#/messages/general", count: store.totalUnread() },
+        { id: "messages", label: "메시지", icon: "chat", href: "#/messages", count: store.totalUnread() },
         { id: "teacher", label: "승인·결재", icon: "checkCircle", href: "#/teacher", count: pendingUsers + docWait },
         { id: "teacher-morning", label: "아침 벌점", icon: "sun", href: "#/teacher-morning", count: dueRows },
         { id: "teacher-lunch", label: "급식선도", icon: "meal", href: "#/teacher-lunch", count: lunchDue },
@@ -455,7 +455,7 @@
        아카이브는 전체 메뉴(사이드바·드로어)의 공유 도구로 옮겼다. */
     const councilItems = [
       { id: "council", label: "홈", icon: "layers", href: "#/council" },
-      { id: "messages", label: "메시지", icon: "chat", href: "#/messages/general" },
+      { id: "messages", label: "메시지", icon: "chat", href: "#/messages" },
       myDept
         ? { id: myDept.id, label: "내 부서", icon: myDept.icon, href: "#/dept/" + myDept.id }
         : { id: "_hub", label: "내 부서", icon: "building", href: "#/dept" },

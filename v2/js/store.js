@@ -110,6 +110,9 @@
     return changed;
   }
 
+  /* 기본 메시지방 이름 — 학생에게는 「학생만 톡」이 「전체 톡」보다 위에 보인다. */
+  const CHANNEL_NAMES = { students: "학생만 톡", general: "전체 톡" };
+
   /* 기본 항목 중 빠진 것만 뒤에 붙인다 — 사용자가 고친 이름·설정은 그대로 둔다. */
   function fillMissing(list, base) {
     base.forEach((b) => {
@@ -558,13 +561,19 @@
       if (rosterName === signupName) return { state: "match", studentId: id, signupName, rosterName };
       return { state: "mismatch", studentId: id, signupName, rosterName };
     },
-    /* 부서 8개 · 기본 채널(전체 공지 + 부서 8)을 빠짐없이 채운다.
+    /* 부서 8개 · 기본 채널(학생만 톡 + 전체 톡 + 부서 8)을 빠짐없이 채운다.
        Firestore가 비었거나 일부만 있어도 앱은 늘 같은 틀로 동작한다. */
     ensureBase() {
       if (!Array.isArray(state.departments)) state.departments = BASE.departments.map((d) => Object.assign({}, d));
       else fillMissing(state.departments, BASE.departments);
       if (!Array.isArray(state.channels)) state.channels = [];
       fillMissing(state.channels, BASE.channels);
+      /* 기본 방 이름은 화면에서 늘 같아야 한다 — Firestore에 예전 이름(학생 전체방 ·
+         전체 공지)으로 저장된 문서가 있어도 읽어 들일 때 지금 이름으로 맞춘다(저장은 건드리지 않는다). */
+      state.channels.forEach((c) => {
+        if (!c || c.type !== "all") return;
+        if (CHANNEL_NAMES[c.id]) c.name = CHANNEL_NAMES[c.id];
+      });
       if (!state.messages || typeof state.messages !== "object") state.messages = {};
       if (!state.readAt || typeof state.readAt !== "object") state.readAt = {};
       return state.channels;
@@ -573,8 +582,8 @@
       this.ensureBase();
       return state.channels.find((c) => c.id === id) || null;
     },
-    /* 메시지방의 주인 — 학생은 “학생만 있는 방”, 선생님은 “학생·선생님 함께 방”.
-       그 방이 없으면 예전처럼 전체 공지 → 첫 채널 순으로 연다. */
+    /* 메시지방의 주인 — 학생은 「학생만 톡」, 선생님은 「전체 톡」.
+       그 방이 없으면 예전처럼 전체 톡 → 첫 채널 순으로 연다. */
     mainChannel() {
       this.ensureBase();
       const me = this.me();
