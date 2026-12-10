@@ -288,7 +288,7 @@
 
     return h`
       ${councilHero({ me, dept: myDept, isReadOnly, pendingCount })}
-      ${isReadOnly ? h`<div class="readonly-bar">${icon("lock")}<div>${st.meta.viewYear}학년도 기록을 읽기 전용으로 보고 있어요. 새 기록은 지금 학년도에서만 남길 수 있습니다.</div><button class="btn btn-secondary btn-sm" data-action="year-current">2026학년도로</button></div>` : ""}
+      ${isReadOnly ? h`<div class="readonly-bar">${icon("lock")}<div>${st.meta.viewYear}학년도 기록을 읽기 전용으로 보고 있어요. 새 기록은 지금 학년도에서만 남길 수 있습니다.</div><button class="btn btn-secondary btn-sm" data-action="year-current">${st.meta.currentYear}학년도로</button></div>` : ""}
 
       <div class="stack-16 council-shared">
           <a class="cq-btn is-meal is-wide is-hero" href="#/council/lunch">
@@ -520,8 +520,8 @@
         title: "결재함",
         sub: isExec
           ? "기획안 · 예산안 · 포스터 · 체육대회 보고서를 이 순서로 확인하고 검토 의견을 남깁니다."
-          : "기획부 기획안과 총무부 예산안을 확인하고 승인·피드백을 남깁니다.",
-        actions: h`<span class="badge badge-info">${store.isTeacher() ? "교사 계정" : isExec ? "회장단 · 관리자" : "관리자 미리보기"}</span>`,
+          : "부서에서 올린 기획안 · 예산안 · 포스터 · 체육 보고서를 확인하고 승인하거나 수정을 요청합니다.",
+        actions: h`<span class="badge badge-info">${store.isTeacher() ? "교사 계정" : isExec ? "회장단 · 관리자" : "부장단"}</span>`,
       })}
       <div class="tabs mt-20">
         ${tabDefs.map(([id, label, count]) => h`

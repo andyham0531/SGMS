@@ -313,7 +313,7 @@
         <a class="btn btn-secondary btn-sm" href="#/dept/exec/submissions">${icon("layers")} 전 부서 제출물</a>
       </div>
       ${pendingOther.length ? h`
-        <div class="callout mb-16">${icon("info")}<div>기획서 외에 <b>체육 보고서 · 포스터 · 예산 보고서 ${pendingOther.length}건</b>이 검토를 기다리고 있어요. <a class="sec-link" href="#/dept/exec/submissions">전 부서 제출물에서 보기</a></div></div>` : ""}
+        <div class="callout mb-16">${icon("info")}<div>기획서 외에 <b>체육 보고서 · 포스터 · 예산안 ${pendingOther.length}건</b>이 검토를 기다리고 있어요. <a class="sec-link" href="#/dept/exec/submissions">전 부서 제출물에서 보기</a></div></div>` : ""}
       <section class="card">
         <div class="card-head"><h2 class="section-title">검토 대기</h2><span class="badge ${submitted.length ? "badge-info" : "badge-neutral"}">${submitted.length}건</span></div>
         <div class="card-body" style="padding-top:6px">

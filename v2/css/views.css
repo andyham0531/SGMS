@@ -745,6 +745,10 @@ a.channel-card:hover { border-color: var(--brand-300); box-shadow: var(--shadow-
 .rail-item svg { width: 14px; height: 14px; color: var(--gray-40); flex: none; }
 .rail-item.done { color: var(--ink-2); }
 .rail-item.done svg { color: var(--ok); }
+/* 연결 항목 중 바로 실행하는 버튼(기획안 → 예산안 만들기) */
+.rail-item.rail-btn { width: 100%; text-align: left; background: none; border: 0; padding: 2px 0; cursor: pointer; color: var(--brand-700); font: inherit; font-size: 12px; }
+.rail-item.rail-btn:hover { text-decoration: underline; }
+.rail-item.rail-btn svg { color: var(--brand-600); }
 
 /* ============================================================
    체육부

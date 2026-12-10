@@ -160,10 +160,10 @@
     if (!me) {
       return h`
         <div class="sidebar-user">
-          <div class="user-btn" style="cursor:default">
+          <a class="user-btn" href="#/login" aria-label="로그인">
             <span class="avatar" style="background:var(--surface-3);color:var(--gray-70)">${icon("user")}</span>
             <span class="user-meta"><span class="user-name">게스트</span><span class="user-role">로그인하고 내 기록까지 보기</span></span>
-          </div>
+          </a>
         </div>`;
     }
     const dept = store.deptOf(me);

@@ -327,7 +327,7 @@
           </div>
           <div class="field">
             <label class="label" for="srTeacher">담당교사</label>
-            <input class="input" id="srTeacher" data-sr="teacher" value="${rep.teacher || ""}" placeholder="예: 김민수">
+            <input class="input" id="srTeacher" data-sr="teacher" value="${rep.teacher || ""}" placeholder="담당 선생님 성함">
           </div>
 
           <div class="sec-head mt-16"><h2 style="font-size:13px">진행 순서</h2>

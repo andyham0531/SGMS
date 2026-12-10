@@ -516,7 +516,9 @@
     const c = Number(cls) || 3;
     try {
       const { days, capped } = await api.timetable(ymdOf(mondayOf(new Date())), g, c);
-      st.state.timetable = { className: `${g}학년 ${c}반`, days, capped: !!capped };
+      /* at — 이 학급 시간표를 마지막으로 확인한 시각. 자료가 비어 있을 때
+         화면이 “불러오는 중”에 머물지 않고 “아직 없어요”로 끝낼 수 있게 한다. */
+      st.state.timetable = { className: `${g}학년 ${c}반`, days, capped: !!capped, at: new Date().toISOString() };
       if (!silent && S.ui) {
         S.ui.toast(days.length ? `${g}학년 ${c}반 시간표를 나이스에서 가져왔어요` : "이번 주 시간표가 아직 없어요", days.length ? "ok" : "warn");
       }

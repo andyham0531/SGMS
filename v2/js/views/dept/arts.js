@@ -154,6 +154,8 @@
           <div class="ps-actions">
             <button class="btn btn-secondary btn-sm" data-action="poster-download" data-arg="${p.id}">${icon("download")} 내려받기</button>
             ${p.status === "draft" && editable ? h`<button class="btn btn-sm" data-action="poster-submit" data-arg="${p.id}">${icon("send")} 승인 요청</button>` : ""}
+            ${(p.status === "approved" || p.status === "final") && (store.isCouncilMember() || store.isTeacher())
+              ? h`<button class="btn btn-sm" data-action="poster-to-notice" data-arg="${p.id}">${icon("megaphone")} 공지로 올리기</button>` : ""}
             ${canReview ? h`
               <button class="btn btn-sm" data-action="poster-review" data-arg="${p.id}|ok">${icon("check")} 승인</button>
               <button class="btn btn-secondary btn-sm" data-action="poster-review" data-arg="${p.id}|no">반려</button>` : ""}

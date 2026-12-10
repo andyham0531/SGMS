@@ -39,12 +39,12 @@
       { id: "calendar", label: "콘텐츠 캘린더", desc: "이번 달 게시 계획과 게시 요청", icon: "calendar" },
     ],
     budget: [
-      { id: "workspace", label: "물품 주문 보고서 · 예산 작성", desc: "기획안에 연결해 주문서와 예산을 한 화면에서", icon: "wallet" },
+      { id: "workspace", label: "물품 주문 보고서 · 예산 작성", desc: "기획안에 연결해 주문서와 예산을 한 화면에서 작성", icon: "wallet" },
       { id: "summary", label: "예산 합산 · 집행 현황", desc: "모든 행사 예산을 합쳐 총 예산과 잔액 보기", icon: "chart" },
       { id: "expenses", label: "집행 내역", desc: "예산안에 담긴 품목별 지출 기록을 보고 CSV로 내보내기", icon: "list" },
     ],
     arts: [
-      { id: "posters", label: "포스터 업로드 · 승인 요청", desc: "시안을 올리고 부장단·선생님께 승인 요청", icon: "palette" },
+      { id: "posters", label: "포스터 업로드 · 승인 요청", desc: "시안을 올리고 선생님께 승인 요청", icon: "palette" },
       { id: "minutes", label: "회의록 작성", desc: "회의 날짜·참석자·안건·결정 사항 기록", icon: "file" },
     ],
     planning: [
@@ -259,7 +259,7 @@
     if (!tool) {
       return h`
         ${deptHero(dept, { readOnly, editable })}
-        ${readOnly ? h`<div class="readonly-bar">${icon("lock")}<div>${store.state.meta.viewYear}학년도 기록을 읽기 전용으로 보고 있어요. 새 기록은 지금 학년도에서만 남길 수 있습니다.</div><button class="btn btn-secondary btn-sm" data-action="year-current">2026학년도로</button></div>` : ""}
+        ${readOnly ? h`<div class="readonly-bar">${icon("lock")}<div>${store.state.meta.viewYear}학년도 기록을 읽기 전용으로 보고 있어요. 새 기록은 지금 학년도에서만 남길 수 있습니다.</div><button class="btn btn-secondary btn-sm" data-action="year-current">${store.state.meta.currentYear}학년도로</button></div>` : ""}
         ${module && module.hub ? module.hub(editable, dept) : h`
           <div class="tool-hub-head">
             <h2>부서 도구</h2>
@@ -284,7 +284,7 @@
 
     return h`
       ${toolHead(dept, toolDef, doc ? doc.back : "")}
-      ${readOnly ? h`<div class="readonly-bar">${icon("lock")}<div>${store.state.meta.viewYear}학년도 기록을 읽기 전용으로 보고 있어요. 새 기록은 지금 학년도에서만 남길 수 있습니다.</div><button class="btn btn-secondary btn-sm" data-action="year-current">2026학년도로</button></div>` : ""}
+      ${readOnly ? h`<div class="readonly-bar">${icon("lock")}<div>${store.state.meta.viewYear}학년도 기록을 읽기 전용으로 보고 있어요. 새 기록은 지금 학년도에서만 남길 수 있습니다.</div><button class="btn btn-secondary btn-sm" data-action="year-current">${store.state.meta.currentYear}학년도로</button></div>` : ""}
       <div class="dept-body">
         ${module ? module.render(moduleTab, dept, { editable, tool }) : UI.empty("layers", "준비 중인 화면입니다")}
       </div>

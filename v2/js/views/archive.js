@@ -51,7 +51,7 @@
           <button class="btn btn-secondary btn-sm" data-action="archive-upload">${icon("upload")} 자료 올리기</button>`,
       })}
 
-      ${yearReadOnly ? h`<div class="readonly-bar">${icon("lock")}<div>${f.year}학년도 기록은 읽기 전용 아카이브입니다. 새 자료는 2026학년도에만 올릴 수 있어요.</div></div>` : ""}
+      ${yearReadOnly ? h`<div class="readonly-bar">${icon("lock")}<div>${f.year}학년도 기록은 읽기 전용 아카이브입니다. 새 자료는 지금 학년도(${store.state.meta.currentYear}학년도)에만 올릴 수 있어요.</div></div>` : ""}
 
       <div class="split-side">
         <div class="stack-16">

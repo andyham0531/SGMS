@@ -648,6 +648,12 @@
       Object.keys(appState).forEach((k) => delete appState[k]);
       Object.assign(appState, blank);
       if (S.store && S.store.rememberMe) S.store.rememberMe(null);
+      /* 로그인하지 않아도 보이는 공개 정보(공지·학사일정·급식·학교 안내·채널)는 그대로 읽는다.
+         보안 규칙도 이 컬렉션들만 읽기 공개라, 게스트 화면이 “아직 올라온 공지가 없어요”로
+         비어 보이던 문제가 없어진다. 승인·로그인이 필요한 항목은 canRead 가 막는다. */
+      const publicEntries = SCHEMA.filter((e) => e.need === "public");
+      await Promise.all(publicEntries.map((e) => loadEntry(e)));
+      publicEntries.forEach((e) => subscribeEntry(e));
       scheduleRefresh();
       return;
     }

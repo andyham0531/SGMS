@@ -209,6 +209,10 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
         const owner = store.user(p.ownerId);
         const dept = store.dept(p.deptId) || store.dept("planning");
         const budget = p.linked?.budgetEventId ? store.budgetEvent(p.linked.budgetEventId) : null;
+        /* 총무부가 이 기획안에 붙인 예산안(물품 주문 보고서) — 예산안 쪽에서 기획안을 고르면
+           기획안 화면에도 “예산 미연결”이 아니라 그 예산안이 보여야 한다. */
+        const linkedOrder = (store.orderReports() || []).filter((r) => r.proposalId === p.id).slice(-1)[0] || null;
+        const linkedOrderTotal = linkedOrder ? store.orderReportTotal(linkedOrder) : 0;
         const poster = p.linked?.posterId ? store.poster(p.linked.posterId) : null;
         const locked = !editable || p.status === "approved";
         const idx = stepIndex(p);
@@ -242,7 +246,7 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
             </div>
             <div class="field">
               <label class="label" for="pfTeacher">담당교사</label>
-              <input class="input" id="pfTeacher" data-pf="teacher" value="${p.teacher || ""}" placeholder="예: 김민수">
+              <input class="input" id="pfTeacher" data-pf="teacher" value="${p.teacher || ""}" placeholder="담당 선생님 성함">
             </div>
             <div class="field">
               <label class="label" for="pfPurpose">시행목적</label>
@@ -311,9 +315,15 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
 
           <div class="grid grid-2 mt-16 pform-extra">
             <section class="card card-pad">
-              <div class="sec-head"><h2 style="font-size:13px">연결된 항목</h2><span class="badge badge-neutral">${[budget, poster, p.linked?.postId].filter(Boolean).length}개</span></div>
+              <div class="sec-head"><h2 style="font-size:13px">연결된 항목</h2><span class="badge badge-neutral">${[budget || linkedOrder, poster, p.linked?.postId].filter(Boolean).length}개</span></div>
               <div class="rail-list mt-8">
-                ${budget ? h`<a class="rail-item done" href="#/dept/budget/workspace">${icon("wallet")} ${budget.name} 예산</a>` : h`<div class="rail-item">${icon("wallet")} 예산 미연결</div>`}
+                ${budget
+                  ? h`<a class="rail-item done" href="#/dept/budget/workspace">${icon("wallet")} ${budget.name} 예산</a>`
+                  : linkedOrder
+                    ? h`<a class="rail-item done" href="#/dept/budget/${linkedOrder.id}">${icon("wallet")} ${store.orderTitle(linkedOrder)} 예산안 · ${U.won(linkedOrderTotal)}원</a>`
+                    : store.canEdit("budget")
+                      ? h`<button type="button" class="rail-item rail-btn" data-action="proposal-make-budget" data-arg="${p.id}">${icon("wallet")} 이 기획안으로 예산안 만들기</button>`
+                      : h`<div class="rail-item">${icon("wallet")} 예산 미연결</div>`}
                 ${poster ? h`<a class="rail-item done" href="#/dept/arts/posters">${icon("palette")} ${poster.title}</a>` : h`<div class="rail-item">${icon("palette")} 포스터 미요청</div>`}
                 ${p.linked?.postId ? h`<a class="rail-item done" href="#/dept/promo">${icon("megaphone")} 홍보 게시 예약</a>` : h`<div class="rail-item">${icon("megaphone")} 홍보 미연결</div>`}
               </div>

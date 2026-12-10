@@ -64,7 +64,9 @@
     if (!me) return "";
     if (me === "pending") return S.views.pendingScreen();
 
-    const pendingUsers = store.pendingUsers().length;
+    /* 가입 신청 — 신규 대기 + 거부 뒤 다시 낸 재신청을 함께 센다.
+       사이드바·관리자 콘솔 「승인 대기」 배지와 같은 수(reviewQueueCount)를 쓴다. */
+    const pendingUsers = store.reviewQueueCount();
     const docs = docWaitCount();
     const waitTotal = pendingUsers + docs.total;
 

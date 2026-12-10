@@ -402,13 +402,16 @@
      시간표
      ============================================================ */
   S.views.timetable = function () {
-    const tt = store.state.timetable;
+    const tt = Object.assign({ className: "", days: [] }, store.state.timetable || {});
     const todayYmd = U.ymd(new Date());
     const nowIdx = currentPeriodIndex();
     const pref = store.timetablePref();
     const days = Array.isArray(tt.days) ? tt.days : [];
     /* 지금 자료가 고른 학급 것인지 — 아니면 동기화가 끝날 때까지 기다린다 */
     const loaded = days.length > 0 && store.isDemoTimetable();
+    /* 이 학급 시간표를 한 번 확인했는데 자료가 비어 있는 경우 — 계속 “불러오는 중”에
+       머물지 않고 “아직 없어요”로 끝낸다(나이스에 학급 시간표가 없는 학급). */
+    const checkedEmpty = !loaded && store.isDemoTimetable() && !!tt.at;
     const prefLabel = store.classLabel(pref);
     const gradePills = [1, 2, 3].map((g) => h`
       <button class="num-pill ${pref.grade === g ? "is-active" : ""}" data-action="tt-grade" data-arg="${g}" aria-pressed="${pref.grade === g ? "true" : "false"}">${g}</button>`);
@@ -463,9 +466,13 @@
             ${tt.capped ? h`<p class="ttg-note">${icon("info")} 학교 시간표에 아직 올라오지 않은 교시가 있어 비어 보일 수 있어요.</p>` : ""}
           </div>` : h`
           <section class="card card-pad">
-            ${UI.empty("grid", `${prefLabel} 시간표를 불러오는 중이에요`,
-              "잠시 뒤에도 그대로면 ‘새로 고침’을 눌러 주세요.",
-              `<button class="btn" data-action="tt-sync">새로 고침</button>`)}
+            ${checkedEmpty
+              ? UI.empty("grid", `${prefLabel} 시간표가 아직 없어요`,
+                  `나이스에 ${prefLabel} 시간표가 올라오면 이 화면에 자동으로 채워집니다. 다른 학년·반을 골라 볼 수도 있어요.`,
+                  `<button class="btn btn-secondary" data-action="tt-sync">새로 고침</button>`)
+              : UI.empty("grid", `${prefLabel} 시간표를 불러오는 중이에요`,
+                  "잠시 뒤에도 그대로면 ‘새로 고침’을 눌러 주세요.",
+                  `<button class="btn" data-action="tt-sync">새로 고침</button>`)}
           </section>`}
       </div>`;
   };
@@ -771,7 +778,7 @@
       ${store.canManageUmbrella() ? umbRemindCard() : ""}
 
       <div class="sec-head mt-24">
-        <div><h2>우산 보관함</h2><div class="sec-sub">대여 중·연체된 우산만 표시하고, 누가 빌렸는지는 보여 주지 않아요.</div></div>
+        <div><h2>우산 보관함</h2><div class="sec-sub">번호마다 지금 빌릴 수 있는지 보여 주고, 누가 빌렸는지는 보여 주지 않아요.</div></div>
         <span class="badge badge-neutral">총 ${stats.total}개</span>
       </div>
       <div class="card card-pad">
@@ -905,7 +912,7 @@
                 </details>`)}
             </div>
           </section>` : ""}
-          ${open.length ? h`<div class="callout callout-muted">${icon("clock")}<div>지금 <b>${open.length}건</b>을 확인하고 있어요.</div></div>` : ""}
+          ${open.length ? h`<div class="callout callout-muted">${icon("clock")}<div>인권부가 지금 <b>${open.length}건</b>의 질문을 확인하고 있어요.</div></div>` : ""}
         </div>
       </div>
     `;
@@ -936,7 +943,7 @@
       ${UI.pageHead({
         eyebrow: "학생 서비스",
         title: "내 벌점 조회",
-        sub: "학번과 이름이 일치할 때만 본인 기록이 보입니다.",
+        sub: "로그인한 계정의 기록을 바로 보여 드려요. 선도부·선생님은 학번으로 다른 학생도 조회합니다.",
         actions: h`<button class="btn btn-secondary btn-sm" data-action="student-profile">${icon("user")} 내 정보 변경</button>`,
       })}
       <div class="split-side">
@@ -956,7 +963,9 @@
           <button class="btn btn-block" data-action="record-lookup">조회하기</button>
           <p class="faint" style="font-size:11.5px;margin-top:8px;line-height:1.55">${staff
             ? "선도부·선생님은 학번을 바꿔 조회할 수 있어요."
-            : `로그인한 계정(${me.studentId}) 기록이에요.`} 이름은 <b>${result ? result.name : own ? own.name : "—"}</b>으로 표시돼요.</p>
+            : `로그인한 계정(${me.studentId}) 기록이에요.`} ${(!staff && me && result && String(me.name || "").trim() && String(me.name).trim() !== String(result.name || "").trim())
+              ? h`계정 이름은 <b>${me.name}</b>이고, 기록에는 명렬표 이름 <b>${result.name}</b>으로 나와요. 이름이 다르면 선도부에 알려 주세요.`
+              : h`이름은 <b>${result ? result.name : own ? own.name : "—"}</b>으로 표시돼요.`}</p>
           <div class="callout callout-muted mt-16">${icon("lock")}<div>다른 학생의 기록은 보이지 않아요. 선도부와 선생님만 확인합니다.</div></div>`}
         </section>
 
@@ -1222,7 +1231,9 @@
         <span class="sso-ic">${icon("school")}</span>
         <div class="sso-body">
           <div class="sso-title">출처 · ${site.name || "서울미술고등학교"}</div>
-          <p>${verified ? verified + "에 " : ""}학교 홈페이지 게시판에서 확인한 가정통신문과 수상 소식이에요. 원문과 첨부파일은 학교 홈페이지에서 볼 수 있어요.</p>
+          <p>${letters.length || awards.length
+            ? (verified ? verified + "에 " : "") + "학교 홈페이지 게시판에서 확인한 가정통신문과 수상 소식이에요. 원문과 첨부파일은 학교 홈페이지에서 볼 수 있어요."
+            : "지금은 앱에서 확인된 새 소식이 없어요. 아래 게시판에서 바로 볼 수 있어요."}</p>
         </div>
       </div>
       <div class="row gap-8 mt-12" style="flex-wrap:wrap">

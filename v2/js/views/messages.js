@@ -135,7 +135,6 @@
                     ? `${partner?.position || "학생회"} · 둘만 보는 대화예요.`
                     : `프로젝트 그룹방 · ${members.map((u) => u.name).join(" · ")}`}</p>
             </div>
-            ${ch.type === "all" ? h`<div class="msg-pinned">${icon("pin")} 12월 8일 16:30 정기회의 · 부서별 진행 상황 준비</div>` : ""}
             ${messages.length ? messages.map((m) => {
               const u = store.user(m.userId);
               const d = new Date(m.at);

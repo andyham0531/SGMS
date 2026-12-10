@@ -669,11 +669,13 @@
   };
   A["year-menu"] = (arg, el) => {
     const y = store.state.meta.viewYear;
+    /* 학년도 목록은 해가 바뀌어도 그대로 쓰도록 지금 학년도 기준으로 만든다. */
+    const thisYear = store.state.meta.currentYear || new Date().getFullYear();
     UI.menu(el, [
       { label: "학년도" },
-      { text: "2027학년도 · 준비 중", action: "year-future", icon: "calendar" },
-      ...[2026, 2025, 2024].map((year) => ({
-        text: year + "학년도" + (year < 2026 ? " · 아카이브" : ""),
+      { text: `${thisYear + 1}학년도 · 자료 없음`, action: "year-future", icon: "calendar" },
+      ...[thisYear, thisYear - 1, thisYear - 2].map((year) => ({
+        text: year + "학년도" + (year < thisYear ? " · 아카이브" : ""),
         action: "year-set",
         arg: String(year),
         icon: year === y ? "check" : "calendar",
@@ -683,18 +685,20 @@
   };
   A["year-future"] = () => {
     UI.closeMenu();
-    UI.toast("2027학년도는 시험 후 학년도 전환에서 열립니다.");
+    UI.toast(`${new Date().getFullYear() + 1}학년도 기록은 아직 없어요. 학년도가 바뀌면 새 기록이 여기에 쌓입니다.`);
   };
   A["year-set"] = (arg) => {
     UI.closeMenu();
+    const thisYear = store.state.meta.currentYear || new Date().getFullYear();
     store.setYear(Number(arg));
-    UI.toast(Number(arg) < 2026 ? `${arg}학년도 아카이브를 보고 있어요` : "2026학년도로 돌아왔어요");
+    UI.toast(Number(arg) < thisYear ? `${arg}학년도 아카이브를 보고 있어요` : `${arg}학년도로 돌아왔어요`);
     S.app.refresh();
   };
   A["year-current"] = () => {
-    store.setYear(store.state.meta.currentYear);
+    const thisYear = store.state.meta.currentYear || new Date().getFullYear();
+    store.setYear(thisYear);
     S.app.refresh();
-    UI.toast("2026학년도로 돌아왔어요");
+    UI.toast(`${thisYear}학년도로 돌아왔어요`);
   };
 
   /* ── 네비게이션 탭 ───────────────────────────────────── */
@@ -947,7 +951,7 @@
     store.submitPoster(p.id);
     pushSubmitted("poster", p);
     S.ui.posterDraft = null;
-    UI.toast("포스터를 승인 요청했어요 · 부장단·선생님 승인 큐에 올라갑니다");
+    UI.toast("포스터를 승인 요청했어요 · 선생님 승인 큐에 올라갑니다");
     S.app.refresh();
   };
   A["poster-submit"] = (arg) => {
@@ -1408,6 +1412,7 @@
       }
       const t = store.approve(arg, { verifyOnly: true });
       if (!t) return UI.toast("승인하지 못했어요. 권한을 확인해 주세요.", "warn");
+      notifyApproved(t, true);
       UI.closeAll();
       S.app.refresh();
       UI.toast(`${t.name} 선생님 가입을 승인했어요`);
@@ -1437,6 +1442,7 @@
           confirmLabel: "일반 학생으로 승인",
           onConfirm() {
             const u = store.approve(arg, { verifyOnly: true });
+            notifyApproved(u, false);
             UI.closeAll();
             S.app.refresh();
             UI.toast(`${u.name}님을 일반 학생으로 승인했어요 (부서 미배정)`);
@@ -1445,6 +1451,7 @@
         return;
       }
       const u = store.approve(arg, { verifyOnly: true });
+      notifyApproved(u, false);
       UI.closeAll();
       S.app.refresh();
       UI.toast(`${u.name}님을 일반 학생으로 승인하고 사진을 삭제했어요`);
@@ -1461,6 +1468,20 @@
     if (input && !input.value) input.value = name;
     setLookup(U.byId("suLookup"), true, `${name} · 명렬표에서 확인했어요`);
   };
+  /* 가입 승인 알림 — 거부 알림(pushToUsers "🔴 [가입 거절]")과 짝을 이룬다.
+     승인된 학생·선생님은 대기 화면에 머물러 있으므로 바로 알려 준다. */
+  function notifyApproved(u, isTeacher) {
+    if (!u || !u.id) return;
+    pushToUsers([u.id], {
+      title: "✅ [가입 승인]",
+      body: isTeacher
+        ? "선생님 계정이 승인됐어요. 결재함과 선도 벌점 화면을 쓸 수 있습니다."
+        : "재학생 인증이 끝났어요. 우산 대여·인권 Ask·커뮤니티를 이제 쓸 수 있습니다.",
+      url: S.push && S.push.appUrl ? S.push.appUrl("/home") : null,
+      tag: "sgms-signup-result",
+    });
+  }
+
   /* ── 회원가입 · 로그인 제출 ───────────────────────────── */
   function captureSignupDraft() {
     const d = S.ui.signupDraft || {};
@@ -1762,26 +1783,26 @@
   A["notice-view"] = (arg) => S.views.noticeModal(arg);
 
   /* ── 공지 작성 (학생회 · 선생님 전용) ─────────────────── */
-  A["notice-compose"] = () => {
-    if (!(store.isCouncilMember() || store.isTeacher())) {
-      return UI.toast("공지 작성은 학생회 임원과 선생님만 할 수 있어요", "warn");
-    }
+  /* 공지 작성 창 — 포스터에서 넘어올 때는 제목·본문·사진을 미리 채운다. */
+  function openNoticeCompose(prefill = {}) {
     const depts = store.state.departments;
-    S.notice.reset("nc", []);
+    S.notice.reset("nc", prefill.images || []);
     UI.modal({
-      title: "공지 작성",
-      desc: "올리면 공지사항 맨 위에 나타나고, 중요로 표시하면 학생 홈 배너에도 먼저 보입니다.",
+      title: prefill.fromPoster ? "포스터를 공지로 올리기" : "공지 작성",
+      desc: prefill.fromPoster
+        ? "승인된 포스터를 공지사항에 함께 올립니다. 문구를 다듬고 올려 주세요."
+        : "올리면 공지사항 맨 위에 나타나고, 중요로 표시하면 학생 홈 배너에도 먼저 보입니다.",
       body: h`
         <div class="field">
           <label class="label" for="ncTitle">제목</label>
-          <input class="input" id="ncTitle" maxlength="60" placeholder="예: 12월 학생회 정기회의 안내" autocomplete="off">
+          <input class="input" id="ncTitle" maxlength="60" placeholder="예: 12월 학생회 정기회의 안내" autocomplete="off" value="${prefill.title || ""}">
         </div>
         <div class="field-row">
           <div class="field">
             <label class="label" for="ncDept">카테고리 · 부서</label>
             <select class="select" id="ncDept">
-              <option value="">학생회 공통</option>
-              ${depts.map((d) => h`<option value="${d.id}">${d.name}</option>`)}
+              <option value="" ${prefill.deptId ? "" : "selected"}>학생회 공통</option>
+              ${depts.map((d) => h`<option value="${d.id}" ${prefill.deptId === d.id ? "selected" : ""}>${d.name}</option>`)}
             </select>
           </div>
           <div class="field">
@@ -1795,10 +1816,30 @@
         </div>
         <div class="field">
           <label class="label" for="ncBody">내용</label>
-          <textarea class="textarea" id="ncBody" style="min-height:150px" placeholder="날짜 · 장소 · 준비할 것을 한 줄씩 적어 주세요."></textarea>
+          <textarea class="textarea" id="ncBody" style="min-height:150px" placeholder="날짜 · 장소 · 준비할 것을 한 줄씩 적어 주세요.">${prefill.body || ""}</textarea>
         </div>
         ${S.notice.field("nc")}`,
       footer: `<button class="btn btn-secondary" data-modal-close="1">취소</button><button class="btn" data-action="notice-create">올리기</button>`,
+    });
+  }
+  A["notice-compose"] = () => {
+    if (!(store.isCouncilMember() || store.isTeacher())) {
+      return UI.toast("공지 작성은 학생회 임원과 선생님만 할 수 있어요", "warn");
+    }
+    openNoticeCompose();
+  };
+  /* 승인된 포스터 → 공지사항 (홍보부·문예부·회장단·선생님이 이어서 올린다) */
+  A["poster-to-notice"] = (arg) => {
+    const p = store.poster(arg);
+    if (!p) return UI.toast("포스터를 찾을 수 없어요", "warn");
+    if (!(store.isCouncilMember() || store.isTeacher())) return UI.toast("공지 작성은 학생회 임원과 선생님만 할 수 있어요", "warn");
+    if (!(p.status === "approved" || p.status === "final")) return UI.toast("선생님 승인이 끝난 포스터만 공지로 올릴 수 있어요", "warn");
+    openNoticeCompose({
+      fromPoster: true,
+      title: p.title || "",
+      body: [p.event, p.note].filter((x) => String(x || "").trim()).join("\n"),
+      deptId: "arts",
+      images: p.image ? [p.image] : [],
     });
   };
   A["notice-pin-toggle"] = (arg, el) => {
@@ -2049,16 +2090,16 @@
       body: h`
         <p style="font-size:13px;line-height:1.7;color:var(--ink-2)">${e.desc || "상세 내용이 없습니다."}</p>
         <div class="mt-12">${UI.kv("구분", e.category)}${UI.kv("D-day", U.dday(e.start))}</div>
-        <div class="callout mt-12">${icon("info")}<div>학사일정은 NEIS 학사일정 API로 자동 갱신될 예정입니다.</div></div>`,
+        <div class="callout mt-12">${icon("info")}<div>${String(e.source) === "neis" ? "나이스 학사일정에서 자동으로 받아 온 일정이에요. 학교에서 일정을 고치면 다음에 열 때 반영됩니다." : "직접 등록한 일정이에요. 학교 일정은 학사일정 메뉴에서 관리합니다."}</div></div>`,
       footer: `<button class="btn btn-secondary" data-modal-close="1">닫기</button><a class="btn" href="#/calendar" data-modal-close="1">달력에서 보기</a>`,
     });
   };
   A["timetable-info"] = () => {
     UI.modal({
       title: "시간표 안내",
-      desc: "컴시간 알리미 연동 준비 중",
-      body: h`<p style="font-size:13px;line-height:1.7;color:var(--ink-2)">학급 시간표는 선생님들이 쓰는 <b>컴시간 알리미</b>에서 받아오도록 연결할 예정입니다. 연동이 끝나면 고른 학년·반 시간표가 자동으로 채워집니다.</p>
-        <div class="callout mt-12">${icon("info")}<div>그전까지 시간표 화면은 비어 있고, 급식·학사일정은 NEIS 연동 후 자동으로 채워집니다.</div></div>`,
+      desc: "나이스 학급 시간표에서 받아 와요",
+      body: h`<p style="font-size:13px;line-height:1.7;color:var(--ink-2)">학년·반을 고르면 <b>나이스 학급 시간표</b>를 그대로 받아 보여 줍니다. 학교에서 시간표를 올리면 다음에 열 때 자동으로 채워집니다.</p>
+        <div class="callout mt-12">${icon("info")}<div>나이스에 아직 올라오지 않은 학급은 “아직 없어요”로 표시되고, 새로 고침으로 다시 확인할 수 있어요.</div></div>`,
       footer: `<button class="btn btn-secondary" data-modal-close="1">닫기</button>`,
     });
   };
@@ -2570,7 +2611,6 @@
   };
 
   /* ── 급식선도 기록 (원본 SGMS lunch.html 그대로) ─────── */
-  const LUNCH_DELETE_PW = "0531"; /* 원본 lunch.html과 같은 전체 삭제 비밀번호 */
   A["lunch-register"] = async () => {
     const id = (U.byId("luId")?.value || "").trim();
     const name = (U.byId("luName")?.value || "").trim();
@@ -2638,13 +2678,15 @@
     UI.toast(`${res.name} · 벌점 ${res.penalty}점을 부여했어요${res.remain ? ` (남은 ${res.remain}회)` : ""}${pushNote(pushed)}`);
   };
   A["lunch-clear"] = () => {
+    const rows = store.lunchList();
     UI.modal({
       title: "급식선도 목록 전체 삭제",
-      desc: "원본 화면과 같이 비밀번호가 필요합니다. 이 작업은 되돌릴 수 없어요.",
+      desc: "이번 학년도에 쌓인 누적 횟수를 모두 지웁니다. 되돌릴 수 없어요.",
       body: h`
-        <div class="field">
-          <label class="label" for="luPw">비밀번호</label>
-          <input class="input" id="luPw" type="password" inputmode="numeric" placeholder="비밀번호" autocomplete="off">
+        <div class="callout">${icon("alert")}<div>학생 ${rows.length}명의 누적 횟수${rows.length ? ` (${rows.reduce((n, r) => n + (Number(r.count) || 0), 0)}회)` : ""}가 사라집니다. 지우기 전에 선생님께 부여할 벌점이 남아 있지 않은지 확인해 주세요.</div></div>
+        <div class="field mt-12">
+          <label class="label" for="luPw">확인을 위해 <b>전체 삭제</b>라고 적어 주세요</label>
+          <input class="input" id="luPw" placeholder="전체 삭제" autocomplete="off">
         </div>`,
       footer: h`
         <button class="btn btn-secondary" data-modal-close="1">취소</button>
@@ -2652,8 +2694,8 @@
     });
   };
   A["lunch-clear-confirm"] = () => {
-    const pw = (U.byId("luPw")?.value || "").trim();
-    if (pw !== LUNCH_DELETE_PW) return UI.toast("비밀번호가 틀렸습니다.", "warn");
+    const typed = (U.byId("luPw")?.value || "").replace(/\s+/g, "");
+    if (typed !== "전체삭제") return UI.toast("확인 문구가 달라요. ‘전체 삭제’라고 적어 주세요.", "warn");
     store.lunchClear();
     S.ui.lunchSel = null;
     UI.closeModal();
@@ -2685,7 +2727,29 @@
     S.app.refresh();
     UI.toast("콘텐츠를 추가했어요");
   };
-  A["promo-add-video"] = () => UI.toast("영상 추가는 실제 배포에서 동작합니다.");
+  A["promo-add-video"] = () => {
+    UI.modal({
+      title: "영상 추가",
+      desc: "기획 단계에 새 영상을 넣고, 단계마다 ‘다음 단계로’를 눌러 진행합니다.",
+      body: h`
+        <div class="field"><label class="label" for="vdTitle">제목</label><input class="input" id="vdTitle" placeholder="예: 체육제 하이라이트"></div>
+        <div class="field"><label class="label" for="vdDue">마감일</label><input class="input" id="vdDue" type="date" value="${U.ymd(U.day(7))}"></div>`,
+      footer: `<button class="btn btn-secondary" data-modal-close="1">취소</button><button class="btn" data-action="promo-video-save">추가</button>`,
+    });
+  };
+  A["promo-video-save"] = () => {
+    const title = (U.byId("vdTitle")?.value || "").trim();
+    if (!title) return UI.toast("영상 제목을 적어 주세요", "warn");
+    const video = store.addVideo({ title, due: U.byId("vdDue")?.value });
+    UI.closeModal();
+    S.app.refresh();
+    UI.toast(video ? "영상을 추가했어요" : "영상을 추가하지 못했어요", video ? undefined : "warn");
+  };
+  A["promo-video-del"] = (arg) => {
+    const ok = store.removeVideo(arg);
+    S.app.refresh();
+    UI.toast(ok ? "영상을 지웠어요" : "영상을 지우지 못했어요", ok ? undefined : "warn");
+  };
   A["promo-post-del"] = (arg) => {
     const post = (store.state.promo?.posts || []).find((p) => p.id === arg);
     if (!post) return;
@@ -3138,6 +3202,23 @@
         S.app.refresh();
       },
     });
+  };
+  /* 기획안 → 예산안: 기획안 화면에서 바로 예산안(물품 주문 보고서)을 만들어 연결한다.
+     예산을 다루는 부서(총무부)와 회장단·부장단·선생님만 만들 수 있다. */
+  A["proposal-make-budget"] = (arg) => {
+    const p = store.proposal(arg);
+    if (!p) return;
+    if (!store.canEdit("budget")) return UI.toast("예산안은 총무부와 부장단·선생님이 만들 수 있어요", "warn");
+    const existing = (store.orderReports() || []).filter((r) => r.proposalId === p.id).slice(-1)[0];
+    if (existing) {
+      S.router.go("dept/budget/" + existing.id);
+      return UI.toast("이미 연결된 예산안이 있어 그 예산안을 열었어요");
+    }
+    const rep = store.addOrderReport(p.title || "새 행사");
+    store.linkOrderProposal(rep.id, p.id);
+    S.router.go("dept/budget/" + rep.id);
+    S.app.refresh();
+    UI.toast("예산안을 만들어 연결했어요 · 품목과 금액을 채워 주세요");
   };
   A["proposal-review"] = (arg) => {
     const [id, preset] = String(arg).split("|");
@@ -3976,18 +4057,20 @@
     });
   };
   A["new-year-prepare"] = () => {
+    const thisYear = store.state.meta.currentYear || new Date().getFullYear();
     UI.modal({
-      title: "2027학년도 준비",
-      desc: "학년도 전환은 모든 부서 데이터를 새 학년도로 넘기는 작업입니다.",
+      title: `${thisYear + 1}학년도 준비`,
+      desc: "학년도가 바뀔 때 아래 순서로 넘기면 됩니다. 지금은 한 단계씩 직접 하면 돼요.",
       body: h`
         <div class="timeline">
-          <div class="timeline-item ok"><b>1. 새 명렬표 업로드</b><div class="faint">2027학년도 학번·이름</div></div>
-          <div class="timeline-item"><b>2. 부서·직책 일괄 교체</b><div class="faint">졸업생 비활성 · 신입 임원 배정</div></div>
-          <div class="timeline-item"><b>3. 기록 넘기기</b><div class="faint">2026 기록은 읽기 전용 아카이브로</div></div>
-          <div class="timeline-item"><b>4. 새 학년도 시작</b><div class="faint">선도 기록·예산 집행 초기화</div></div>
+          <div class="timeline-item ok"><b>1. 새 명렬표 올리기</b><div class="faint">${thisYear + 1}학년도 학번·이름 — 올리면 이름이 같은 계정의 학번이 자동으로 이어져요.</div></div>
+          <div class="timeline-item"><b>2. 부서·직책 정리</b><div class="faint">졸업생은 구성원 관리에서 전출 처리하고, 신입 임원의 부서·직책을 배정해요.</div></div>
+          <div class="timeline-item"><b>3. 지난 기록 보관</b><div class="faint">${thisYear}학년도 기록은 아카이브에서 읽기 전용으로 남습니다.</div></div>
+          <div class="timeline-item"><b>4. 선도·예산 새로 시작</b><div class="faint">선도 근무표와 급식선도 누적, 예산 집행 내역은 새 학년도에 새로 쌓입니다.</div></div>
         </div>
-        <div class="callout callout-warn mt-16">${icon("alert")}<div>이 작업은 되돌릴 수 없습니다. 실행 전에 아카이브를 확인해 주세요.</div></div>`,
-      footer: `<button class="btn btn-secondary" data-modal-close="1">닫기</button><button class="btn" disabled>준비 완료 (시험 후)</button>`,
+        <div class="callout callout-warn mt-16">${icon("alert")}<div>명렬표를 저장하면 계정의 학번이 바뀌니, 진급 명단이 확정된 뒤에 올려 주세요.</div></div>`,
+      footer: h`<button class="btn btn-secondary" data-modal-close="1">닫기</button>
+        <a class="btn" href="#/admin/roster" data-modal-close="1">명렬표 관리로 가기</a>`,
     });
   };
   A["roster-parse"] = () => {

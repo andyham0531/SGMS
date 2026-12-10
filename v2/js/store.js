@@ -1401,6 +1401,32 @@
       r.status = r.status === "planned" ? "working" : r.status === "working" ? "published" : "working";
       this.save();
     },
+    /* 영상 제작 파이프라인에 새 영상 추가 — 기획 단계에서 시작한다. */
+    addVideo({ title, due } = {}) {
+      state.promo = state.promo || {};
+      if (!Array.isArray(state.promo.videos)) state.promo.videos = [];
+      const name = String(title || "").trim();
+      if (!name) return null;
+      const video = {
+        id: U.uid("vd"),
+        title: name,
+        stage: "plan",
+        ownerId: this.me()?.id || null,
+        due: String(due || U.ymd(U.addDays(new Date(), 7))).slice(0, 10),
+        createdAt: new Date().toISOString(),
+      };
+      state.promo.videos.push(video);
+      this.save();
+      return video;
+    },
+    removeVideo(id) {
+      state.promo = state.promo || {};
+      const before = (state.promo.videos || []).length;
+      state.promo.videos = (state.promo.videos || []).filter((v) => v.id !== id);
+      if (state.promo.videos.length === before) return false;
+      this.save();
+      return true;
+    },
     advanceVideo(id) {
       const order = ["plan", "edit", "thumb", "upload"];
       const v = state.promo.videos.find((x) => x.id === id);
@@ -1823,7 +1849,7 @@
         date: payload.date || sp.date || U.ymd(new Date()),
         endDate: payload.endDate || payload.date || sp.date || U.ymd(new Date()),
         place: String(payload.place || sp.place || "").trim(),
-        teacher: String(payload.teacher || "김민수").trim(),
+        teacher: String(payload.teacher || "").trim(),
         status: "draft",
         order: (sp.timeline || []).map((t) => ({ time: t.time || "", title: t.title || "", place: t.place || "", owner: t.owner || "" })),
         events: (sp.sportsList || []).map((name) => ({ name, rule: "", place: "", staff: "" })),
@@ -2079,7 +2105,7 @@
         eventDate: U.ymd(U.addDays(new Date(), 30)),
         endDate: U.ymd(U.addDays(new Date(), 30)),
         place: "",
-        teacher: "김민수",
+        teacher: "",        /* 담당교사는 작성자가 적는다 — 예시 이름을 미리 채우지 않는다. */
         writtenAt: new Date().toISOString(),
         summary: "",
         updatedAt: new Date().toISOString(),
@@ -2708,7 +2734,7 @@
         { id: "proposal", label: "기획안" },
         { id: "sports", label: "체육 보고서" },
         { id: "poster", label: "포스터" },
-        { id: "order", label: "예산 보고서" },
+        { id: "order", label: "예산안" },
       ];
     },
     submissionStatus(kind, status) {
