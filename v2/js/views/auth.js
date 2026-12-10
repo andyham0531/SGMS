@@ -87,7 +87,7 @@
           ${UI.avatar(me, "avatar-lg")}
           <div class="grow">
             <div class="strong">${me.name}</div>
-            <div class="faint" style="font-size:11.5px">${me.studentId || ""}${me.studentId ? " · " : ""}${store.roleLabel(me.role)}</div>
+            <div class="faint" style="font-size:11.5px">${me.studentId || ""}${me.studentId ? " · " : ""}${store.roleLabel(me)}</div>
             <div class="row gap-6 mt-8">${UI.badge(me.status)}${me.verified ? U.raw('<span class="badge badge-ok">재학생 인증</span>') : ""}${store.deptOf(me) ? UI.deptChip(store.deptOf(me)) : ""}</div>
           </div>
         </div>

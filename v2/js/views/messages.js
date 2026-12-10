@@ -202,13 +202,13 @@
     const personRow = (u) => dmMode
       ? h`<button type="button" class="dp-row is-pick" data-action="chat-pick-dm" data-arg="${u.id}">
           ${UI.avatar(u, "avatar-sm")}
-          <span class="dp-name">${u.name}<em>${u.position || store.roleLabel(u.role)}</em></span>
+          <span class="dp-name">${u.name}<em>${u.position || store.roleLabel(u)}</em></span>
           ${store.dmWith(u.id) ? h`<span class="badge badge-neutral">대화 있음</span>` : h`<span class="pick-go">${icon("chevronRight")}</span>`}
         </button>`
       : h`<label class="dp-row ${picked.has(u.id) ? "is-on" : ""}">
           <input type="checkbox" name="chatPick" value="${u.id}" ${picked.has(u.id) ? "checked" : ""}>
           ${UI.avatar(u, "avatar-sm")}
-          <span class="dp-name">${u.name}<em>${u.position || store.roleLabel(u.role)}</em></span>
+          <span class="dp-name">${u.name}<em>${u.position || store.roleLabel(u)}</em></span>
         </label>`;
 
     const groupBlock = (label, list, deptId) => (list.length
@@ -282,7 +282,7 @@
         <div class="kicker mt-16">참여 인원 ${members.length}명</div>
         <div class="stack-16 mt-8">
           ${members.slice(0, 8).map((u) => h`
-            <div class="row gap-10">${UI.avatar(u, "avatar-sm")}<div class="grow"><div style="font-size:12.5px;font-weight:600">${u.name}</div><div class="faint" style="font-size:10.5px">${u.position || store.roleLabel(u.role)}</div></div>${u.id === store.me()?.id ? h`<span class="badge badge-info">나</span>` : ""}</div>`)}
+            <div class="row gap-10">${UI.avatar(u, "avatar-sm")}<div class="grow"><div style="font-size:12.5px;font-weight:600">${u.name}</div><div class="faint" style="font-size:10.5px">${u.position || store.roleLabel(u)}</div></div>${u.id === store.me()?.id ? h`<span class="badge badge-info">나</span>` : ""}</div>`)}
         </div>
         <div class="callout mt-16">${icon("lock")}<div>${ch.type === "dm" || ch.type === "group" ? "이 대화는 참여한 사람에게만 보입니다." : "채널 기록은 자동으로 아카이브에 보관되어 연도별로 검색할 수 있어요."}</div></div>
         <div class="row gap-10 mt-16">

@@ -260,6 +260,8 @@
 
   function renderMembers(members) {
     const f = S.ui.memberFilter || (S.ui.memberFilter = { q: "", dept: "all", role: "all" });
+    /* 예전 값(부장단·학생회 부원·전교회장·전교부회장)이 남아 있으면 '전체 권한'으로 되돌린다. */
+    if (!["all", "council", "student", "deputy", "head", "teacher", "admin"].includes(f.role)) f.role = "all";
     const kindOf = (u) => store.roleKind(u);
     const counts = {
       all: members.length,
@@ -272,16 +274,11 @@
       if (f.dept === "student" && kindOf(u) !== "student") return false;
       else if (f.dept === "teacher" && kindOf(u) !== "teacher") return false;
       else if (f.dept !== "all" && f.dept !== "student" && f.dept !== "teacher" && u.deptId !== f.dept) return false;
-      /* 권한 필터 */
-      if (f.role === "leader") {
-        if (!(u.role === "president" || u.role === "teacher" || store.isDeptHead(u))) return false;
-      } else if (f.role === "council") {
+      /* 권한 필터 — 표의 배지와 같은 기준(store.roleLevel)으로 거른다.
+         일반 학생 · 차장 · 부장 · 선생님 · 최고 관리자 (+ 신분 칩 '학생회') */
+      if (f.role === "council") {
         if (kindOf(u) !== "council") return false;
-      } else if (f.role === "student") {
-        if (kindOf(u) !== "student") return false;
-      } else if (f.role === "teacher") {
-        if (kindOf(u) !== "teacher") return false;
-      } else if (f.role !== "all" && u.role !== f.role) return false;
+      } else if (f.role !== "all" && store.roleLevel(u) !== f.role) return false;
       if (f.q && !(u.name + u.email + (u.studentId || "")).toLowerCase().includes(f.q.toLowerCase())) return false;
       return true;
     });
@@ -316,12 +313,11 @@
         </select>
         <select class="select" id="memberRole" style="width:150px" data-filter-select="memberRole">
           <option value="all">전체 권한</option>
-          <option value="leader" ${f.role === "leader" ? "selected" : ""}>부장단</option>
-          <option value="council" ${f.role === "council" ? "selected" : ""}>학생회 부원</option>
+          ${f.role === "council" ? h`<option value="council" selected>학생회</option>` : ""}
           <option value="student" ${f.role === "student" ? "selected" : ""}>${store.roleLabel("student")}</option>
+          <option value="deputy" ${f.role === "deputy" ? "selected" : ""}>${store.roleLabel("deputy")}</option>
+          <option value="head" ${f.role === "head" ? "selected" : ""}>${store.roleLabel("head")}</option>
           <option value="teacher" ${f.role === "teacher" ? "selected" : ""}>${store.roleLabel("teacher")}</option>
-          <option value="president" ${f.role === "president" ? "selected" : ""}>${store.roleLabel("president")}</option>
-          <option value="vice" ${f.role === "vice" ? "selected" : ""}>${store.roleLabel("vice")}</option>
           <option value="admin" ${f.role === "admin" ? "selected" : ""}>${store.roleLabel("admin")}</option>
         </select>
         <span class="badge badge-neutral">${list.length}명</span>

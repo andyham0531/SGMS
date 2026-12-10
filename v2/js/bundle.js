@@ -3356,16 +3356,26 @@
       if (u.deptId) return "council";
       return "student";
     },
-    /* 화면에 보여 줄 권한 이름 */
+    /* 권한 단계 — 표의 배지·권한 필터·드롭다운이 모두 이 한 기준을 쓴다.
+       student 일반 학생 · deputy 차장 · head 부장 · teacher 선생님 · admin 최고 관리자.
+       회장단(전교회장·전교부회장)과 부서장(홍보부 부장 등)은 모두 '부장' 단계다 —
+       전교부회장·홍보부 부장 같은 세부 직책은 직책 칸(roleDisplay·position)에서 보여 준다. */
+    roleLevel(user) {
+      const u = user || this.me();
+      if (!u) return "student";
+      if (u.role === "teacher") return "teacher";
+      if (u.role === "admin") return "admin";
+      if (this.roleKind(u) === "student") return "student";
+      if (u.role === "president" || u.role === "vice") return "head";
+      if (this.isDeptHead(u)) return "head";
+      if (/부장/.test(String(u.position || ""))) return "head";
+      return "deputy";
+    },
+    /* 화면에 보여 줄 권한 이름 — 일반 학생 · 차장 · 부장 · 선생님 · 최고 관리자 */
     leaderLabel(user) {
       const u = user || this.me();
       if (!u) return "—";
-      if (u.role === "teacher") return "선생님";
-      if (["admin", "president", "vice"].includes(u.role)) return this.roleLabel(u.role);
-      if (this.roleKind(u) === "student") return "일반 학생";
-      if (this.isDeptHead(u)) return "부장";
-      if (/차장/.test(String(u.position || ""))) return "차장";
-      return "부원";
+      return this.roleLabel(this.roleLevel(u));
     },
     isCouncilMember() {
       const me = this.me();
@@ -3412,31 +3422,33 @@
     isReadOnly() {
       return state.meta.viewYear !== state.meta.currentYear;
     },
-    /* 권한 이름의 단일 기준 — 드롭다운·배지·안내 표가 모두 이 값을 쓴다.
-       president 전교회장 · vice 전교부회장 · admin 최고 관리자 ·
-       head 부장 · deputy 차장 · member 부원(부서가 없으면 일반 학생) ·
-       teacher 선생님 · student 일반 학생 */
-    /* 화면에 보여 줄 직책 — 회장단은 권한 이름(전교회장·전교부회장·최고 관리자)으로,
-       부서 사람은 저장된 직책(예: 선도부장)으로 보여 준다. */
+    /* 화면에 보여 줄 직책 — 저장된 직책(예: 전교부회장·선도부장)을 그대로 쓰고,
+       없으면 권한 이름을 쓴다. 회장단도 직책 칸에는 전교회장·전교부회장으로 보인다. */
     roleDisplay(user) {
       const u = user || this.me();
       if (!u) return "";
       if (u.role === "teacher") return u.position || "선생님";
-      if (["president", "vice", "admin"].includes(u.role)) return this.roleLabel(u.role);
-      return String(u.position || "").replace(/^\S+부\s+/, "") || this.roleLabel(u.role, u);
+      if (u.role === "admin") return "최고 관리자";
+      const pos = String(u.position || "").trim();
+      if (pos) return pos.replace(/^\S+부\s+/, "") || pos;
+      if (u.role === "president") return "전교회장";
+      if (u.role === "vice") return "전교부회장";
+      return this.roleLabel(u);
     },
+    /* 권한 이름의 단일 기준 — 표의 배지·권한 필터·안내 문구가 모두 이 값을 쓴다.
+       일반 학생 · 차장 · 부장 · 선생님 · 최고 관리자 다섯 가지만 쓴다.
+       (전교회장·전교부회장·홍보부 부장 같은 직책은 roleDisplay가 보여 준다.) */
     roleLabel(role, user) {
-      const u = role && typeof role === "object" ? role : user;
-      const key = role && typeof role === "object" ? role.role : role;
+      if (role && typeof role === "object") return this.roleLabel(this.roleLevel(role));
+      const key = String(role || "");
       if (!key) return "구성원";
       if (key === "teacher") return "선생님";
       if (key === "admin") return "최고 관리자";
-      if (key === "president") return "전교회장";
-      if (key === "vice") return "전교부회장";
-      if (key === "head") return "부장";
+      if (key === "head" || key === "president" || key === "vice") return "부장";
+      if (key === "member") return user ? this.roleLabel(this.roleLevel(user)) : "차장";
       if (key === "deputy") return "차장";
-      if (key === "member") return u && u.deptId ? "부원" : "일반 학생";
       if (key === "student") return "일반 학생";
+      if (user) return this.roleLabel(this.roleLevel(user));
       return "구성원";
     },
     canEdit(deptId) {
@@ -9049,7 +9061,7 @@
       const me = store.me();
       const items = me
         ? [
-            { label: me.name + " · " + (me.position || store.roleLabel(me.role)) },
+            { label: me.name + " · " + (me.position || store.roleLabel(me)) },
             { text: "프로필 보기", action: "profile", icon: "user" },
             { text: store.messageAlerts() ? "앱 안에서 메시지 알림 끄기" : "앱 안에서 메시지 알림 켜기", action: "toggle-message-alerts", icon: "bell" },
             { text: pushMenuLabel(), action: "push-settings", icon: "send" },
@@ -9156,7 +9168,7 @@
           ${UI.avatar(me, "avatar-lg")}
           <div class="grow">
             <div class="strong">${me.name}</div>
-            <div class="faint" style="font-size:11.5px">${me.studentId || ""}${me.studentId ? " · " : ""}${store.roleLabel(me.role)}</div>
+            <div class="faint" style="font-size:11.5px">${me.studentId || ""}${me.studentId ? " · " : ""}${store.roleLabel(me)}</div>
             <div class="row gap-6 mt-8">${UI.badge(me.status)}${me.verified ? U.raw('<span class="badge badge-ok">재학생 인증</span>') : ""}${store.deptOf(me) ? UI.deptChip(store.deptOf(me)) : ""}</div>
           </div>
         </div>
@@ -12535,13 +12547,13 @@
     const personRow = (u) => dmMode
       ? h`<button type="button" class="dp-row is-pick" data-action="chat-pick-dm" data-arg="${u.id}">
           ${UI.avatar(u, "avatar-sm")}
-          <span class="dp-name">${u.name}<em>${u.position || store.roleLabel(u.role)}</em></span>
+          <span class="dp-name">${u.name}<em>${u.position || store.roleLabel(u)}</em></span>
           ${store.dmWith(u.id) ? h`<span class="badge badge-neutral">대화 있음</span>` : h`<span class="pick-go">${icon("chevronRight")}</span>`}
         </button>`
       : h`<label class="dp-row ${picked.has(u.id) ? "is-on" : ""}">
           <input type="checkbox" name="chatPick" value="${u.id}" ${picked.has(u.id) ? "checked" : ""}>
           ${UI.avatar(u, "avatar-sm")}
-          <span class="dp-name">${u.name}<em>${u.position || store.roleLabel(u.role)}</em></span>
+          <span class="dp-name">${u.name}<em>${u.position || store.roleLabel(u)}</em></span>
         </label>`;
 
     const groupBlock = (label, list, deptId) => (list.length
@@ -12615,7 +12627,7 @@
         <div class="kicker mt-16">참여 인원 ${members.length}명</div>
         <div class="stack-16 mt-8">
           ${members.slice(0, 8).map((u) => h`
-            <div class="row gap-10">${UI.avatar(u, "avatar-sm")}<div class="grow"><div style="font-size:12.5px;font-weight:600">${u.name}</div><div class="faint" style="font-size:10.5px">${u.position || store.roleLabel(u.role)}</div></div>${u.id === store.me()?.id ? h`<span class="badge badge-info">나</span>` : ""}</div>`)}
+            <div class="row gap-10">${UI.avatar(u, "avatar-sm")}<div class="grow"><div style="font-size:12.5px;font-weight:600">${u.name}</div><div class="faint" style="font-size:10.5px">${u.position || store.roleLabel(u)}</div></div>${u.id === store.me()?.id ? h`<span class="badge badge-info">나</span>` : ""}</div>`)}
         </div>
         <div class="callout mt-16">${icon("lock")}<div>${ch.type === "dm" || ch.type === "group" ? "이 대화는 참여한 사람에게만 보입니다." : "채널 기록은 자동으로 아카이브에 보관되어 연도별로 검색할 수 있어요."}</div></div>
         <div class="row gap-10 mt-16">
@@ -13183,6 +13195,8 @@
 
   function renderMembers(members) {
     const f = S.ui.memberFilter || (S.ui.memberFilter = { q: "", dept: "all", role: "all" });
+    /* 예전 값(부장단·학생회 부원·전교회장·전교부회장)이 남아 있으면 '전체 권한'으로 되돌린다. */
+    if (!["all", "council", "student", "deputy", "head", "teacher", "admin"].includes(f.role)) f.role = "all";
     const kindOf = (u) => store.roleKind(u);
     const counts = {
       all: members.length,
@@ -13195,16 +13209,11 @@
       if (f.dept === "student" && kindOf(u) !== "student") return false;
       else if (f.dept === "teacher" && kindOf(u) !== "teacher") return false;
       else if (f.dept !== "all" && f.dept !== "student" && f.dept !== "teacher" && u.deptId !== f.dept) return false;
-      /* 권한 필터 */
-      if (f.role === "leader") {
-        if (!(u.role === "president" || u.role === "teacher" || store.isDeptHead(u))) return false;
-      } else if (f.role === "council") {
+      /* 권한 필터 — 표의 배지와 같은 기준(store.roleLevel)으로 거른다.
+         일반 학생 · 차장 · 부장 · 선생님 · 최고 관리자 (+ 신분 칩 '학생회') */
+      if (f.role === "council") {
         if (kindOf(u) !== "council") return false;
-      } else if (f.role === "student") {
-        if (kindOf(u) !== "student") return false;
-      } else if (f.role === "teacher") {
-        if (kindOf(u) !== "teacher") return false;
-      } else if (f.role !== "all" && u.role !== f.role) return false;
+      } else if (f.role !== "all" && store.roleLevel(u) !== f.role) return false;
       if (f.q && !(u.name + u.email + (u.studentId || "")).toLowerCase().includes(f.q.toLowerCase())) return false;
       return true;
     });
@@ -13239,12 +13248,11 @@
         </select>
         <select class="select" id="memberRole" style="width:150px" data-filter-select="memberRole">
           <option value="all">전체 권한</option>
-          <option value="leader" ${f.role === "leader" ? "selected" : ""}>부장단</option>
-          <option value="council" ${f.role === "council" ? "selected" : ""}>학생회 부원</option>
+          ${f.role === "council" ? h`<option value="council" selected>학생회</option>` : ""}
           <option value="student" ${f.role === "student" ? "selected" : ""}>${store.roleLabel("student")}</option>
+          <option value="deputy" ${f.role === "deputy" ? "selected" : ""}>${store.roleLabel("deputy")}</option>
+          <option value="head" ${f.role === "head" ? "selected" : ""}>${store.roleLabel("head")}</option>
           <option value="teacher" ${f.role === "teacher" ? "selected" : ""}>${store.roleLabel("teacher")}</option>
-          <option value="president" ${f.role === "president" ? "selected" : ""}>${store.roleLabel("president")}</option>
-          <option value="vice" ${f.role === "vice" ? "selected" : ""}>${store.roleLabel("vice")}</option>
           <option value="admin" ${f.role === "admin" ? "selected" : ""}>${store.roleLabel("admin")}</option>
         </select>
         <span class="badge badge-neutral">${list.length}명</span>
@@ -18680,7 +18688,7 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
           ${UI.kv("학번", me.studentId || "—")}
           ${kind === "student" ? "" : UI.kv("부서", dept?.name || "—")}
           ${kind === "student" || !me.position ? "" : UI.kv("직책", me.position)}
-          ${UI.kv("권한", store.roleLabel(me.role))}
+          ${UI.kv("권한", store.roleLabel(me))}
           ${UI.kv("가입일", me.joinedAt || "—")}
         </div>
         <div class="callout mt-12">${icon("lock")}<div>부서와 권한은 학생회 부장단·선생님이 바꿀 수 있어요.</div></div>`,
@@ -18721,7 +18729,7 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
         </div>
         <div class="row gap-10" style="justify-content:space-between;padding:10px 0;border-bottom:1px solid var(--line)">
           <div><div class="strong" style="font-size:13px">로그인</div><div class="faint" style="font-size:11px">${me ? me.studentId + " · " + me.name : u ? "가입 신청 필요" : "로그인하지 않음"}</div></div>
-          <span class="badge ${me ? "badge-ok" : "badge-neutral"}">${me ? store.roleLabel(me.role) : "게스트"}</span>
+          <span class="badge ${me ? "badge-ok" : "badge-neutral"}">${me ? store.roleLabel(me) : "게스트"}</span>
         </div>
         <div class="row gap-10" style="justify-content:space-between;padding:10px 0">
           <div><div class="strong" style="font-size:13px">이미지 저장</div><div class="faint" style="font-size:11px">브라우저에서 350KB 이하로 압축해 문서에 저장</div></div>
@@ -22003,7 +22011,7 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
           <div class="field"><label class="label" for="apRole">권한</label>
             <select class="select" id="apRole">
               <option value="member">차장 (부서 임원)</option>
-              <option value="vice">부장단 (전체 열람)</option>
+              <option value="vice">부장 (전체 열람)</option>
               ${canTeacher ? h`<option value="teacher">${store.roleLabel("teacher")}</option>` : ""}
             </select>
           </div>
@@ -22161,12 +22169,12 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
         <div class="field"><label class="label" for="meRole">권한</label>
           <select class="select" id="meRole">
             <option value="student" ${u.role === "student" || (!u.deptId && u.role === "member") ? "selected" : ""}>${store.roleLabel("student")}</option>
-            <option value="member" ${u.deptId && u.role === "member" ? "selected" : ""}>차장 (학생회 부서)</option>
-            <option value="vice" ${u.role === "vice" ? "selected" : ""}>부장단 (전체 열람)</option>
+            <option value="member" ${u.deptId && u.role === "member" ? "selected" : ""}>${u.deptId && u.role === "member" && store.roleLevel(u) === "head" ? "부장 (부서장)" : "차장 (학생회 부서)"}</option>
+            ${u.role === "president" ? h`<option value="president" selected>부장 (전체 열람)</option>` : h`<option value="vice" ${u.role === "vice" ? "selected" : ""}>부장 (전체 열람)</option>`}
             ${u.role === "admin" ? h`<option value="admin" selected>${store.roleLabel("admin")}</option>` : ""}
             ${canTeacher || u.role === "teacher" ? h`<option value="teacher" ${u.role === "teacher" ? "selected" : ""} ${canTeacher ? "" : "disabled"}>${store.roleLabel("teacher")}</option>` : ""}
           </select>
-          <div class="helper">‘${store.roleLabel("student")}’은 학생 앱만, ‘차장’은 학생회 워크스페이스까지 씁니다. ‘${store.roleLabel("teacher")}’은 학생회 부서 없이 전 부서를 열람·결재합니다.</div>
+          <div class="helper">‘${store.roleLabel("student")}’은 학생 앱만, ‘차장’은 학생회 워크스페이스까지 씁니다. ‘${store.roleLabel("head")}’은 전 부서를 열람하고, ‘${store.roleLabel("teacher")}’은 결재까지 합니다.</div>
           <div class="helper ok" id="meRoleNote" style="display:none"></div>
         </div>`,
       onMount: () => { applyMemberEditDept(); paintMemberEditNote(); },
@@ -22646,7 +22654,7 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
       (canAll ? store.state.departments : [myDept].filter(Boolean)).forEach((d) => items.push({ group: "부서", title: d.name, type: "부서", href: "#/dept/" + d.id, icon: d.icon }));
       if (canAll) {
         store.state.planning.proposals.forEach((p) => items.push({ group: "기획서", title: p.title, type: "기획", href: "#/dept/planning/" + p.id, icon: "doc" }));
-        store.approvedUsers().forEach((u) => items.push({ group: "구성원", title: u.name, type: u.position || store.roleLabel(u.role), href: "#/admin/members", icon: "user" }));
+        store.approvedUsers().forEach((u) => items.push({ group: "구성원", title: u.name, type: u.position || store.roleLabel(u), href: "#/admin/members", icon: "user" }));
       }
       if (store.isExecOfficer()) {
         items.push({ group: "바로가기", title: "전 부서 제출물", type: "회장단 · 결재", href: "#/dept/exec/submissions", icon: "layers" });

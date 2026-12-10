@@ -610,7 +610,7 @@
       const me = store.me();
       const items = me
         ? [
-            { label: me.name + " · " + (me.position || store.roleLabel(me.role)) },
+            { label: me.name + " · " + (me.position || store.roleLabel(me)) },
             { text: "프로필 보기", action: "profile", icon: "user" },
             { text: store.messageAlerts() ? "앱 안에서 메시지 알림 끄기" : "앱 안에서 메시지 알림 켜기", action: "toggle-message-alerts", icon: "bell" },
             { text: pushMenuLabel(), action: "push-settings", icon: "send" },

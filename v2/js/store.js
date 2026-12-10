@@ -300,16 +300,26 @@
       if (u.deptId) return "council";
       return "student";
     },
-    /* 화면에 보여 줄 권한 이름 */
+    /* 권한 단계 — 표의 배지·권한 필터·드롭다운이 모두 이 한 기준을 쓴다.
+       student 일반 학생 · deputy 차장 · head 부장 · teacher 선생님 · admin 최고 관리자.
+       회장단(전교회장·전교부회장)과 부서장(홍보부 부장 등)은 모두 '부장' 단계다 —
+       전교부회장·홍보부 부장 같은 세부 직책은 직책 칸(roleDisplay·position)에서 보여 준다. */
+    roleLevel(user) {
+      const u = user || this.me();
+      if (!u) return "student";
+      if (u.role === "teacher") return "teacher";
+      if (u.role === "admin") return "admin";
+      if (this.roleKind(u) === "student") return "student";
+      if (u.role === "president" || u.role === "vice") return "head";
+      if (this.isDeptHead(u)) return "head";
+      if (/부장/.test(String(u.position || ""))) return "head";
+      return "deputy";
+    },
+    /* 화면에 보여 줄 권한 이름 — 일반 학생 · 차장 · 부장 · 선생님 · 최고 관리자 */
     leaderLabel(user) {
       const u = user || this.me();
       if (!u) return "—";
-      if (u.role === "teacher") return "선생님";
-      if (["admin", "president", "vice"].includes(u.role)) return this.roleLabel(u.role);
-      if (this.roleKind(u) === "student") return "일반 학생";
-      if (this.isDeptHead(u)) return "부장";
-      if (/차장/.test(String(u.position || ""))) return "차장";
-      return "부원";
+      return this.roleLabel(this.roleLevel(u));
     },
     isCouncilMember() {
       const me = this.me();
@@ -356,31 +366,33 @@
     isReadOnly() {
       return state.meta.viewYear !== state.meta.currentYear;
     },
-    /* 권한 이름의 단일 기준 — 드롭다운·배지·안내 표가 모두 이 값을 쓴다.
-       president 전교회장 · vice 전교부회장 · admin 최고 관리자 ·
-       head 부장 · deputy 차장 · member 부원(부서가 없으면 일반 학생) ·
-       teacher 선생님 · student 일반 학생 */
-    /* 화면에 보여 줄 직책 — 회장단은 권한 이름(전교회장·전교부회장·최고 관리자)으로,
-       부서 사람은 저장된 직책(예: 선도부장)으로 보여 준다. */
+    /* 화면에 보여 줄 직책 — 저장된 직책(예: 전교부회장·선도부장)을 그대로 쓰고,
+       없으면 권한 이름을 쓴다. 회장단도 직책 칸에는 전교회장·전교부회장으로 보인다. */
     roleDisplay(user) {
       const u = user || this.me();
       if (!u) return "";
       if (u.role === "teacher") return u.position || "선생님";
-      if (["president", "vice", "admin"].includes(u.role)) return this.roleLabel(u.role);
-      return String(u.position || "").replace(/^\S+부\s+/, "") || this.roleLabel(u.role, u);
+      if (u.role === "admin") return "최고 관리자";
+      const pos = String(u.position || "").trim();
+      if (pos) return pos.replace(/^\S+부\s+/, "") || pos;
+      if (u.role === "president") return "전교회장";
+      if (u.role === "vice") return "전교부회장";
+      return this.roleLabel(u);
     },
+    /* 권한 이름의 단일 기준 — 표의 배지·권한 필터·안내 문구가 모두 이 값을 쓴다.
+       일반 학생 · 차장 · 부장 · 선생님 · 최고 관리자 다섯 가지만 쓴다.
+       (전교회장·전교부회장·홍보부 부장 같은 직책은 roleDisplay가 보여 준다.) */
     roleLabel(role, user) {
-      const u = role && typeof role === "object" ? role : user;
-      const key = role && typeof role === "object" ? role.role : role;
+      if (role && typeof role === "object") return this.roleLabel(this.roleLevel(role));
+      const key = String(role || "");
       if (!key) return "구성원";
       if (key === "teacher") return "선생님";
       if (key === "admin") return "최고 관리자";
-      if (key === "president") return "전교회장";
-      if (key === "vice") return "전교부회장";
-      if (key === "head") return "부장";
+      if (key === "head" || key === "president" || key === "vice") return "부장";
+      if (key === "member") return user ? this.roleLabel(this.roleLevel(user)) : "차장";
       if (key === "deputy") return "차장";
-      if (key === "member") return u && u.deptId ? "부원" : "일반 학생";
       if (key === "student") return "일반 학생";
+      if (user) return this.roleLabel(this.roleLevel(user));
       return "구성원";
     },
     canEdit(deptId) {
