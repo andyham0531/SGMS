@@ -3393,6 +3393,17 @@ body.council-mode .empty {
   color: var(--ink);
 }
 
+/* 토스트는 흰 카드가 아니라 어두운 판 위에 바로 뜨는 알림이다.
+   흰 카드 토큰을 물려받지 않고, 선명한 흰 알약으로 띄워 어두운 남색 배경에서도 확 띄게 한다. */
+body.council-mode .toast {
+  background: #ffffff;
+  color: #14171f;
+  border: 1px solid rgba(20, 23, 31, 0.12);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.34);
+}
+body.council-mode .toast.ok svg { color: #0f766e; }
+body.council-mode .toast.warn svg { color: #b45309; }
+
 /* 상단 바 · 사이드바 · 하단 탭 — 어두운 유리 프레임 */
 body.council-mode .topbar {
   background: rgba(25, 30, 72, 0.94);
