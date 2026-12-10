@@ -206,7 +206,7 @@
           </a>` : h`
           <a class="ht-card" href="#/calendar">
             <span class="ht-kicker">${icon("calendar")} 다가오는 일정</span>
-            <span class="ht-main">학사일정을 불러오는 중이에요</span>
+            <span class="ht-main">${S.db && S.db.settled === false ? "학사일정을 불러오는 중이에요" : "예정된 학사일정이 없어요"}</span>
             <span class="ht-sub">학사일정 열기</span>
           </a>`}
       </div>`;
