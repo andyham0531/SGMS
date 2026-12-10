@@ -227,11 +227,19 @@
       { label: "급식", href: "#/meals", icon: "meal", tone: "arts" },
       { label: "시간표", href: "#/timetable", icon: "grid", tone: "seondo" },
       { label: "학사일정", href: "#/calendar", icon: "calendar", tone: "promo" },
-      { label: "인권 Ask", href: "#/ask", icon: "heart", tone: "rights" },
-      { label: "커뮤니티", href: "#/community", icon: "chat", tone: "planning" },
-      { label: "우산 대여", href: "#/umbrella", icon: "umbrella", tone: "budget" },
+      { label: "인권 Ask", href: "#/ask", icon: "heart", tone: "rights", approved: true },
+      { label: "커뮤니티", href: "#/community", icon: "chat", tone: "planning", approved: true },
+      { label: "우산 대여", href: "#/umbrella", icon: "umbrella", tone: "budget", approved: true },
       { label: "내 벌점", href: "#/my-record", icon: "shield", tone: "sports" },
     ];
+    /* 재학생 전용 타일(우산·인권 Ask·커뮤니티)은 승인된 계정에만 열린다.
+       잠긴 타일은 자물쇠를 달고, 왜 잠겼는지 한 줄로 알린다. */
+    const approved = !!me && me.status === "approved";
+    const lockNote = approved ? "" : !me
+      ? { text: "우산 대여·인권 Ask·커뮤니티는 재학생 로그인 후 쓸 수 있어요.", label: "로그인", href: "#/login" }
+      : me.status === "pending"
+        ? { text: "재학생 인증을 확인하고 있어요. 승인되면 우산 대여·인권 Ask·커뮤니티가 열려요.", label: "심사 상태 보기", href: "#/pending" }
+        : { text: "가입이 승인되지 않아 우산 대여·인권 Ask·커뮤니티가 잠겨 있어요.", label: "사유 보기 · 다시 신청", href: "#/login" };
     return h`
       <div class="app-screen home-screen">
         <header class="home-head">
@@ -253,12 +261,16 @@
 
         ${homeTodayCard()}
 
+        ${lockNote ? h`<div class="callout home-note mt-12">${icon("lock")}<div>${lockNote.text} <a href="${lockNote.href}">${lockNote.label}</a></div></div>` : ""}
+
         <h2 class="home-sec">학교 생활</h2>
         <div class="tile-grid">
           ${tiles.map((t) => h`
-            <a class="home-tile" href="${t.href}" data-tone="${t.tone}">
+            <a class="home-tile ${t.approved && !approved ? "is-locked" : ""}" href="${t.href}" data-tone="${t.tone}"
+              aria-label="${t.approved && !approved ? t.label + " — 승인 후 이용" : t.label}">
               <span class="tile-ic">${icon(t.icon)}</span>
               <span class="tile-label">${t.label}</span>
+              ${t.approved && !approved ? h`<span class="tile-lock">${icon("lock")}</span>` : ""}
             </a>`)}
         </div>
       </div>`;
@@ -324,7 +336,10 @@
     const menu = (meal?.lunch || []).filter(Boolean);
     const loading = !list && !!MEAL_LOADING[U.ymd(monday)];
     const monthLabel = U.addDays(monday, 3).getMonth() + 1 + "월";
-    const range = `${monday.getMonth() + 1}월 ${monday.getDate()}일 – ${days[4].getMonth() + 1}월 ${days[4].getDate()}일`;
+    /* 같은 달이면 월을 두 번 쓰지 않는다(12월 · 12월 7일 – 12월 11일 → 12월 · 7일 – 11일) */
+    const range = monday.getMonth() === days[4].getMonth()
+      ? `${monday.getDate()}일 – ${days[4].getDate()}일`
+      : `${monday.getMonth() + 1}월 ${monday.getDate()}일 – ${days[4].getMonth() + 1}월 ${days[4].getDate()}일`;
     const allergens = meal && meal.allergens && meal.allergens.lunch ? meal.allergens.lunch : [];
 
     return h`
@@ -483,9 +498,15 @@
     const agendaByDate = {};
     agenda.forEach((item) => { (agendaByDate[item.key] = agendaByDate[item.key] || []).push(item); });
 
-    const upcoming = store.schoolSchedule()
-      .map((e) => ({ kind: "school", e, date: String(e.end).slice(0, 10) >= todayKey ? (String(e.start).slice(0, 10) < todayKey ? todayKey : String(e.start).slice(0, 10)) : null }))
-      .filter((x) => x.date)
+    /* ‘내 일정’ 필터에서는 아래 ‘다가오는 일정’도 내 D-Day만 보여 준다.
+       (달력은 내 일정만인데 옆 목록에는 학사일정이 그대로 남아 서로 어긋나던 문제) */
+    const upcoming = (cat === "내 일정"
+      ? personal
+        .filter((e) => !e.done && String(e.date) >= todayKey)
+        .map((e) => ({ kind: "personal", e, date: e.date }))
+      : store.schoolSchedule()
+        .map((e) => ({ kind: "school", e, date: String(e.end).slice(0, 10) >= todayKey ? (String(e.start).slice(0, 10) < todayKey ? todayKey : String(e.start).slice(0, 10)) : null }))
+        .filter((x) => x.date))
       .sort((a, b) => a.date.localeCompare(b.date))
       .slice(0, 6);
 
@@ -586,9 +607,9 @@
                   <span class="agenda-date"><b>${new Date(date + "T00:00:00").getDate()}</b><span>${new Date(date + "T00:00:00").getMonth() + 1}월</span></span>
                   <span class="agenda-body">
                     <span class="agenda-title">${e.title}</span>
-                    <span class="agenda-meta">${(e.category || "학사일정") + (e.desc ? " · " + e.desc : "")}</span>
+                    <span class="agenda-meta">${(kind === "personal" ? "내 D-Day" + (e.subject ? " · " + e.subject : "") : (e.category || "학사일정") + (e.desc ? " · " + e.desc : ""))}</span>
                   </span>
-                  <span class="badge badge-danger">${U.eventDday(e.start, e.end)}</span>
+                  <span class="badge ${kind === "personal" ? "badge-info" : "badge-danger"}">${kind === "personal" ? U.dday(e.date) : U.eventDday(e.start, e.end)}</span>
                 </button>`)}
             </div>
           </section>
@@ -633,23 +654,34 @@
   S.views.umbrella = function () {
     const stats = store.umbrellaStats();
     const umbrellas = store.umbrellaList();
-    /* 대여는 로그인한 본인 학번으로만 — 입력칸을 미리 채우고 고칠 수 없게 둔다. */
+    /* 우산 대여는 승인된 재학생만 — 대여·반납 모두 본인 학번으로 한다.
+       승인 대기·가입 거부·비로그인은 상태별 안내로 막는다. */
+    const gate = S.views.approvedGate({ title: "우산 대여" });
+    if (gate != null) return gate;
     const me = store.me();
-    /* 가입이 거부된 계정은 우산 대여를 쓸 수 없다 — 거부 안내와 재신청만 보여 준다. */
-    if (me && me.status === "rejected") return S.views.rejectedScreen();
     const mine = me && me.status === "approved" ? String(me.studentId || "").trim() : "";
     const myName = mine ? (store.nameOf(mine) || me.name || "") : "";
     const canReturnOthers = !!mine && store.roleKind(me) === "council";
-    const lookup = S.ui.umbLookup || null;
-    const rented = mine ? store.umbrellaOf(mine) : (lookup ? store.umbrellaOf(lookup.studentId) : null);
+    const rented = mine ? store.umbrellaOf(mine) : null;
+    const dueInfo = rented ? store.umbrellaDueInfo(rented) : null;
+    const freeList = umbrellas.filter((u) => u.status === "free").map((u) => u.number);
+    const picked = String(S.ui.umbPick || "") || (freeList.length ? String(freeList[0]) : "");
+    const ack = S.ui.umbAck === true;
+    const photo = S.ui.umbReturnPhoto || null;
     return h`
       ${UI.pageHead({
         eyebrow: "학생 서비스",
         title: "우산 대여",
-        sub: "비 오는 날 우산을 빌리고 반납해요.",
+        sub: "학생회실 앞에서 빌리고, 반납할 때는 사진으로 인증해요.",
         actions: h`<span class="badge badge-ok"><span class="dot"></span>${stats.free}개 대여 가능</span>`,
       })}
-      <section class="umb-hero">
+
+      <div class="callout umb-notice">${icon("info")}<div>
+        <b>학생회실 앞에서 우산을 빌려 가세요.</b> 17,000원 고가 우산이라 분실·미반납 시 책임이 따릅니다.
+        반납할 때는 <b>우산꽂이에 꽂은 사진 인증</b>이 필요합니다.
+      </div></div>
+
+      <section class="umb-hero mt-16">
         <div class="umb-hero-num">
           <span class="n">${stats.free}</span><span class="of"> / ${stats.total}</span>
           <div class="l">지금 빌릴 수 있는 우산</div>
@@ -661,63 +693,85 @@
             <span class="faint" style="font-size:11.5px">연체 ${stats.overdue}개</span>
           </div>
         </div>
-        <div class="umb-hero-note">${icon("info")} 반납은 다음 날까지 · 연체 시 30일 대여 제한</div>
+        <div class="umb-hero-note">${icon("clock")} 반납은 다음 날까지 · 연체 시 30일 대여 제한</div>
       </section>
 
       <div class="split-even mt-16">
         <section class="card card-pad">
           <div class="sec-head">
-            <div><h2>우산 빌리기</h2><div class="sec-sub">${mine ? "로그인한 본인 학번으로만 빌릴 수 있어요." : "로그인하면 본인 학번으로 바로 빌릴 수 있어요."}</div></div>
+            <div><h2>우산 빌리기</h2><div class="sec-sub">로그인한 본인 학번으로만 빌릴 수 있어요.</div></div>
             <span class="q-ic">${icon("umbrella")}</span>
           </div>
           <div class="field">
-            <label class="label" for="umbId">학번</label>
+            <span class="label">학번</span>
             <div class="input-wrap">
               <span class="input-icon">${icon("user")}</span>
-              <input class="input" id="umbId" inputmode="numeric" maxlength="5" placeholder="예: 20328" autocomplete="off"
-                value="${mine}" ${mine ? "readonly" : "disabled"} data-lookup="umb" ${mine ? 'aria-readonly="true"' : ""}>
-              <span class="input-affix" id="umbLookupAffix">${mine ? icon("lock") : ""}</span>
+              <input class="input" id="umbId" value="${mine}" readonly aria-readonly="true">
+              <span class="input-affix">${icon("lock")}</span>
             </div>
-            <div class="lookup-result ${mine ? "ok" : ""}" id="umbLookup">${mine
-              ? (myName ? `${myName} · 본인 계정으로 대여해요` : "본인 계정으로 대여해요")
-              : "로그인하면 학번이 자동으로 채워져요."}</div>
+            <div class="lookup-result ok">${myName ? `${myName} · 본인 계정으로 대여해요` : "본인 계정으로 대여해요"}</div>
           </div>
-          ${mine
-            ? h`<button class="btn btn-block" data-action="umb-rent" ${rented ? "disabled" : ""}>
-                ${rented ? "이미 대여 중이에요" : "우산 대여하기"}
-              </button>
-              ${rented ? h`<div class="callout callout-warn mt-12">${icon("alert")}<div>${rented.number}번 우산을 대여 중입니다. 반납 후 다시 빌릴 수 있어요.</div></div>` : ""}`
-            : h`<button class="btn btn-secondary btn-block" data-action="goto-login">${icon("key")} 로그인하고 빌리기</button>`}
+          ${rented ? h`
+            <div class="callout callout-warn mt-12">${icon("alert")}<div><b>${rented.number}번 우산</b>을 대여 중이에요. ${U.dateLabel(rented.due)}까지 반납해 주세요${dueInfo && dueInfo.overdue ? h` · <b>${dueInfo.overdue}일 연체</b>` : ""}.</div></div>
+            <button class="btn btn-block mt-12" disabled>이미 대여 중이에요</button>`
+          : h`
+            <div class="field">
+              <label class="label" for="umbPick">우산 번호</label>
+              <select class="select" id="umbPick" ${freeList.length ? "" : "disabled"}>
+                ${freeList.length
+                  ? freeList.map((n) => h`<option value="${n}" ${String(n) === picked ? "selected" : ""}>${n}번 우산</option>`)
+                  : h`<option>빌릴 수 있는 우산이 없어요</option>`}
+              </select>
+              <div class="helper">보관함에서 지금 빌릴 수 있는 번호만 고를 수 있어요.</div>
+            </div>
+            <label class="check umb-ack">
+              <input type="checkbox" id="umbAck" ${ack ? "checked" : ""} ${freeList.length ? "" : "disabled"}>
+              <span>학생회실 앞에서 해당 우산을 수령했으며, 분실·미반납 시 책임이 있음을 확인했습니다.</span>
+            </label>
+            <button class="btn btn-block mt-12" data-action="umb-rent" ${ack && freeList.length ? "" : "disabled"}>우산 대여하기</button>`}
         </section>
 
         <section class="card card-pad">
           <div class="sec-head">
-            <div><h2>우산 반납하기</h2><div class="sec-sub">${!mine ? "로그인한 본인 우산을 반납해요." : canReturnOthers ? "선도부·회장단은 다른 학생 우산도 반납 처리할 수 있어요." : "반납하면 연체 여부를 바로 확인해 드려요."}</div></div>
+            <div><h2>우산 반납하기</h2><div class="sec-sub">우산꽂이에 꽂은 사진을 올려야 반납이 끝나요.</div></div>
             <span class="q-ic">${icon("checkCircle")}</span>
           </div>
-          ${!mine ? h`<button class="btn btn-secondary btn-block" data-action="goto-login">${icon("key")} 로그인하고 반납하기</button>` : h`
-          <div class="field">
-            <label class="label" for="umbReturnId">학번</label>
-            <div class="input-wrap">
-              <span class="input-icon">${icon("user")}</span>
-              <input class="input" id="umbReturnId" inputmode="numeric" maxlength="5" placeholder="예: 20328" autocomplete="off"
-                value="${canReturnOthers ? (S.ui.umbReturnLookup?.studentId || "") : mine}"
-                ${mine && !canReturnOthers ? "readonly" : ""} data-lookup="umbReturn">
-              <span class="input-affix" id="umbReturnAffix">${mine && !canReturnOthers ? icon("lock") : ""}</span>
+          ${!rented ? h`
+            <div class="callout callout-muted">${icon("info")}<div>지금 빌린 우산이 없어요. 대여하면 이 자리에서 사진으로 반납할 수 있어요.</div></div>`
+          : h`
+            <div class="umb-return-head">
+              <span class="umb-return-no">${rented.number}번</span>
+              <span class="umb-return-meta">${U.dateLabel(rented.due)}까지${dueInfo && dueInfo.overdue ? h` · <b class="text-danger">${dueInfo.overdue}일 연체</b>` : ""}</span>
             </div>
-            <div class="lookup-result" id="umbReturnLookup">${mine && !canReturnOthers
-              ? (store.umbrellaOf(mine) ? `${myName || "본인"} · 대여 기록 확인됨` : "지금 대여 중인 우산이 없어요.")
-              : "대여 기록이 있는 학번만 반납할 수 있어요."}</div>
-          </div>
-          <button class="btn btn-secondary btn-block" data-action="umb-return" ${(mine && !canReturnOthers ? !!store.umbrellaOf(mine) : !!S.ui.umbReturnLookup) ? "" : "disabled"}>우산 반납하기</button>
-          <div class="helper mt-8">대여 기록은 선도부에서 확인하며, 개인별 대여 이력은 공개되지 않습니다.</div>`}
+            ${photo ? h`
+              <div class="umb-photo">
+                <img src="${photo.dataUrl}" alt="반납 인증 사진">
+                <div class="umb-photo-meta">
+                  <b>사진 준비 완료</b>
+                  <span>${U.bytesLabel(photo.bytes)} · 선도부 확인 후 바로 삭제돼요</span>
+                  <button class="btn btn-secondary btn-sm mt-8" data-action="umb-return-photo-clear">사진 다시 고르기</button>
+                </div>
+              </div>` : h`
+              <div class="umb-photo-drop">
+                <span class="t">우산꽂이에 꽂은 모습을 찍어 주세요</span>
+                <span class="s">번호가 보이게 찍으면 확인이 빨라요 · 10MB 이하</span>
+                <div class="row gap-8 mt-12" style="justify-content:center;flex-wrap:wrap">
+                  <label class="btn btn-secondary btn-sm" for="umbReturnCam">${icon("camera")} 카메라로 촬영</label>
+                  <label class="btn btn-secondary btn-sm" for="umbReturnFile">${icon("image")} 사진 선택</label>
+                </div>
+                <input type="file" id="umbReturnCam" accept="image/*" capture="environment" hidden>
+                <input type="file" id="umbReturnFile" accept="image/*" hidden>
+              </div>`}
+            <button class="btn btn-block mt-12" data-action="umb-return" ${photo ? "" : "disabled"}>우산 반납하기</button>
+            <div class="helper mt-8">사진은 선도부가 확인하는 즉시 지워지고, 확인 완료 기록만 남아요.</div>`}
+          ${canReturnOthers ? h`<div class="helper mt-8">다른 학생 우산은 <a href="#/dept/seondo/umbrella">선도부 · 우산 관리</a>에서 처리해요.</div>` : ""}
         </section>
       </div>
 
       ${store.canManageUmbrella() ? umbRemindCard() : ""}
 
       <div class="sec-head mt-24">
-        <div><h2>우산 보관함</h2><div class="sec-sub">번호를 눌러 상태를 확인하세요. 대여자 이름은 표시하지 않습니다.</div></div>
+        <div><h2>우산 보관함</h2><div class="sec-sub">대여 중·연체된 우산만 표시하고, 누가 빌렸는지는 보여 주지 않아요.</div></div>
         <span class="badge badge-neutral">총 ${stats.total}개</span>
       </div>
       <div class="card card-pad">
@@ -744,9 +798,10 @@
      인권 Ask
      ============================================================ */
   S.views.ask = function () {
+    /* 인권 Ask 도 재학생 전용 — 대기·거부·비로그인는 상태별 안내로 막는다. */
+    const gate = S.views.approvedGate({ title: "인권 Ask" });
+    if (gate != null) return gate;
     const me = store.me();
-    /* 가입이 거부된 계정은 인권 Ask 를 쓸 수 없다 — 거부 안내와 재신청만 보여 준다. */
-    if (me && me.status === "rejected") return S.views.rejectedScreen();
     const asks = store.state.rights.asks || [];
     /* 답변이 달린 질문은 상태값과 상관없이 보여 준다 — 학생과 선생님 화면의 건수가 달라지지 않게. */
     const answered = asks.filter((a) => String(a.answer || "").trim());
@@ -840,7 +895,7 @@
             <div class="ask-stat-row"><span>답변 완료</span><b>${answered.length}</b></div>
             ${avgDays != null ? h`<div class="ask-stat-row"><span>평균 답변 시간</span><b>${avgDays < 1 ? Math.max(1, Math.round(avgDays * 24)) + "시간" : Math.round(avgDays * 10) / 10 + "일"}</b></div>` : ""}
           </section>
-          <section class="card">
+          ${store.faqs().length ? h`<section class="card">
             <div class="card-head"><h2 class="section-title">자주 묻는 질문</h2></div>
             <div class="card-body" style="padding-top:4px">
               ${store.faqs().map((f, i) => h`
@@ -849,7 +904,7 @@
                   <p>${f.a || "인권부가 답변을 준비 중이에요."}</p>
                 </details>`)}
             </div>
-          </section>
+          </section>` : ""}
           ${open.length ? h`<div class="callout callout-muted">${icon("clock")}<div>지금 <b>${open.length}건</b>을 확인하고 있어요.</div></div>` : ""}
         </div>
       </div>
@@ -998,7 +1053,7 @@
               </div>
             </section>
 
-            <div class="callout">${icon("info")}<div>기록에 이의가 있으면 선도부(2학년 3반 함석민) 또는 담임 선생님께 알려주세요.</div></div>`}
+            <div class="callout">${icon("info")}<div>기록에 이의가 있으면 선도부나 담임 선생님께 알려주세요. 확인 뒤 잘못된 기록은 지워 드려요.</div></div>`}
         </div>
       </div>
     `;
@@ -1066,7 +1121,10 @@
               notice: n,
             });
           })}
-          ${!council.length && filter === "학생회" ? h`<div class="card card-pad">${UI.empty("megaphone", "학생회 공지가 없어요")}</div>` : ""}
+          ${!council.length && !letters.length && !awards.length
+            ? h`<div class="card card-pad">${UI.empty("megaphone", "아직 올라온 공지가 없어요",
+                filter === "학교" ? "학교 홈페이지 소식은 ‘가정통신문 · 수상’ 화면에서 볼 수 있어요." : "학생회가 공지를 올리면 여기에 보여요.")}</div>`
+            : (!council.length && filter === "학생회" ? h`<div class="card card-pad">${UI.empty("megaphone", "학생회 공지가 없어요", "학교 소식은 아래에서 볼 수 있어요.")}</div>` : "")}
         </div>
 
         ${letters.length ? h`
@@ -1164,7 +1222,7 @@
         <span class="sso-ic">${icon("school")}</span>
         <div class="sso-body">
           <div class="sso-title">출처 · ${site.name || "서울미술고등학교"}</div>
-          <p>${verified ? verified + "에 " : ""}학교 홈페이지 게시판에서 확인한 제목과 날짜입니다. 새 글이 올라와도 앱이 스스로 따라가지 않아, 다음 확인 때 다시 맞춥니다. 원문과 첨부파일은 학교 홈페이지에서 볼 수 있어요.</p>
+          <p>${verified ? verified + "에 " : ""}학교 홈페이지 게시판에서 확인한 가정통신문과 수상 소식이에요. 원문과 첨부파일은 학교 홈페이지에서 볼 수 있어요.</p>
         </div>
       </div>
       <div class="row gap-8 mt-12" style="flex-wrap:wrap">

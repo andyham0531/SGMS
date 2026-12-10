@@ -79,7 +79,7 @@
   const SCHEMA = [
     /* 전교생 · 공개 */
     { k: "notices", p: ["studentNotices"], col: "v2_notices", kind: "list", need: "public" },
-    { k: "posts", p: ["community", "posts"], col: "v2_posts", kind: "list", need: "public" },
+    { k: "posts", p: ["community", "posts"], col: "v2_posts", kind: "list", need: "approved" },
     { k: "faqs", p: ["rights", "faqs"], col: "v2_faqs", kind: "list", need: "public" },
     { k: "events", p: ["events"], col: "v2_schedules", kind: "list", need: "public" },
     { k: "schoolSchedule", p: ["schoolSchedule"], col: "v2_school_schedule", kind: "list", need: "public" },
@@ -90,7 +90,7 @@
 
     /* 교내 데이터 (로그인 사용자) */
     { k: "users", p: ["users"], col: "v2_users", kind: "list", need: "signed" },
-    { k: "asks", p: ["rights", "asks"], col: "v2_suggestions", kind: "list", need: "signed" },
+    { k: "asks", p: ["rights", "asks"], col: "v2_suggestions", kind: "list", need: "approved" },
     { k: "penalties", p: ["seondo", "records"], col: "v2_penalties", kind: "list", need: "signed" },
     { k: "morning", p: ["seondo", "morningRecords"], col: "v2_morning", kind: "list", need: "signed" },
     { k: "lunchCounts", p: ["seondo", "lunchCounts"], col: "v2_lunch_counts", kind: "map", need: "signed" },
@@ -233,6 +233,8 @@
     const v = viewer();
     if (e.need === "public") return true;
     if (e.need === "signed") return v.signedIn;
+    /* 승인된 재학생만 읽는 컬렉션 — 보안 규칙(approved())과 같은 기준. */
+    if (e.need === "approved") return v.approved;
     if (e.need === "council") return v.signedIn && isCouncil(v);
     if (e.need === "own") return v.signedIn;
     return false;

@@ -13,7 +13,11 @@
   const CATS = ["전체", "자유", "질문", "정보"];
 
   function titleOf(p) {
-    return p.title || String(p.body || "").split("\n")[0].slice(0, 44);
+    const t = String(p.title || "").trim();
+    if (t) return t;
+    /* 제목 없이 저장된 예전 글도 빈 카드로 보이지 않게 첫 줄을 제목처럼 쓴다. */
+    const first = String(p.body || "").split("\n")[0].trim();
+    return first.slice(0, 44) || "제목 없음";
   }
 
   function previewOf(p) {
@@ -57,10 +61,10 @@
      목록
      ============================================================ */
   S.views.community = function () {
-    /* 가입이 거부된 계정은 커뮤니티(목록·글쓰기·댓글·좋아요)를 쓸 수 없다.
-       승인된 재학생만 쓰는 공간이라, 거부 안내와 재신청만 보여 준다. */
-    const meC = store.me();
-    if (meC && meC.status === "rejected") return S.views.rejectedScreen();
+    /* 커뮤니티는 승인된 재학생만 쓰는 공간이다(게스트도 열람 불가).
+       승인 대기·가입 거부·비로그인은 상태별 안내로 막는다. */
+    const gate = S.views.approvedGate({ title: "커뮤니티" });
+    if (gate != null) return gate;
     const cat = S.ui.communityCat || "전체";
     const q = (S.ui.communityQuery || "").trim().toLowerCase();
     const all = store.visiblePosts();
@@ -103,9 +107,9 @@
      상세
      ============================================================ */
   S.views.communityPost = function (id) {
-    /* 거부된 계정은 글 상세(댓글·좋아요·신고)도 열리지 않는다. */
-    const meC = store.me();
-    if (meC && meC.status === "rejected") return S.views.rejectedScreen();
+    /* 글 상세(댓글·좋아요·신고)도 승인된 재학생만. */
+    const gate = S.views.approvedGate({ title: "커뮤니티" });
+    if (gate != null) return gate;
     const p = store.post(id);
     if (!p) {
       return h`${UI.pageHead({ title: "글을 찾을 수 없어요" })}

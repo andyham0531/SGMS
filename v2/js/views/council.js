@@ -219,7 +219,7 @@
   /* 학생회 홈 상단 인사 히어로 — 학생 홈 머리글의 “교표 + 이름 인사”를
      학생회 공간의 히어로로 키웠다. 카드 오른쪽 아래에 교표를 옅게 깔고,
      앞에는 오늘 날짜·이름 인사·직책/부서 칩만 둔다. */
-  function councilHero({ me, dept, isReadOnly, pending }) {
+  function councilHero({ me, dept, isReadOnly, pendingCount }) {
     const teacher = store.isTeacher();
     const role = store.roleDisplay(me);
     const second = teacher ? me.position : dept ? dept.name : "";
@@ -244,9 +244,9 @@
             <p class="ch-sub">${sub}</p>
           </div>
         </div>
-        ${store.canApprove() && pending.length ? h`
+        ${store.canApprove() && pendingCount ? h`
           <div class="ch-actions">
-            <a class="btn btn-sm" href="#/admin/approvals">${icon("userPlus")} 가입 승인 ${pending.length}건</a>
+            <a class="btn btn-sm" href="#/admin/approvals">${icon("userPlus")} 가입 승인 ${pendingCount}건</a>
           </div>` : ""}
       </section>`;
   }
@@ -265,7 +265,8 @@
     if (me.status === "rejected") return S.views.rejectedScreen();
 
     const st = store.state;
-    const pending = store.pendingUsers();
+    /* 가입 승인 배지 — 관리자 콘솔 승인 대기 탭과 같은 수(신규 + 재신청). */
+    const pendingCount = store.reviewQueueCount();
     const myDept = store.dept(me.deptId);
     const isReadOnly = store.isReadOnly();
     const canWrite = !isReadOnly && !store.isTeacher();
@@ -286,7 +287,7 @@
     const canAll = store.canViewAll();
 
     return h`
-      ${councilHero({ me, dept: myDept, isReadOnly, pending })}
+      ${councilHero({ me, dept: myDept, isReadOnly, pendingCount })}
       ${isReadOnly ? h`<div class="readonly-bar">${icon("lock")}<div>${st.meta.viewYear}학년도 기록을 읽기 전용으로 보고 있어요. 새 기록은 지금 학년도에서만 남길 수 있습니다.</div><button class="btn btn-secondary btn-sm" data-action="year-current">2026학년도로</button></div>` : ""}
 
       <div class="stack-16 council-shared">

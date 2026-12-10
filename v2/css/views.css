@@ -179,8 +179,9 @@
   margin-top: 14px; font-size: 11px; color: var(--gray-40); line-height: 1.6;
 }
 .pending-note svg { width: 14px; height: 14px; flex: none; }
-.auth-form-actions { display: flex; gap: 8px; margin-top: 18px; }
-.auth-form-actions .btn { flex: 1; }
+/* 버튼이 셋 이상이면 좁은 화면에서 줄을 바꾼다 — ‘다른 계정으로 로그인’이 잘리던 문제 */
+.auth-form-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 18px; }
+.auth-form-actions .btn { flex: 1 1 auto; min-width: 96px; white-space: nowrap; }
 .auth-foot-link {
   display: block; margin-top: 18px; text-align: center;
   font-size: 12px; color: var(--gray-40);
@@ -1597,6 +1598,67 @@ a.channel-card:hover { border-color: var(--brand-300); box-shadow: var(--shadow-
 .lg-free { background: var(--surface-3); border: 1px solid var(--line-strong); }
 .lg-rent { background: #f0e2c8; }
 .lg-over { background: var(--danger-soft); border: 1px solid #eccbc7; }
+
+/* 우산 — 안내문 · 대여 확인 · 반납 사진 */
+.umb-notice { background: var(--brand-50); border-color: var(--brand-200); color: var(--ink-2); }
+.umb-notice b { color: var(--brand-800); }
+.umb-ack { display: flex; align-items: flex-start; gap: 9px; margin-top: 12px; padding: 11px 13px; border-radius: var(--r-lg);
+  background: var(--surface-2); border: 1px solid var(--line); font-size: 12px; line-height: 1.5; color: var(--ink-2); cursor: pointer; }
+.umb-ack input { margin-top: 2px; width: 16px; height: 16px; accent-color: var(--brand-700); flex: none; }
+.umb-return-head { display: flex; align-items: baseline; gap: 8px; margin: 4px 0 10px; }
+.umb-return-no { font-size: 20px; font-weight: 700; color: var(--brand-700); }
+.umb-return-meta { font-size: 11.5px; color: var(--gray-40); }
+.umb-return-meta b { color: var(--danger); }
+.umb-photo { display: flex; gap: 12px; align-items: center; padding: 10px; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--surface-2); }
+.umb-photo img { width: 96px; height: 96px; object-fit: cover; border-radius: var(--r-md); background: var(--surface-3); flex: none; }
+.umb-photo-meta { display: flex; flex-direction: column; gap: 2px; font-size: 11.5px; color: var(--gray-40); min-width: 0; }
+.umb-photo-meta b { font-size: 12.5px; color: var(--ink-2); }
+.umb-photo-drop { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 18px 12px;
+  border: 1px dashed var(--line-strong); border-radius: var(--r-lg); background: var(--surface-2); text-align: center; }
+.umb-photo-drop .t { font-size: 13px; font-weight: 600; color: var(--ink-2); }
+.umb-photo-drop .s { font-size: 11px; color: var(--gray-40); }
+.umb-photo-view img { width: 100%; max-height: 60vh; object-fit: contain; border-radius: var(--r-md); background: var(--surface-3); }
+
+/* 선도부 — 반납 사진 확인 */
+.umb-check-list { display: flex; flex-direction: column; }
+.umb-check-row { display: flex; align-items: center; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--line-soft); }
+.umb-check-row:last-child { border-bottom: 0; }
+.umb-check-photo { width: 62px; height: 62px; padding: 0; border-radius: var(--r-md); overflow: hidden; border: 1px solid var(--line); background: var(--surface-3); flex: none; cursor: zoom-in; }
+.umb-check-photo img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.umb-check-title { font-size: 13px; color: var(--ink-2); }
+.umb-check-sub { font-size: 11px; color: var(--gray-40); margin-top: 2px; }
+.umb-check-recent { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line-soft); }
+.umb-check-chip { font-size: 11px; color: var(--gray-70); background: var(--surface-2); border: 1px solid var(--line);
+  border-radius: var(--r-pill); padding: 3px 9px; }
+
+/* 학생회실 앞 QR 안내판 (A4) */
+.qr-sheet { background: #fff; border: 1px solid var(--line); border-radius: var(--r-lg); padding: 28px 26px; text-align: center; color: #111418; }
+.qr-head .qr-brand { font-size: 11px; letter-spacing: .14em; color: #4b505c; }
+.qr-head h2 { font-size: 30px; font-weight: 800; letter-spacing: -.03em; margin: 6px 0 2px; color: #23285c; }
+.qr-head p { font-size: 13px; color: #4b505c; }
+.qr-body { display: flex; justify-content: center; margin: 18px 0 10px; }
+.qr-body svg { width: 240px; height: 240px; max-width: 100%; }
+.qr-url { font-size: 10px; color: #5f6472; word-break: break-all; font-family: var(--font-mono); }
+.qr-rules { text-align: left; margin: 18px auto 0; padding: 14px 16px 14px 30px; max-width: 420px;
+  border-radius: 12px; background: #f4f6fb; font-size: 12px; line-height: 1.75; color: #2f333f; }
+.qr-rules li::marker { color: #32387a; }
+.qr-foot { margin-top: 16px; font-size: 10.5px; color: #5f6472; }
+.qr-fallback { padding: 40px; font-size: 12px; color: #9d2f28; }
+@media print {
+  /* A4 한 장을 크게 채우는 안내판 — 문에 붙여도 멀리서 보이게 */
+  body.is-print-poster .qr-sheet {
+    border: 0; padding: 0; border-radius: 0;
+    min-height: 258mm; display: flex; flex-direction: column; justify-content: center;
+  }
+  body.is-print-poster .qr-head h2 { font-size: 44pt; margin: 8pt 0 4pt; }
+  body.is-print-poster .qr-head .qr-brand { font-size: 11pt; }
+  body.is-print-poster .qr-head p { font-size: 15pt; }
+  body.is-print-poster .qr-body { margin: 14mm 0 6mm; }
+  body.is-print-poster .qr-body svg { width: 118mm; height: 118mm; }
+  body.is-print-poster .qr-url { font-size: 9pt; }
+  body.is-print-poster .qr-rules { font-size: 12pt; line-height: 1.7; max-width: 150mm; margin-top: 8mm; }
+  body.is-print-poster .qr-foot { font-size: 10pt; margin-top: 8mm; }
+}
 
 /* Ask */
 .ask-success {

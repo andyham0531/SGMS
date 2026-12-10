@@ -196,6 +196,12 @@
     isRejected() {
       return this.me()?.status === "rejected";
     },
+    /* 재학생 전용 기능(우산·인권 Ask·커뮤니티)을 쓸 수 있는 계정인지 —
+       화면을 막는 것과 별개로 저장 직전에 한 번 더 확인한다. */
+    isApprovedUser() {
+      const me = this.me();
+      return !!me && me.status === "approved";
+    },
     /* 거부된 계정이 다시 신청했는지 — 거부 시각보다 신청 시각이 뒤면 재신청으로 본다.
        본인은 status 를 바꿀 수 없으므로(보안 규칙) status 는 rejected 그대로 두고,
        신청서 내용과 appliedAt 만 새로 쓰는 방식이다. */
@@ -406,6 +412,11 @@
     },
     pendingUsers() {
       return state.users.filter((u) => u.status === "pending");
+    },
+    /* 승인 화면에서 확인해야 할 건수 — 새로 낸 신청(pending) + 거부 뒤 다시 낸 신청(rejected·재신청).
+       사이드바·하단 탭 배지가 관리자 콘솔 탭 숫자와 같은 값을 쓰도록 한 곳에서 쉈다. */
+    reviewQueueCount() {
+      return this.pendingUsers().length + this.reapplyQueue().length;
     },
     approvedUsers() {
       return state.users.filter((u) => u.status === "approved" && !u.transferred);
@@ -619,8 +630,9 @@
       return u.deptId === "seondo";
     },
     /* 우산 대여 — 로그인한 본인의 학번으로만. 다른 학번으로 대신 빌릴 수 없다.
+       · 번호를 고를 수 있고(비우면 빌릴 수 있는 첫 우산), 대여 전 책임 확인(ack)이 필요하다.
        (화면에서 입력칸을 잠그는 것과 별개로 저장 직전에 한 번 더 확인한다) */
-    rentUmbrella(studentId, name) {
+    rentUmbrella(studentId, name, { number, ack } = {}) {
       const me = this.me();
       if (!me || me.status !== "approved") {
         return { ok: false, reason: "로그인한 재학생만 우산을 빌릴 수 있어요." };
@@ -630,22 +642,37 @@
       if (!myId) return { ok: false, reason: "계정에 학번이 없어 대여할 수 없어요. 학생회에 알려 주세요." };
       if (id !== myId) return { ok: false, reason: "본인 학번으로만 빌릴 수 있어요." };
       if (this.umbrellaOf(id)) return { ok: false, reason: "이미 대여 중인 우산이 있어요." };
-      const free = this.umbrellaList().find((u) => u.status === "free");
+      if (ack !== true) return { ok: false, reason: "분실·미반납 시 책임 확인에 먼저 동의해 주세요." };
+      const list = this.umbrellaList();
+      let free = null;
+      if (number != null && String(number).trim() !== "") {
+        free = list.find((u) => String(u.number) === String(number).trim()) || null;
+        if (!free) return { ok: false, reason: "그 번호의 우산을 찾지 못했어요." };
+        if (free.status !== "free") return { ok: false, reason: `${free.number}번 우산은 지금 빌릴 수 없어요. 다른 번호를 골라 주세요.` };
+      } else {
+        free = list.find((u) => u.status === "free") || null;
+      }
       if (!free) return { ok: false, reason: "대여 가능한 우산이 없습니다." };
-      const due = U.day(1);
       Object.assign(free, {
         status: "rent",
         studentId: id,
         name: this.nameOf(id) || me.name || name || "",
         rentedAt: U.ymd(new Date()),
-        due: U.ymd(due),
+        due: U.ymd(U.day(1)),
         overdue: 0,
         lastRemindedYmd: null,
+        lastRemindStatus: null,
+        /* 대여 확인(책임 동의) 시각 — 나중에 분실·미반납 분쟁 때 근거가 된다. */
+        rentAckAt: new Date().toISOString(),
+        returnPhoto: null,
+        returnedAt: null,
       });
       this.save();
       return { ok: true, umbrella: free };
     },
-    returnUmbrellaOf(studentId) {
+    /* 우산 반납 — 사진 인증이 필수다(우산꽂이에 꽂은 모습).
+       사진은 선도부가 「확인 완료」를 누를 때까지 보관하고, 그때 바로 지운다. */
+    returnUmbrellaOf(studentId, { photo } = {}) {
       const me = this.me();
       const id = String(studentId || "").trim();
       if (!me || me.status !== "approved") {
@@ -656,10 +683,42 @@
       }
       const u = this.umbrellaOf(id);
       if (!u) return { ok: false, reason: "대여 중인 우산이 없습니다." };
+      if (!photo || !photo.dataUrl) {
+        return { ok: false, reason: "우산꽂이에 꽂은 사진을 올려야 반납할 수 있어요." };
+      }
       const overdue = this.umbrellaDueInfo(u).overdue;
-      this.returnUmbrella(u.number);
+      this.returnUmbrella(u.number, { photo, by: "student" });
       return { ok: true, umbrella: u, overdue };
     },
+    /* 선도부가 현장에서 바로 처리하는 반납 — 사진 없이도 반납 처리만 한다. */
+    returnUmbrellaByStaff(number) {
+      if (!this.canManageUmbrella()) return { ok: false, reason: "선도부·회장단만 처리할 수 있어요." };
+      const u = this.umbrellaList().find((x) => String(x.number) === String(number));
+      if (!u) return { ok: false, reason: "그 번호의 우산을 찾지 못했어요." };
+      if (u.status !== "rent") return { ok: false, reason: "지금 대여 중인 우산이 아니에요." };
+      this.returnUmbrella(u.number, { by: "staff" });
+      return { ok: true, umbrella: u };
+    },
+    /* 반납 사진 확인 — 사진을 확인한 즉시 데이터에서 지운다(용량 절약).
+       확인 시각·확인한 사람만 남긴다. */
+    confirmUmbrellaReturn(number) {
+      if (!this.canManageUmbrella()) return { ok: false, reason: "선도부·회장단만 확인할 수 있어요." };
+      const u = this.umbrellaList().find((x) => String(x.number) === String(number));
+      if (!u || !u.returnPhoto || !u.returnPhoto.dataUrl) {
+        return { ok: false, reason: "확인할 반납 사진이 없어요." };
+      }
+      const bytes = Number(u.returnPhoto.bytes) || 0;
+      u.returnPhoto = null;
+      u.returnCheckedAt = new Date().toISOString();
+      u.returnCheckedBy = this.me()?.name || "";
+      this.save();
+      return { ok: true, bytes };
+    },
+    /* 아직 확인하지 않은 반납 사진 — 선도부 우산 관리 카드가 쓴다. */
+    pendingReturnPhotos() {
+      return this.umbrellaList().filter((u) => u.returnPhoto && u.returnPhoto.dataUrl);
+    },
+
     /* 학생 한 명의 벌점 요약 — 「내 벌점」 화면이 쓰는 한 곳.
        · records(최종 부여 완료) : seondo.records(v2_penalties)에 확정된 벌점
        · pending(선생님 부여 대기) : 아침선도 기록 중 아직 settledAt 이 없는 것
@@ -694,6 +753,7 @@
       };
     },
     addAsk({ category, question, grade }) {
+      if (!this.isApprovedUser()) return { ok: false, reason: "승인된 재학생만 인권 Ask를 남길 수 있어요." };
       const id = U.uid("a");
       state.rights.asks.unshift({
         id,
@@ -1048,7 +1108,7 @@
       const pts = Number(score);
       if (!id || !name) return { ok: false, reason: "학번과 이름을 모두 입력해주세요." };
       if (!why) return { ok: false, reason: "사유를 입력해주세요." };
-      if (!Number.isFinite(pts) || pts < 0) return { ok: false, reason: "점수를 확인해 주세요." };
+      if (!Number.isFinite(pts) || pts <= 0 || pts > 20) return { ok: false, reason: "점수는 1~20점 사이로 입력해 주세요." };
       const known = this.nameOf(id);
       if (known) name = known;
       state.seondo.morningRecords = state.seondo.morningRecords || [];
@@ -1206,12 +1266,32 @@
       return { ok: true, count: list.length, name: this.nameOf(id) || id };
     },
 
-    returnUmbrella(number) {
+    returnUmbrella(number, { photo, by } = {}) {
       const u = state.seondo.umbrellas.find((x) => x.number === number);
       if (!u) return;
+      /* 누가 빌렸던 우산인지·얼마나 연체됐는지는 반납 기록으로 남긴다. */
+      const prev = {
+        studentId: u.studentId || "",
+        name: u.name || "",
+        due: u.due || null,
+        rentedAt: u.rentedAt || null,
+        overdue: Number(u.overdue) || 0,
+      };
       Object.assign(u, {
         status: "free", studentId: null, name: null, due: null, rentedAt: null,
         overdue: 0, lastRemindedYmd: null, lastRemindStatus: null,
+        returnedAt: new Date().toISOString(),
+        returnedStudentId: prev.studentId,
+        returnedName: prev.name,
+        returnedRentedAt: prev.rentedAt,
+        returnOverdue: prev.overdue,
+        returnBy: by || "student",
+        /* 반납 사진 — 선도부가 확인하면 confirmUmbrellaReturn 이 지운다. */
+        returnPhoto: photo && photo.dataUrl
+          ? { dataUrl: photo.dataUrl, bytes: Number(photo.bytes) || 0, at: new Date().toISOString() }
+          : null,
+        returnCheckedAt: null,
+        returnCheckedBy: null,
       });
       this.save();
     },
@@ -2107,6 +2187,7 @@
       return m;
     },
     addCommunityPost({ category, body, title }) {
+      if (!this.isApprovedUser()) return null;
       const post = {
         id: U.uid("cm"),
         category: category || "자유",
@@ -2153,6 +2234,7 @@
       return !!(p && this.myCommunity().hidden.includes(p.id));
     },
     toggleLike(id) {
+      if (!this.isApprovedUser()) return null;
       const p = this.posts().find((x) => x.id === id);
       if (!p) return null;
       const m = this.myCommunity();
@@ -2163,6 +2245,7 @@
       return !on;
     },
     addComment(postId, body, opts = {}) {
+      if (!this.isApprovedUser()) return;
       const p = this.posts().find((x) => x.id === postId);
       if (!p) return;
       const nick = opts.nick || "익명 " + String(10 + Math.floor(Math.random() * 90));
@@ -2269,6 +2352,7 @@
       this.save();
     },
     reportPost(id, reason) {
+      if (!this.isApprovedUser()) return;
       const p = this.posts().find((x) => x.id === id);
       if (!p) return;
       p.reports = (p.reports || 0) + 1;

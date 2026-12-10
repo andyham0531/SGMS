@@ -117,7 +117,7 @@
       <h2 class="auth-box-title">다시 만나서 반가워요</h2>
       <p class="auth-box-sub">${isTeacher
         ? "선생님 이메일과 비밀번호로 로그인하세요. 결재함·전 부서 열람은 승인 후 바로 열립니다."
-        : "학번 5자리와 비밀번호로 로그인하세요. 로그인하지 않아도 급식·시간표·학사일정·공지·커뮤니티는 볼 수 있어요."}</p>
+        : "학번 5자리와 비밀번호로 로그인하세요. 로그인하지 않아도 급식·시간표·학사일정·공지사항은 볼 수 있어요."}</p>
 
       <div class="auth-tabs auth-role mt-16" role="tablist" aria-label="로그인 종류">
         <button type="button" class="${isTeacher ? "" : "is-active"}" data-action="login-type" data-arg="student" role="tab" aria-selected="${isTeacher ? "false" : "true"}">재학생</button>
@@ -384,7 +384,7 @@
 
         <div class="pending-note">${isTeacher
           ? "승인되면 결재함과 부서 열람을 바로 쓸 수 있어요."
-          : "승인 전에도 급식·시간표·우산 대여는 그대로 사용할 수 있어요."}</div>
+          : "승인 전에도 급식·시간표·학사일정·공지사항은 그대로 볼 수 있어요. 우산 대여·인권 Ask·커뮤니티는 승인 후에 열립니다."}</div>
         <div class="auth-form-actions">
           <a class="btn btn-secondary" href="#/home">학생 홈</a>
           <button class="btn" data-action="logout">로그아웃</button>
@@ -393,7 +393,7 @@
     `);
   };
 
-  S.views.rejectedScreen = function () {
+  S.views.rejectedScreen = function ({ title } = {}) {
     const me = store.me();
     if (!me) return "";
     /* 승인된 계정이 이 화면을 직접 열었다면 거부 화면을 보여 줄 이유가 없다. */
@@ -411,7 +411,7 @@
     const inApp = !["login", "welcome", "pending"].includes(route.name);
     if (inApp) {
       return h`
-        ${UI.pageHead({ eyebrow: "가입", title: "가입이 승인되지 않았어요", sub: "재학생 인증이 거부된 계정이에요." })}
+        ${UI.pageHead({ eyebrow: "가입", title: title || "가입이 승인되지 않았어요", sub: "재학생 인증이 거부된 계정이에요." })}
         <div class="card card-pad">
           ${UI.empty("lock", isTeacher ? "선생님 가입이 승인되지 않았어요" : "재학생 인증이 승인되지 않았어요",
             `${reason} · 우산 대여·인권 Ask·커뮤니티는 승인된 재학생만 쓸 수 있어요.`,
@@ -465,6 +465,47 @@
       </div>
     `);
   };
+
+  /* ============================================================
+     승인된 재학생 전용 기능 게이트
+     우산 대여(#/umbrella) · 인권 Ask(#/ask) · 커뮤니티(#/community)는
+     승인된(approved) 계정만 쓸 수 있다. 화면마다 다른 안내가 나오지 않도록
+     세 상태를 한 곳에서 정한다.
+       · 승인      → null (화면을 그대로 그린다)
+       · 승인 대기 → 승인 대기 안내(심사 중 + 학생 홈)
+       · 가입 거부 → 거부 안내(사유 + 다시 신청 + 학생 홈)
+       · 비로그인  → 재학생 로그인 필요 안내(로그인 + 학생 홈)
+     ============================================================ */
+  S.views.approvedGate = function ({ title } = {}) {
+    const me = store.me();
+    if (me && me.status === "approved") return null;
+    const label = title || "";
+    if (me && me.status === "pending") return pendingGate(label);
+    if (me && me.status === "rejected") return S.views.rejectedScreen({ title: label });
+    return guestGate(label);
+  };
+  /* 이 화면이 재학생 전용이라는 것을 셸 안 카드로 알린다. */
+  function gateShell(label, empty) {
+    return h`
+      ${label ? UI.pageHead({ eyebrow: "학생 서비스", title: label, sub: "재학생 인증을 마친 계정만 쓸 수 있어요." }) : ""}
+      <div class="card card-pad">${empty}</div>`;
+  }
+  function pendingGate(label) {
+    return gateShell(label, UI.empty("clock", "재학생 인증을 확인하고 있어요",
+      `승인되면 ${label ? label + "를" : "이 기능을"} 바로 쓸 수 있어요. 보통 하루 안에 처리돼요.`,
+      h`<div class="row gap-8" style="justify-content:center;flex-wrap:wrap">
+        <a class="btn" href="#/pending">심사 상태 보기</a>
+        <a class="btn btn-secondary" href="#/home">학생 홈으로</a>
+      </div>`));
+  }
+  function guestGate(label) {
+    return gateShell(label, UI.empty("lock", "재학생 로그인 후 이용할 수 있어요",
+      "우산 대여·인권 Ask·커뮤니티는 재학생 인증을 마친 계정만 쓸 수 있어요. 급식·시간표·학사일정·공지사항은 로그인 없이 볼 수 있어요.",
+      h`<div class="row gap-8" style="justify-content:center;flex-wrap:wrap">
+        <a class="btn" href="#/login" data-action="goto-login">로그인하기</a>
+        <a class="btn btn-secondary" href="#/home">학생 홈으로</a>
+      </div>`));
+  }
 
   /* ── 재신청 ───────────────────────────────────────────────
      거부된 계정은 status 를 스스로 바꿀 수 없다(보안 규칙). 그래서 신청서 내용과

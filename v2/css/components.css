@@ -60,6 +60,10 @@
   letter-spacing: -0.025em;
 }
 .sec-head .sec-sub { font-size: 12px; color: var(--gray-40); margin-top: 3px; }
+/* 제목 옆에 배지·버튼이 둘 이상이면 좁은 화면에서 줄을 바꾼다 */
+.sec-head-wrap { flex-wrap: wrap; align-items: flex-start; }
+.sec-head-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.sec-head-actions .btn { white-space: nowrap; }
 .sec-link {
   display: inline-flex; align-items: center; gap: 3px;
   font-size: 12.5px; font-weight: 600; color: var(--gray-70);

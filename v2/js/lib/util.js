@@ -77,16 +77,20 @@
   };
   U.dateLabel = (d, withYear = false) => {
     const x = new Date(d);
+    /* 날짜가 비었거나 깨진 값이면 "NaN년 NaN월"을 그리지 않고 — 로 둔다. */
+    if (Number.isNaN(x.getTime())) return "—";
     const base = `${x.getMonth() + 1}월 ${x.getDate()}일`;
     return withYear ? `${x.getFullYear()}년 ${base}` : base;
   };
   U.dateFull = (d) => {
     const x = new Date(d);
+    if (Number.isNaN(x.getTime())) return "—";
     const dow = "일월화수목금토"[x.getDay()];
     return `${x.getFullYear()}년 ${x.getMonth() + 1}월 ${x.getDate()}일 (${dow})`;
   };
   U.timeLabel = (d) => {
     const x = new Date(d);
+    if (Number.isNaN(x.getTime())) return "—";
     const h = x.getHours();
     const m = String(x.getMinutes()).padStart(2, "0");
     return `${h < 12 ? "오전" : "오후"} ${h % 12 || 12}:${m}`;

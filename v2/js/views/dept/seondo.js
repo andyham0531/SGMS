@@ -22,7 +22,7 @@
             <span class="rot-grade">${w.grade}학년 주</span>
             <span class="rot-fri">금요일 ${w.days[4].serving ? w.days[4].pair : "급식 없음"}</span>
           </div>`)}
-        <div class="helper mt-8">급식선도는 1학년 → 2학년 순서로 격주(12:00–12:25)로 돌아가고, 금요일은 8주 순서(A→E→B→F→C→G→D→H)로 맡습니다. 급식이 없는 날(시험·휴업·공휴일·방학)은 서지 않고 다음 주 순서도 밀리지 않습니다. A~H조 편성은 바꾸기 전까지 그대로예요.</div>
+        <div class="helper mt-8">학년은 격주, 금요일은 A→E→B→F→C→G→D→H 8주 순환 — 급식이 없는 날은 서지 않고 다음 주 순서도 밀리지 않아요.</div>
       </section>`;
   }
 
@@ -41,8 +41,43 @@
         store.syncUmbrellaOverdue();
         const umbrellaList = store.umbrellaList();
         const overdue = umbrellaList.filter((u) => u.overdue > 0);
+        /* 학생이 사진으로 반납한 건 — 선도부가 확인하면 사진을 지운다. */
+        const pendingPhotos = umbrellaList.filter((u) => u.returnPhoto && u.returnPhoto.dataUrl);
+        const recentReturns = umbrellaList
+          .filter((u) => u.status === "free" && u.returnedAt)
+          .sort((a, b) => String(b.returnedAt).localeCompare(String(a.returnedAt)))
+          .slice(0, 4);
         return h`
           ${store.canManageUmbrella() && S.umbRemindCard ? S.umbRemindCard() : ""}
+
+          <div class="sec-head sec-head-wrap mt-16">
+            <div><h2>반납 확인</h2><div class="sec-sub">학생이 올린 반납 사진을 확인하면 그 즉시 사진이 삭제돼요.</div></div>
+            <div class="sec-head-actions">
+              <span class="badge ${pendingPhotos.length ? "badge-warn" : "badge-neutral"}">확인 대기 ${pendingPhotos.length}건</span>
+              <button class="btn btn-secondary btn-sm" data-action="umb-qr-sheet">${icon("file")} QR 안내판 인쇄</button>
+            </div>
+          </div>
+          <section class="card card-pad">
+            ${pendingPhotos.length ? h`
+              <div class="umb-check-list">
+                ${pendingPhotos.map((u) => h`
+                  <div class="umb-check-row">
+                    <button class="umb-check-photo" data-action="umb-photo-view" data-arg="${u.number}" aria-label="${u.number}번 우산 반납 사진 크게 보기">
+                      <img src="${u.returnPhoto.dataUrl}" alt="${u.number}번 우산 반납 사진">
+                    </button>
+                    <div class="grow">
+                      <div class="umb-check-title"><b>${u.number}번 우산</b> · ${u.returnedName || "이름 없음"}${u.returnedStudentId ? h`<span class="faint" style="font-size:11px"> ${u.returnedStudentId}</span>` : ""}</div>
+                      <div class="umb-check-sub">${u.returnedAt ? U.dateLabel(u.returnedAt) + " " + U.timeLabel(u.returnedAt) : ""} 반납${u.returnOverdue ? ` · ${u.returnOverdue}일 연체` : ""}${u.returnPhoto.bytes ? ` · 사진 ${U.bytesLabel(u.returnPhoto.bytes)}` : ""}</div>
+                    </div>
+                    <button class="btn btn-sm" data-action="umb-confirm-return" data-arg="${u.number}">${icon("check")} 확인 완료</button>
+                  </div>`)}
+              </div>` : h`<div class="callout callout-muted">${icon("checkCircle")}<div>확인할 반납 사진이 없어요. 학생이 우산을 반납하면 이 자리에 사진이 올라와요.</div></div>`}
+            ${recentReturns.length ? h`
+              <div class="umb-check-recent">
+                <span class="faint" style="font-size:11px">최근 반납</span>
+                ${recentReturns.map((u) => h`<span class="umb-check-chip">${u.number}번 · ${u.returnedName || "—"} · ${u.returnCheckedAt ? "확인 완료(사진 삭제)" : u.returnPhoto ? "확인 대기" : "서면 반납"}</span>`)}
+              </div>` : ""}
+          </section>
 
           <div class="split-main mt-16">
             <section class="card">
@@ -102,11 +137,19 @@
 
       if (tab === "duty") {
         const week = S.duty.week();
+        /* 아침선도는 선도부장·차장이 함께 선다 — 이름을 코드에 박지 않고 부서 명단에서 뽑는다. */
+        const seondoMembers = store.usersInDept("seondo");
+        const morningNames = [
+          ...seondoMembers.filter((u) => /부장/.test(String(u.position || ""))),
+          ...seondoMembers.filter((u) => /차장/.test(String(u.position || ""))),
+        ].slice(0, 2).map((u) => u.name);
         return h`
           <div class="grid grid-2 duty-rule-grid">
             ${S.duty.widgets.morningCard({ todayPlan: plan })}
             <section class="card card-pad">
               <div class="sec-head"><h2>급식선도 규칙</h2><span class="badge badge-info">1→2학년 격주</span></div>
+              <details class="duty-rules">
+                <summary>규칙 자세히 보기</summary>
               <ul class="rule-list">
                 <li>학생회는 <b>1·2학년이 각 8명</b>이라, <b>A~H조 8개 조에 2명씩</b> 들어갑니다.</li>
                 <li>한 주는 <b>한 학년</b>이 맡고, 다음 주에 다음 학년으로 넘어갑니다 — <b>1학년 → 2학년</b> 순서입니다(3학년은 서지 않습니다).</li>
@@ -116,6 +159,8 @@
                 <li><b>급식이 있는 날만</b> 섭니다. 기말고사·휴업일·공휴일·방학처럼 급식이 없는 날은 빠지고, <b>그 조가 다음 주로 밀리지 않아요</b> — 다음 주는 원래 순서 그대로 이어집니다.</li>
                 <li>시간은 ${store.state.seondo.duty.lunch.start} – ${store.state.seondo.duty.lunch.end}, 장소는 ${store.state.seondo.duty.lunch.place}입니다.</li>
               </ul>
+              </details>
+              <div class="helper mt-8">한 주는 한 학년(1→2학년), 월~목은 A~D·E~H조가 2주씩, 금요일은 8주 순환으로 맡아요.</div>
             </section>
           </div>
 
@@ -135,7 +180,7 @@
                   ${week.days.map((d) => h`
                     <tr class="${d.isToday ? "is-today" : ""} ${d.serving ? "" : "is-off"}">
                       <td class="t-strong">${d.label} ${d.day.getMonth() + 1}/${d.day.getDate()}${d.isToday ? U.raw(' <span class="badge badge-info">오늘</span>') : ""}</td>
-                      <td>${d.dow === 1 ? "함석민 · 백승주" : h`<span class="faint">—</span>`}</td>
+                      <td>${d.dow === 1 ? (morningNames.length ? morningNames.join(" · ") : h`<span class="faint">미배정</span>`) : h`<span class="faint">—</span>`}</td>
                       <td>${d.serving
                         ? h`${d.pair}${d.friday ? h` <span class="faint">순환</span>` : ""}`
                         : h`<span class="faint">급식 없음${d.mealNote ? " · " + d.mealNote : ""}</span>`}</td>
@@ -176,7 +221,7 @@
                   ${UI.kv("아침선도", "매주 월요일 07:30 – 08:55")}
                 </div>
               </section>
-              <div class="callout">${icon("info")}<div>조원 이름은 개인정보라 기본으로 비워 두었어요. <b>조원 수정</b>에서 A~H조에 <b>2명</b>씩 정하면 선도부·회장단·선생님 화면에 함께 저장되고, <b>바꿀 때까지 모든 주에 그대로</b> 적용돼요.</div></div>
+              <div class="callout">${icon("info")}<div><b>조원 수정</b>에서 A~H조에 2명씩 정하면 선도부·회장단·선생님 화면에 함께 저장돼요. 개인정보라 기본은 비워 두었어요.</div></div>
             </div>
           </div>
         `;

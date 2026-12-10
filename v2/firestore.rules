@@ -147,29 +147,37 @@ service cloud.firestore {
       allow read: if true;
       allow write: if isCouncil();
     }
+    /* 우산 대여·반납은 승인된 재학생만 — 대여 현황(번호·상태)은 누구나 읽는다. */
     match /v2_umbrellas/{id} {
       allow read: if true;
-      allow write: if signedIn();
+      allow write: if approved();
     }
 
     /* ── 커뮤니티 ─────────────────────────────────────────
-       로그인한 재학생이 글·댓글을 쓰고, 삭제는 작성자·학생회. */
+       승인된 재학생만 읽고 쓴다(승인 대기·거부·비로그인은 앱에서도 막는다).
+       글 수정은 작성자·학생회, 또는 신고·좋아요·조회·댓글 수처럼 글에 딸린 숫자만. */
     match /v2_posts/{id} {
-      allow read: if true;
-      allow create: if signedIn();
-      allow update: if signedIn();
-      allow delete: if signedIn() && (isCouncil() || resource.data.get('authorId', '') == request.auth.uid);
+      allow read: if approved();
+      allow create: if approved();
+      allow update: if approved() && (
+        isCouncil()
+        || resource.data.get('authorId', '') == request.auth.uid
+        || request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['reports', 'lastReport', 'likes', 'views', 'comments', 'hidden', 'dismissed'])
+      );
+      allow delete: if approved() && (isCouncil() || resource.data.get('authorId', '') == request.auth.uid);
     }
     match /v2_poster_feedback/{id} {
-      allow read: if signedIn();
-      allow create: if signedIn();
+      allow read: if approved();
+      allow create: if approved();
       allow update, delete: if isCouncil();
     }
 
     /* ── 교내 기록 (로그인한 재학생 열람, 기록은 학생회가 씀) ──── */
+    /* 인권 Ask — 승인된 재학생이 묻고, 답변은 인권부·학생회가 단다. */
     match /v2_suggestions/{id} {
-      allow read: if signedIn();
-      allow create: if signedIn();
+      allow read: if approved();
+      allow create: if approved();
       allow update, delete: if isCouncil();
     }
     match /v2_roster/{docId} {

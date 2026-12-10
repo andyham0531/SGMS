@@ -209,7 +209,8 @@
 
   function councilSidebar() {
     const route = S.router.current();
-    const pending = store.pendingUsers().length;
+    /* 배지는 관리자 콘솔 「승인 대기」 탭과 같은 수 — 재신청 건도 포함한다. */
+    const pending = store.reviewQueueCount();
     const unread = store.totalUnread();
     return h`
       <div class="nav-section">
@@ -244,7 +245,8 @@
      배지에는 “결재 대기 + 가입 신청”과 “벌점 대상” 수를 바로 보여 준다. */
   function teacherSidebar() {
     const route = S.router.current();
-    const pendingUsers = store.pendingUsers().length;
+    /* 승인·결재 배지 — 신규 신청 + 재신청(관리자 콘솔 승인 대기 탭과 같은 수) */
+    const pendingUsers = store.reviewQueueCount();
     const docWait = (S.teacher && S.teacher.docWaitCount ? S.teacher.docWaitCount() : { total: 0 }).total;
     const dueRows = store.morningPendingRecords().length;
     const lunchRows = store.lunchList();
@@ -426,7 +428,7 @@
     /* 선생님 탭: 선생님 홈 · 승인/결재 · 아침 벌점 · 급식선도 (학생 메뉴 없음) */
     if (m === "teacher") {
       const dueRows = store.morningPendingRecords().length;
-      const pendingUsers = store.pendingUsers().length;
+      const pendingUsers = store.reviewQueueCount();
       const docWait = (S.teacher && S.teacher.docWaitCount ? S.teacher.docWaitCount() : { total: 0 }).total;
       const route = S.router.current();
       const lunchDue = store.lunchList().filter((r) => Math.floor((r.count || 0) / 2) > 0).length;

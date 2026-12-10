@@ -29,6 +29,7 @@ JS_FILES = [
     "js/db.js",
     "js/lib/util.js",
     "js/lib/icons.js",
+    "js/lib/qr.js",
     "js/lib/ui.js",
     "js/lib/roster-sheet.js",
     "js/data/council-schedule.js",

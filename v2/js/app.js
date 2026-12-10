@@ -23,6 +23,9 @@
   S.ui.drawerOpen = false;
 
   const COUNCIL_ROUTES = ["council", "messages", "archive", "dept", "admin", "teacher"];
+  /* 승인된 재학생만 쓰는 화면 — 우산 대여 · 인권 Ask · 커뮤니티(목록·상세).
+     승인 대기·가입 거부·비로그인은 각 상태에 맞는 안내로 막는다(app.js render 참고). */
+  const APPROVED_ROUTES = ["umbrella", "ask", "community"];
   /* 선생님 전용 화면 — 로그인·승인과 별개로 “선생님 계정”만 열린다. */
   const TEACHER_ROUTES = ["teacher-home", "teacher-morning", "teacher-lunch"];
   const TITLES = {
@@ -67,6 +70,11 @@
   function viewFor(route) {
     if (route.name === "login" || route.name === "welcome") return S.views.auth();
     if (route.name === "pending") return S.views.pendingScreen();
+    /* 재학생 전용 화면 — 승인된 계정만 그린다. 주소(#/community 등)로 바로 들어와도 같다. */
+    if (APPROVED_ROUTES.includes(route.name)) {
+      const gate = S.views.approvedGate({ title: TITLES[route.name] || "" });
+      if (gate != null) return gate;
+    }
     if (route.name === "home") return S.views.home();
     if (route.name === "meals") return S.views.meals();
     if (route.name === "timetable") return S.views.timetable();
@@ -158,6 +166,44 @@
     if (!sameRoute && route.name === "calendar") {
       S.ui.calCategory = "전체";
       S.ui.calView = "month";
+    }
+
+    /* #/pending — 가입 신청 직후의 “승인 대기” 화면. 대기(pending) 계정만 열린다.
+       비로그인은 로그인으로, 승인된 계정은 자기 홈으로 돌린다(빈 화면이 열리지 않게). */
+    if (route.name === "pending") {
+      if (!me && S.db && S.db.settled === false) {
+        S.shell.render(h`<div class="card card-pad">${UI.empty("lock", "확인 중이에요", "로그인 상태를 확인하고 있어요. 잠시만 기다려 주세요.")}</div>`,
+          { active: route.name, tabScreen: false });
+        return;
+      }
+      if (!me || me.status === "rejected") {
+        S.ui.nextRoute = "pending";
+        S.router.go("login", { replace: true });
+        return;
+      }
+      if (me.status === "approved") {
+        S.router.go(store.isTeacher() ? "teacher-home" : "home", { replace: true });
+        return;
+      }
+    }
+
+    /* #/messages — 방을 고르지 않고 들어오면 기본 방(전체 공지)을 연다. */
+    if (route.name === "messages" && !route.param) {
+      const ch = store.defaultChannel ? store.defaultChannel() : null;
+      S.router.go("messages/" + (ch?.id || "general"), { replace: true });
+      return;
+    }
+
+    /* 재학생 전용 화면(우산·인권 Ask·커뮤니티)로 비로그인 상태에서 바로 들어왔으면
+       로그인 뒤 이 화면으로 돌아오게 적어 둔다(학생회실 앞 QR → #/umbrella). */
+    if (APPROVED_ROUTES.includes(route.name) && !me) S.ui.nextRoute = route.raw;
+
+    /* 재학생 전용 화면(우산·인권 Ask·커뮤니티) — 앱을 켠 직후 인증 확인 전에는
+       게스트로 단정하지 않고 잠깐 기다린다(로그인 사용자에게 "로그인 필요"가 스쳤다 사라지던 문제). */
+    if (APPROVED_ROUTES.includes(route.name) && !me && S.db && S.db.settled === false) {
+      S.shell.render(h`<div class="card card-pad">${UI.empty("lock", "확인 중이에요", "로그인 상태를 확인하고 있어요. 잠시만 기다려 주세요.")}</div>`,
+        { active: route.name, tabScreen: false });
+      return;
     }
 
     /* 학생회 전용 화면 진입: 로그인 + 승인 + 학생회 소속 필요 */
@@ -314,6 +360,17 @@
      액션
      ============================================================ */
   const A = (S.actions = {});
+
+  /* 재학생 전용 기능(우산·인권 Ask·커뮤니티)의 동작 앞 공통 확인.
+     화면은 가려져 있어도 버튼·주소로 동작이 불릴 수 있으므로 저장 직전에 한 번 더 본다. */
+  function requireApproved(feature) {
+    if (store.isApprovedUser()) return true;
+    const me = store.me();
+    UI.toast(!me ? `재학생 로그인 후 ${feature}을(를) 쓸 수 있어요`
+      : me.status === "rejected" ? `가입이 승인되지 않아 ${feature}을(를) 쓸 수 없어요`
+      : `승인되면 ${feature}을(를) 쓸 수 있어요`, "warn");
+    return false;
+  }
 
   /* ── 공통 ─────────────────────────────────────────────── */
   A["account-menu"] = (arg, el) => S.shell.accountMenu(el);
@@ -1448,12 +1505,16 @@
 
   function goAfterLogin() {
     const me = store.me();
+    /* 로그인 전에 열려던 화면 — QR로 #/umbrella 에 바로 들어왔거나 권한 화면을 눌렀을 때
+       로그인 뒤 그 화면으로 돌아간다. 한 번 쓰면 지운다(다음 로그인에 남지 않게). */
+    const next = S.ui.nextRoute && S.ui.nextRoute !== "login" ? S.ui.nextRoute : "";
+    S.ui.nextRoute = null;
     /* 거부된 계정도 홈은 열린다 — 우산·인권 Ask·커뮤니티만 각 화면에서 막는다. */
     if (me && me.status === "pending") S.router.go("pending");
     /* 선생님은 학생 홈·학생회 홈 대신 선생님 전용 홈으로 바로 들어간다. */
-    else if (me && store.isTeacher()) S.router.go(S.ui.nextRoute || "teacher-home");
-    else if (me && store.isCouncilMember()) S.router.go(S.ui.nextRoute || "council");
-    else S.router.go("home");
+    else if (me && store.isTeacher()) S.router.go(next || "teacher-home");
+    else if (me && store.isCouncilMember()) S.router.go(next || "council");
+    else S.router.go(next || "home");
   }
 
   async function doLogin() {
@@ -2012,33 +2073,102 @@
     S.app.refresh();
   };
 
-  /* 우산 */
+  /* 우산 — 대여(번호 선택 + 책임 확인) · 반납(사진 인증) · 선도부 확인(사진 삭제) */
   A["umb-rent"] = () => {
     /* 대여는 로그인한 본인 학번으로만 — 입력칸 값이 아니라 계정의 학번을 쓴다. */
     const me = store.me();
     const id = me && me.status === "approved" ? String(me.studentId || "").trim() : "";
     if (!id) return UI.toast("로그인한 재학생만 우산을 빌릴 수 있어요", "warn");
-    if (store.umbrellaOf(id)) return UI.toast("이미 대여 중인 우산이 있어요", "warn");
+    const number = U.byId("umbPick")?.value || "";
+    const ack = !!U.byId("umbAck")?.checked;
+    if (!ack) return UI.toast("분실·미반납 시 책임 확인에 먼저 체크해 주세요", "warn");
     const name = store.nameOf(id) || me.name || "";
-    const res = store.rentUmbrella(id, name);
+    const res = store.rentUmbrella(id, name, { number, ack });
     if (!res.ok) return UI.toast(res.reason, "warn");
-    UI.toast(`${res.umbrella.name || name} · ${res.umbrella.number}번 우산을 대여했어요`);
-    S.ui.umbLookup = null;
-    S.ui.umbReturnLookup = null;
+    UI.toast(`${res.umbrella.number}번 우산을 대여했어요 · ${U.dateLabel(res.umbrella.due)}까지 반납`);
+    S.ui.umbPick = null;
+    S.ui.umbAck = false;
+    S.ui.umbReturnPhoto = null;
     S.app.refresh();
   };
   A["umb-return"] = () => {
     const me = store.me();
     const mine = me && me.status === "approved" ? String(me.studentId || "").trim() : "";
-    const canOthers = !!mine && store.roleKind(me) === "council";
-    const id = canOthers ? (S.ui.umbReturnLookup?.studentId || "") : mine;
-    if (!id) return UI.toast(canOthers ? "반납할 학번을 먼저 확인해 주세요" : "로그인한 재학생만 우산을 반납할 수 있어요", "warn");
-    const res = store.returnUmbrellaOf(id);
+    if (!mine) return UI.toast("로그인한 재학생만 우산을 반납할 수 있어요", "warn");
+    const photo = S.ui.umbReturnPhoto;
+    if (!photo || !photo.dataUrl) return UI.toast("우산꽂이에 꽂은 사진을 올려야 반납할 수 있어요", "warn");
+    const res = store.returnUmbrellaOf(mine, { photo });
     if (!res.ok) return UI.toast(res.reason, "warn");
     UI.toast(res.overdue ? `${res.umbrella.number}번 우산 반납 · ${res.overdue}일 연체` : `${res.umbrella.number}번 우산을 반납했어요`, res.overdue ? "warn" : "ok");
-    S.ui.umbReturnLookup = null;
-    S.ui.umbLookup = null;
+    S.ui.umbReturnPhoto = null;
     S.app.refresh();
+  };
+  A["umb-return-photo-clear"] = () => {
+    S.ui.umbReturnPhoto = null;
+    S.app.refresh();
+  };
+  /* 반납 사진 확인 — 확인하는 즉시 사진 데이터를 지운다. */
+  A["umb-confirm-return"] = (arg) => {
+    const res = store.confirmUmbrellaReturn(Number(arg));
+    if (!res.ok) return UI.toast(res.reason, "warn");
+    S.app.refresh();
+    UI.toast(`${arg}번 우산 반납을 확인했어요${res.bytes ? ` · 사진 ${U.bytesLabel(res.bytes)} 삭제` : ""}`);
+  };
+  A["umb-photo-view"] = (arg) => {
+    const u = store.umbrellaList().find((x) => String(x.number) === String(arg));
+    if (!u || !u.returnPhoto || !u.returnPhoto.dataUrl) return;
+    UI.modal({
+      title: `${u.number}번 우산 반납 사진`,
+      desc: `${u.returnedName || "학생"} · ${u.returnedAt ? U.dateLabel(u.returnedAt) + " " + U.timeLabel(u.returnedAt) : ""} 반납`,
+      size: "modal-lg",
+      body: h`<div class="umb-photo-view"><img src="${u.returnPhoto.dataUrl}" alt="${u.number}번 우산 반납 사진"></div>
+        <div class="helper mt-8">확인 완료를 누르면 이 사진은 바로 삭제됩니다${u.returnPhoto.bytes ? ` (${U.bytesLabel(u.returnPhoto.bytes)})` : ""}.</div>`,
+      footer: h`<button class="btn btn-secondary" data-modal-close="1">닫기</button>
+        <button class="btn" data-action="umb-confirm-return" data-arg="${u.number}">확인 완료 · 사진 삭제</button>`,
+    });
+  };
+  /* 학생회실 앞 QR 안내판 — A4 한 장으로 인쇄한다(외부 QR 서비스 없이 앱 안에서 생성). */
+  A["umb-qr-sheet"] = () => {
+    const url = "https://andyham0531.github.io/SGMS/v2/#/umbrella";
+    let svg = "";
+    try {
+      svg = S.qr.svg(url, { level: "M", scale: 9, margin: 3, title: "우산 대여 QR 코드" });
+    } catch (err) {
+      console.warn(err);
+    }
+    UI.modal({
+      title: "학생회실 앞 QR 안내판",
+      desc: "인쇄해서 학생회실 앞에 붙여 주세요. 휴대폰 카메라로 QR을 비추면 대여 화면이 바로 열려요.",
+      size: "modal-lg",
+      body: h`
+        <div class="qr-sheet poster-print-sheet">
+          <div class="qr-head">
+            <span class="qr-brand">서울미술고등학교+</span>
+            <h2>우산 대여</h2>
+            <p>학생회실 앞 · 비 오는 날 빌려 가세요</p>
+          </div>
+          <div class="qr-body">
+            ${svg ? U.raw(svg) : h`<div class="qr-fallback">QR을 만들지 못했어요. 주소를 직접 입력해 주세요.</div>`}
+          </div>
+          <div class="qr-url">${url}</div>
+          <ul class="qr-rules">
+            <li>휴대폰 카메라로 QR을 비추면 대여 화면이 열려요.</li>
+            <li>17,000원 고가 우산입니다. 분실·미반납 시 책임이 따릅니다.</li>
+            <li>반납은 <b>우산꽂이에 꽂은 사진</b>으로 인증해 주세요.</li>
+            <li>반납은 다음 날까지 · 연체하면 30일 동안 빌릴 수 없어요.</li>
+          </ul>
+          <div class="qr-foot">서울미술고등학교 학생회 · 선도부</div>
+        </div>`,
+      footer: h`<button class="btn btn-secondary" data-modal-close="1">닫기</button>
+        <button class="btn" data-action="umb-qr-print">${icon("file")} 인쇄 / PDF</button>`,
+    });
+  };
+  A["umb-qr-print"] = () => {
+    document.body.classList.add("is-print-poster");
+    setTimeout(() => {
+      window.print();
+      document.body.classList.remove("is-print-poster");
+    }, 150);
   };
   /* 반납 독촉 — 오늘 아직 안 보낸 대여일·연체 건에만 간다(하루 한 번). */
   A["umb-remind"] = async () => {
@@ -2079,11 +2209,7 @@
 
   /* Ask */
   A["ask-submit"] = () => {
-    if (!store.me()) {
-      UI.toast("인권 Ask는 로그인한 재학생만 남길 수 있어요", "warn");
-      S.router.go("login");
-      return;
-    }
+    if (!requireApproved("인권 Ask")) return;
     const text = U.byId("askText")?.value.trim();
     const category = U.byId("askCategory")?.value;
     const grade = U.byId("askGrade")?.value;
@@ -2157,7 +2283,9 @@
   A["sd-minus"] = (arg) => { store.adjustRecord(arg, -1); S.app.refresh(); };
   A["sd-del"] = (arg) => { store.removeRecord(arg); S.app.refresh(); UI.toast("기록을 삭제했어요"); };
   A["sd-umbrella-return"] = (arg) => {
-    store.returnUmbrella(Number(arg));
+    /* 선도부가 현장에서 처리하는 반납 — 사진 없이 반납만 처리한다(사진은 학생 앱 반납에만). */
+    const res = store.returnUmbrellaByStaff(Number(arg));
+    if (!res.ok) return UI.toast(res.reason, "warn");
     S.app.refresh();
     UI.toast(`${arg}번 우산을 반납 처리했어요`);
   };
@@ -3336,14 +3464,14 @@
       title: "내 D-Day 추가",
       desc: "수행평가·시험·과제·개인 일정을 내 달력에 등록해요.",
       body: h`
-        <div class="field"><label class="label" for="ddTitle">일정 이름</label><input class="input" id="ddTitle" placeholder="예: 동시대 미술 수행평가"></div>
+        <div class="field"><label class="label" for="ddTitle">일정 이름</label><input class="input" id="ddTitle" maxlength="60" placeholder="예: 동시대 미술 수행평가"></div>
         <div class="field-row">
-          <div class="field"><label class="label" for="ddDate">날짜</label><input class="input" id="ddDate" type="date" value="${U.ymd(U.day(3))}"></div>
+          <div class="field"><label class="label" for="ddDate">날짜</label><input class="input" id="ddDate" type="date" value="${U.ymd(new Date())}"></div>
           <div class="field"><label class="label" for="ddType">종류</label>
             <select class="select" id="ddType"><option>수행평가</option><option>시험</option><option>과제</option><option>개인</option></select>
           </div>
         </div>
-        <div class="field"><label class="label" for="ddSubject">과목 <span class="faint">(선택)</span></label><input class="input" id="ddSubject" placeholder="예: 동시대 미술"></div>`,
+        <div class="field"><label class="label" for="ddSubject">과목 <span class="faint">(선택)</span></label><input class="input" id="ddSubject" maxlength="30" placeholder="예: 동시대 미술"></div>`,
       footer: `<button class="btn btn-secondary" data-modal-close="1">취소</button><button class="btn" data-action="dday-save">추가</button>`,
     });
   };
@@ -3466,15 +3594,12 @@
   A["community-write-cat"] = (arg) => { S.ui.communityWriteCat = arg; S.app.refresh(); };
   A["community-open"] = (arg) => { store.viewPost(arg); S.router.go("community/" + arg); };
   A["community-compose"] = () => {
-    if (!store.me()) {
-      UI.toast("로그인하면 글을 쓸 수 있어요", "warn");
-      S.ui.nextRoute = "community";
-      return S.router.go("login");
-    }
+    if (!requireApproved("커뮤니티")) return;
     S.ui.communityWriteCat = S.ui.communityWriteCat || "자유";
     S.views.communityCompose();
   };
   A["community-post"] = () => {
+    if (!requireApproved("커뮤니티")) return;
     const title = (U.byId("cmTitle")?.value || "").trim();
     const body = U.byId("cmBody")?.value.trim();
     if (!title) return UI.toast("제목을 적어 주세요", "warn");
@@ -3485,7 +3610,7 @@
     S.app.refresh();
     UI.toast(cleaned.hit ? "일부 표현을 가리고 올렸어요" : "글을 올렸어요");
   };
-  A["community-like"] = (arg) => { store.toggleLike(arg); S.app.refresh(); };
+  A["community-like"] = (arg) => { if (!requireApproved("커뮤니티")) return; store.toggleLike(arg); S.app.refresh(); };
   A["community-bookmark"] = (arg) => {
     const on = store.toggleBookmark(arg);
     S.app.refresh();
@@ -3545,6 +3670,7 @@
     input.setSelectionRange(input.value.length, input.value.length);
   };
   A["comment-submit"] = (arg) => {
+    if (!requireApproved("커뮤니티")) return;
     const input = U.byId("commentBody");
     const body = input?.value.trim();
     if (!body) return UI.toast("댓글을 입력해 주세요", "warn");
@@ -3590,6 +3716,7 @@
     });
   };
   A["comment-report-submit"] = (arg) => {
+    if (!requireApproved("커뮤니티")) return;
     const [postId, commentId] = String(arg).split("|");
     const reason = document.querySelector('input[name="commentReportReason"]:checked')?.value || "기타";
     const c = store.reportComment(postId, commentId, reason);
@@ -3599,6 +3726,7 @@
   };
 
   A["community-report-submit"] = (arg) => {
+    if (!requireApproved("커뮤니티")) return;
     const reason = document.querySelector('input[name="reportReason"]:checked')?.value || "기타";
     const p = store.reportPost(arg, reason);
     UI.closeModal();
@@ -4767,6 +4895,31 @@
           UI.toast(`이미지를 ${U.bytesLabel(v.bytes)}로 준비했어요`);
         })
         .catch((err) => UI.toast(err.message, "warn"));
+      return;
+    }
+    /* 우산 대여 — 번호 선택·책임 확인 체크는 화면을 다시 그리지 않고 버튼만 켠다. */
+    if (el.id === "umbPick") { S.ui.umbPick = el.value; return; }
+    if (el.id === "umbAck") {
+      S.ui.umbAck = !!el.checked;
+      const btn = document.querySelector('[data-action="umb-rent"]');
+      if (btn) btn.disabled = !el.checked;
+      return;
+    }
+    /* 우산 반납 사진 — 올리면 100KB 안팎으로 줄여 보관한다(선도부 확인 뒤 삭제). */
+    if (el.id === "umbReturnCam" || el.id === "umbReturnFile") {
+      const file = el.files?.[0];
+      if (!file) return;
+      UI.toast("반납 사진을 준비하는 중이에요…");
+      U.compressImage(file, { max: 900, quality: 0.55 })
+        .then((v) => (v.bytes > 120 * 1024
+          ? U.shrinkDataUrl(v.dataUrl, { max: 900, targetBytes: 100 * 1024 }).then((small) => ({ ...v, ...small }))
+          : v))
+        .then((v) => {
+          S.ui.umbReturnPhoto = v;
+          S.app.refresh();
+          UI.toast(`반납 사진을 ${U.bytesLabel(v.bytes)}로 준비했어요`);
+        })
+        .catch((err) => UI.toast(err.message || "사진을 준비하지 못했어요", "warn"));
       return;
     }
     if (el.name === "mnReason") {

@@ -120,10 +120,15 @@
     const active = allowed ? (asked || tabs[0].id) : "";
     /* 주소로 들어온 탭이 이 계정에 열리지 않는 탭이면 다른 탭 내용을 대신 보여 주지 않는다. */
     if (!allowed) {
+      const reason = {
+        approvals: "가입 승인은 부장단과 선생님만 처리할 수 있어요.",
+        years: "학년도 전환과 명렬표 관리는 부장단과 선생님만 할 수 있어요.",
+        submissions: "전 부서 제출물은 회장단만 볼 수 있어요.",
+        members: "구성원 관리는 학생회 전체를 볼 수 있는 계정만 열 수 있어요.",
+      }[asked] || "이 계정에는 열리지 않는 화면이에요.";
       return h`
         ${UI.pageHead({ eyebrow: "학생회 워크스페이스", title: "관리자 콘솔", sub: "이 화면은 볼 수 있는 권한이 없어요." })}
-        <div class="card card-pad">${UI.empty("lock", "열 수 없는 화면이에요",
-          "가입 승인은 부장단과 선생님만 처리할 수 있어요.",
+        <div class="card card-pad">${UI.empty("lock", "열 수 없는 화면이에요", reason,
           `<a class="btn btn-secondary" href="#/council">학생회 홈으로</a>`)}</div>`;
     }
 

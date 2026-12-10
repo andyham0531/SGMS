@@ -44,7 +44,7 @@
         <div class="duty-board-head">
           <div>
             <h2 class="section-title">기록 입력</h2>
-            <div class="section-desc">학번을 입력하면 명렬표에서 이름이 채워집니다.</div>
+            <div class="section-desc">학번과 사유로 아침선도 기록을 남깁니다.</div>
           </div>
           <span class="rec-badge is-morning">아침선도</span>
         </div>
@@ -82,7 +82,7 @@
                 <div class="field-row ${isCustom ? "" : "hidden"}" id="mnCustomFields">
                   <div class="field">
                     <label class="label" for="mnCustomReason">사유 직접 입력</label>
-                    <input class="input" id="mnCustomReason" placeholder="예: 교복 미착용" ${editable ? "" : "disabled"}>
+                    <input class="input" id="mnCustomReason" maxlength="20" placeholder="예: 교복 미착용" ${editable ? "" : "disabled"}>
                   </div>
                   <div class="field">
                     <label class="label" for="mnCustomScore">점수</label>
