@@ -2548,17 +2548,51 @@
     },
 
     /* ── 메시지 ───────────────────────────────────────── */
-    sendMessage(channelId, text) {
+    sendMessage(channelId, text, attachments) {
       const me = this.me();
-      if (!me || !text.trim()) return null;
+      const body = String(text == null ? "" : text).trim();
+      /* Firebase Storage 없이 Firestore 문서 안에 넣는 첨부 — 화면에 필요한 값만 남긴다. */
+      const list = (Array.isArray(attachments) ? attachments : [])
+        .filter((a) => a && a.dataUrl)
+        .slice(0, U.CHAT_ATTACH_MAX_COUNT || 6)
+        .map((a) => {
+          const out = {
+            kind: a.kind === "image" ? "image" : "file",
+            name: String(a.name || (a.kind === "image" ? "사진" : "파일")).slice(0, 80),
+            type: String(a.type || "application/octet-stream"),
+            size: Math.max(0, Number(a.size) || 0),
+            dataUrl: String(a.dataUrl),
+          };
+          if (out.kind === "image" && a.width && a.height) {
+            out.w = Number(a.width);
+            out.h = Number(a.height);
+          }
+          return out;
+        });
+      /* 글자도 없고 첨부도 없으면 보내지 않는다. */
+      if (!me || (!body && !list.length)) return null;
       /* 볼 수 없는 방(학생 전용방에 들어온 선생님 등)에는 쓰지 않는다. */
       const target = this.channel(channelId);
       if (target && !this.canSeeChannel(target)) return null;
-      const msg = { id: U.uid("m"), userId: me.id, text: text.trim(), at: new Date().toISOString() };
+      const msg = { id: U.uid("m"), userId: me.id, text: body, at: new Date().toISOString() };
+      if (list.length) msg.attach = list;
       (state.messages[channelId] = state.messages[channelId] || []).push(msg);
       state.readAt[channelId] = Date.now() + 1000;
       this.save();
       return msg;
+    },
+    /* 알림·배너에 쓸 한 줄 요약 — 글자 없이 사진·파일만 보낸 메시지도
+       “사진 2장”처럼 내용이 보이게 한다. */
+    messagePreview(m) {
+      const t = String((m && m.text) || "").replace(/\s+/g, " ").trim();
+      if (t) return t.slice(0, 160);
+      const at = m && Array.isArray(m.attach) ? m.attach.filter(Boolean) : [];
+      if (!at.length) return "";
+      const imgs = at.filter((a) => a.kind === "image").length;
+      const firstFile = at.find((a) => a.kind !== "image");
+      if (imgs && !firstFile) return `사진 ${imgs}장`;
+      if (imgs && firstFile) return `사진 ${imgs}장 · ${firstFile.name || "파일"}`;
+      return (firstFile && firstFile.name) || "첨부파일";
     },
     markRead(channelId) {
       if (!channelId) return;

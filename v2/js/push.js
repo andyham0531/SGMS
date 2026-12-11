@@ -366,7 +366,7 @@
           : (S.store.channelTitle(channel) || "메시지") + " 새 메시지";
     return fanout(subs, {
       title,
-      body: who + ": " + String(msg.text || "").slice(0, 160),
+      body: who + ": " + (S.store.messagePreview ? S.store.messagePreview(msg) : String(msg.text || "").slice(0, 160)),
       url: appUrl("/messages/" + channel.id),
       tag: "sgms-ch-" + channel.id,
       ttl: 3600,

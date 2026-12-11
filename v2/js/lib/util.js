@@ -369,6 +369,103 @@
 
   U.bytesLabel = (n) => (n > 1024 * 1024 ? (n / 1024 / 1024).toFixed(1) + "MB" : Math.max(1, Math.round(n / 1024)) + "KB");
 
+  /* ── 메시지 첨부 — 사진 압축 · 파일 읽기 ─────────────────
+     Firebase Storage(유료) 없이 Firestore 문서(1MB) 안에 넣어야 하므로
+     사진은 긴 변 1280px·JPEG로 줄이고, 일반 파일은 원본 600KB까지만 받는다.
+     용량은 모두 “문서에 실제로 들어가는 문자열 길이(=base64 글자 수)” 로 잰다. */
+  U.encodedLen = (dataUrl) => String(dataUrl || "").length;
+  U.dataUrlBytes = (dataUrl) => {
+    const s = String(dataUrl || "");
+    const i = s.indexOf(",");
+    return i < 0 ? 0 : Math.round((s.length - i - 1) * 0.75);
+  };
+  U.CHAT_IMG_MAX_EDGE = 1280;
+  U.CHAT_IMG_MAX_ENCODED = 270 * 1024;   /* 사진 1장이 문서에서 차지하는 글자 수 상한(~264KB) */
+  U.CHAT_FILE_MAX_BYTES = 600 * 1024;    /* 일반 파일 원본 크기 상한 */
+  U.CHAT_TOTAL_MAX_ENCODED = 900 * 1024; /* 한 메시지 첨부 합계(문서 1MB 안쪽) */
+  U.CHAT_ATTACH_MAX_COUNT = 6;
+
+  /* 사진 1장 → 첨부용 dataUrl. 품질을 낮추고 크기를 줄여가며 목표 용량에 맞춘다. */
+  U.compressChatImage = function (file, { maxEdge = U.CHAT_IMG_MAX_EDGE, target = U.CHAT_IMG_MAX_ENCODED } = {}) {
+    return new Promise((resolve, reject) => {
+      if (!file || !/^image\//.test(file.type || "")) {
+        reject(new Error("사진 파일이 아니에요"));
+        return;
+      }
+      if (file.size > 30 * 1024 * 1024) {
+        reject(new Error("사진이 너무 커요 (30MB 이하만 올릴 수 있어요)"));
+        return;
+      }
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error("사진을 읽지 못했어요"));
+      reader.onload = () => {
+        const src = String(reader.result || "");
+        const img = new Image();
+        img.onerror = () => reject(new Error("이 사진 형식은 열 수 없어요. 아이폰 사진은 「사진 보관함」에서 고르면 JPEG로 바뀌어요"));
+        img.onload = () => {
+          const iw = img.naturalWidth || img.width;
+          const ih = img.naturalHeight || img.height;
+          if (!iw || !ih) {
+            reject(new Error("사진 크기를 확인하지 못했어요"));
+            return;
+          }
+          /* GIF(움직이는 그림)와 작은 PNG(스크린샷)는 원본이 더 작으면 그대로 쓴다. */
+          const keepOriginal = () => (file.type === "image/gif" || file.type === "image/png") && U.encodedLen(src) <= target;
+          let scale = Math.min(1, maxEdge / Math.max(iw, ih));
+          let quality = 0.82;
+          let out = "";
+          let w = iw;
+          let h = ih;
+          for (let i = 0; i < 10; i += 1) {
+            w = Math.max(1, Math.round(iw * scale));
+            h = Math.max(1, Math.round(ih * scale));
+            const canvas = document.createElement("canvas");
+            canvas.width = w;
+            canvas.height = h;
+            const ctx = canvas.getContext("2d");
+            /* 투명 PNG를 JPEG로 바꾸면 검게 나오므로 흰 바탕을 깐다. */
+            ctx.fillStyle = "#ffffff";
+            ctx.fillRect(0, 0, w, h);
+            ctx.drawImage(img, 0, 0, w, h);
+            out = canvas.toDataURL("image/jpeg", quality);
+            if (U.encodedLen(out) <= target) break;
+            if (quality > 0.52) quality -= 0.1;
+            else scale *= 0.82;
+          }
+          /* 원본(PNG·GIF)을 그대로 쓰는 경우에는 형식·확장자도 원본에 맞춘다. */
+          let type = "image/jpeg";
+          if (keepOriginal() && U.encodedLen(src) < U.encodedLen(out)) {
+            out = src;
+            w = iw;
+            h = ih;
+            type = file.type === "image/gif" ? "image/gif" : "image/png";
+          }
+          resolve({
+            dataUrl: out,
+            encoded: U.encodedLen(out),
+            width: w,
+            height: h,
+            type,
+            ext: type === "image/png" ? "png" : type === "image/gif" ? "gif" : "jpg",
+            originalBytes: file.size,
+          });
+        };
+        img.src = src;
+      };
+      reader.readAsDataURL(file);
+    });
+  };
+
+  /* 일반 파일 1개 → dataUrl (Base64). */
+  U.readFileAsDataUrl = function (file) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error("파일을 읽지 못했어요"));
+      reader.onload = () => resolve(String(reader.result || ""));
+      reader.readAsDataURL(file);
+    });
+  };
+
   /* ── 상태 표기 ────────────────────────────────────────── */
   U.STATUS = {
     pending: ["승인 대기", "badge-warn"],

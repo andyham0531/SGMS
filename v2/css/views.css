@@ -937,6 +937,74 @@ a.channel-card:hover { border-color: var(--brand-300); box-shadow: var(--shadow-
   font-size: 11.5px; color: var(--ink-2);
 }
 .msg-attach svg { width: 14px; height: 14px; color: var(--gray-40); }
+
+/* ── 메시지 첨부 — 사진 썸네일 · 파일 카드 ───────────────── */
+.msg-atts { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
+.msg.cont .msg-atts { margin-top: 4px; }
+.msg-imgs { display: flex; flex-wrap: wrap; gap: 5px; max-width: 330px; }
+.msg-img {
+  display: block; padding: 0; margin: 0; max-width: 240px;
+  border: 1px solid var(--line); border-radius: var(--r-md);
+  overflow: hidden; background: var(--surface-3); line-height: 0; cursor: zoom-in;
+  transition: border-color .13s, box-shadow .13s;
+}
+.msg-img img { display: block; width: 100%; height: auto; max-height: 240px; object-fit: cover; }
+.msg-imgs.is-multi .msg-img { width: calc(50% - 3px); max-width: 160px; }
+.msg-imgs.is-multi .msg-img img { height: 118px; }
+.msg-img:hover { border-color: var(--brand-400); box-shadow: var(--shadow-sm); }
+.msg-img:focus-visible { outline: 2px solid var(--brand-400); outline-offset: 2px; }
+.msg-file {
+  display: flex; align-items: center; gap: 9px; width: 100%; max-width: 300px;
+  padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--r-md);
+  background: var(--surface-2); text-align: left; font: inherit; color: var(--ink-2);
+  transition: border-color .13s, background .13s;
+}
+.msg-file:hover { border-color: var(--brand-400); background: var(--brand-50); }
+.mf-ic { width: 30px; height: 30px; flex: none; border-radius: 8px; background: var(--brand-100); color: var(--brand-700); display: grid; place-items: center; }
+.mf-ic svg { width: 15px; height: 15px; color: var(--brand-700); }
+.mf-main { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 1px; }
+.mf-main b { font-size: 12px; font-weight: 600; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mf-main em { font-size: 10.5px; font-style: normal; color: var(--gray-40); }
+.mf-dl { flex: none; display: flex; color: var(--gray-40); }
+.mf-dl svg { width: 15px; height: 15px; }
+
+/* 큰 사진 미리보기 */
+.msg-img-modal .modal-body { padding: 10px 16px 14px; }
+.msg-img-view { display: grid; place-items: center; background: var(--surface-3); border-radius: var(--r-md); padding: 6px; }
+.msg-img-view img { display: block; max-width: 100%; max-height: 68vh; border-radius: 6px; }
+
+/* 입력창 위 첨부 대기 칩 */
+.composer-atts { padding: 0 0 2px; }
+.composer-atts:empty { display: none; }
+.ca-wrap { display: flex; flex-wrap: wrap; gap: 7px; margin-bottom: 6px; }
+.ca-chip { position: relative; display: flex; align-items: center; gap: 7px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-2); }
+.ca-photo { width: 54px; height: 54px; padding: 0; overflow: hidden; }
+.ca-photo img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.ca-file { padding: 5px 6px 5px 5px; max-width: 230px; }
+.ca-ic { width: 26px; height: 26px; flex: none; border-radius: 7px; background: var(--brand-100); color: var(--brand-700); display: grid; place-items: center; }
+.ca-ic svg { width: 13px; height: 13px; color: var(--brand-700); }
+.ca-main { min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.ca-main b { font-size: 11.5px; font-weight: 600; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 148px; }
+.ca-main em { font-size: 10px; font-style: normal; color: var(--gray-40); }
+.ca-x { display: grid; place-items: center; width: 16px; height: 16px; flex: none; border: 0; border-radius: 50%; background: var(--surface-3); color: var(--gray-70); }
+.ca-x svg { width: 10px; height: 10px; }
+.ca-x:hover { background: var(--danger-soft); color: var(--danger); }
+.ca-photo .ca-x { position: absolute; top: -5px; right: -5px; width: 18px; height: 18px; background: var(--gray-70); color: #fff; border: 2px solid var(--surface); }
+.ca-photo .ca-x svg { width: 9px; height: 9px; }
+.ca-sum { font-size: 10.5px; color: var(--gray-40); margin: 0 0 6px 1px; }
+.composer-file { display: none; }
+
+/* 끌어다 놓기 안내 */
+.chat { position: relative; }
+.chat.is-drop::after {
+  content: "여기에 떨어뜨리면 첨부돼요";
+  position: absolute; inset: 8px; z-index: 6;
+  display: grid; place-items: center;
+  border: 2px dashed var(--brand-400); border-radius: var(--r-lg);
+  background: rgba(50, 56, 122, 0.06);
+  color: var(--brand-700); font-size: 12.5px; font-weight: 600;
+  pointer-events: none;
+}
 .msg-day { display: flex; align-items: center; gap: 10px; margin: 16px 0 10px; font-size: 10.5px; color: var(--gray-40); }
 .msg-day::before, .msg-day::after { content: ""; flex: 1; height: 1px; background: var(--line-soft); }
 .msg-pinned {

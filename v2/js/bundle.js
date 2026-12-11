@@ -1460,6 +1460,103 @@
 
   U.bytesLabel = (n) => (n > 1024 * 1024 ? (n / 1024 / 1024).toFixed(1) + "MB" : Math.max(1, Math.round(n / 1024)) + "KB");
 
+  /* ── 메시지 첨부 — 사진 압축 · 파일 읽기 ─────────────────
+     Firebase Storage(유료) 없이 Firestore 문서(1MB) 안에 넣어야 하므로
+     사진은 긴 변 1280px·JPEG로 줄이고, 일반 파일은 원본 600KB까지만 받는다.
+     용량은 모두 “문서에 실제로 들어가는 문자열 길이(=base64 글자 수)” 로 잰다. */
+  U.encodedLen = (dataUrl) => String(dataUrl || "").length;
+  U.dataUrlBytes = (dataUrl) => {
+    const s = String(dataUrl || "");
+    const i = s.indexOf(",");
+    return i < 0 ? 0 : Math.round((s.length - i - 1) * 0.75);
+  };
+  U.CHAT_IMG_MAX_EDGE = 1280;
+  U.CHAT_IMG_MAX_ENCODED = 270 * 1024;   /* 사진 1장이 문서에서 차지하는 글자 수 상한(~264KB) */
+  U.CHAT_FILE_MAX_BYTES = 600 * 1024;    /* 일반 파일 원본 크기 상한 */
+  U.CHAT_TOTAL_MAX_ENCODED = 900 * 1024; /* 한 메시지 첨부 합계(문서 1MB 안쪽) */
+  U.CHAT_ATTACH_MAX_COUNT = 6;
+
+  /* 사진 1장 → 첨부용 dataUrl. 품질을 낮추고 크기를 줄여가며 목표 용량에 맞춘다. */
+  U.compressChatImage = function (file, { maxEdge = U.CHAT_IMG_MAX_EDGE, target = U.CHAT_IMG_MAX_ENCODED } = {}) {
+    return new Promise((resolve, reject) => {
+      if (!file || !/^image\//.test(file.type || "")) {
+        reject(new Error("사진 파일이 아니에요"));
+        return;
+      }
+      if (file.size > 30 * 1024 * 1024) {
+        reject(new Error("사진이 너무 커요 (30MB 이하만 올릴 수 있어요)"));
+        return;
+      }
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error("사진을 읽지 못했어요"));
+      reader.onload = () => {
+        const src = String(reader.result || "");
+        const img = new Image();
+        img.onerror = () => reject(new Error("이 사진 형식은 열 수 없어요. 아이폰 사진은 「사진 보관함」에서 고르면 JPEG로 바뀌어요"));
+        img.onload = () => {
+          const iw = img.naturalWidth || img.width;
+          const ih = img.naturalHeight || img.height;
+          if (!iw || !ih) {
+            reject(new Error("사진 크기를 확인하지 못했어요"));
+            return;
+          }
+          /* GIF(움직이는 그림)와 작은 PNG(스크린샷)는 원본이 더 작으면 그대로 쓴다. */
+          const keepOriginal = () => (file.type === "image/gif" || file.type === "image/png") && U.encodedLen(src) <= target;
+          let scale = Math.min(1, maxEdge / Math.max(iw, ih));
+          let quality = 0.82;
+          let out = "";
+          let w = iw;
+          let h = ih;
+          for (let i = 0; i < 10; i += 1) {
+            w = Math.max(1, Math.round(iw * scale));
+            h = Math.max(1, Math.round(ih * scale));
+            const canvas = document.createElement("canvas");
+            canvas.width = w;
+            canvas.height = h;
+            const ctx = canvas.getContext("2d");
+            /* 투명 PNG를 JPEG로 바꾸면 검게 나오므로 흰 바탕을 깐다. */
+            ctx.fillStyle = "#ffffff";
+            ctx.fillRect(0, 0, w, h);
+            ctx.drawImage(img, 0, 0, w, h);
+            out = canvas.toDataURL("image/jpeg", quality);
+            if (U.encodedLen(out) <= target) break;
+            if (quality > 0.52) quality -= 0.1;
+            else scale *= 0.82;
+          }
+          /* 원본(PNG·GIF)을 그대로 쓰는 경우에는 형식·확장자도 원본에 맞춘다. */
+          let type = "image/jpeg";
+          if (keepOriginal() && U.encodedLen(src) < U.encodedLen(out)) {
+            out = src;
+            w = iw;
+            h = ih;
+            type = file.type === "image/gif" ? "image/gif" : "image/png";
+          }
+          resolve({
+            dataUrl: out,
+            encoded: U.encodedLen(out),
+            width: w,
+            height: h,
+            type,
+            ext: type === "image/png" ? "png" : type === "image/gif" ? "gif" : "jpg",
+            originalBytes: file.size,
+          });
+        };
+        img.src = src;
+      };
+      reader.readAsDataURL(file);
+    });
+  };
+
+  /* 일반 파일 1개 → dataUrl (Base64). */
+  U.readFileAsDataUrl = function (file) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error("파일을 읽지 못했어요"));
+      reader.onload = () => resolve(String(reader.result || ""));
+      reader.readAsDataURL(file);
+    });
+  };
+
   /* ── 상태 표기 ────────────────────────────────────────── */
   U.STATUS = {
     pending: ["승인 대기", "badge-warn"],
@@ -5604,17 +5701,51 @@
     },
 
     /* ── 메시지 ───────────────────────────────────────── */
-    sendMessage(channelId, text) {
+    sendMessage(channelId, text, attachments) {
       const me = this.me();
-      if (!me || !text.trim()) return null;
+      const body = String(text == null ? "" : text).trim();
+      /* Firebase Storage 없이 Firestore 문서 안에 넣는 첨부 — 화면에 필요한 값만 남긴다. */
+      const list = (Array.isArray(attachments) ? attachments : [])
+        .filter((a) => a && a.dataUrl)
+        .slice(0, U.CHAT_ATTACH_MAX_COUNT || 6)
+        .map((a) => {
+          const out = {
+            kind: a.kind === "image" ? "image" : "file",
+            name: String(a.name || (a.kind === "image" ? "사진" : "파일")).slice(0, 80),
+            type: String(a.type || "application/octet-stream"),
+            size: Math.max(0, Number(a.size) || 0),
+            dataUrl: String(a.dataUrl),
+          };
+          if (out.kind === "image" && a.width && a.height) {
+            out.w = Number(a.width);
+            out.h = Number(a.height);
+          }
+          return out;
+        });
+      /* 글자도 없고 첨부도 없으면 보내지 않는다. */
+      if (!me || (!body && !list.length)) return null;
       /* 볼 수 없는 방(학생 전용방에 들어온 선생님 등)에는 쓰지 않는다. */
       const target = this.channel(channelId);
       if (target && !this.canSeeChannel(target)) return null;
-      const msg = { id: U.uid("m"), userId: me.id, text: text.trim(), at: new Date().toISOString() };
+      const msg = { id: U.uid("m"), userId: me.id, text: body, at: new Date().toISOString() };
+      if (list.length) msg.attach = list;
       (state.messages[channelId] = state.messages[channelId] || []).push(msg);
       state.readAt[channelId] = Date.now() + 1000;
       this.save();
       return msg;
+    },
+    /* 알림·배너에 쓸 한 줄 요약 — 글자 없이 사진·파일만 보낸 메시지도
+       “사진 2장”처럼 내용이 보이게 한다. */
+    messagePreview(m) {
+      const t = String((m && m.text) || "").replace(/\s+/g, " ").trim();
+      if (t) return t.slice(0, 160);
+      const at = m && Array.isArray(m.attach) ? m.attach.filter(Boolean) : [];
+      if (!at.length) return "";
+      const imgs = at.filter((a) => a.kind === "image").length;
+      const firstFile = at.find((a) => a.kind !== "image");
+      if (imgs && !firstFile) return `사진 ${imgs}장`;
+      if (imgs && firstFile) return `사진 ${imgs}장 · ${firstFile.name || "파일"}`;
+      return (firstFile && firstFile.name) || "첨부파일";
     },
     markRead(channelId) {
       if (!channelId) return;
@@ -7740,7 +7871,7 @@
           : (S.store.channelTitle(channel) || "메시지") + " 새 메시지";
     return fanout(subs, {
       title,
-      body: who + ": " + String(msg.text || "").slice(0, 160),
+      body: who + ": " + (S.store.messagePreview ? S.store.messagePreview(msg) : String(msg.text || "").slice(0, 160)),
       url: appUrl("/messages/" + channel.id),
       tag: "sgms-ch-" + channel.id,
       ttl: 3600,
@@ -12452,6 +12583,80 @@
   const h = U.html;
   const icon = S.icon;
 
+  /* ── 메시지 첨부(사진·파일) 그리기 ────────────────────
+     Firebase Storage 없이 Firestore 문서 안에 넣은 dataUrl 을 그대로 그린다.
+     사진은 썸네일로 보이고 누르면 큰 미리보기, 파일은 내려받기 버튼이 된다. */
+  function attachItems(m) {
+    if (Array.isArray(m.attach)) return m.attach.filter((a) => a && a.dataUrl);
+    /* 예전 메시지의 { name, size } 문자열 첨부 — 내려받기 없이 이름만 보여 준다. */
+    if (m.attach && m.attach.name) return [{ legacy: true, name: m.attach.name, size: m.attach.size }];
+    return [];
+  }
+
+  function fileKindLabel(type, name) {
+    const t = String(type || "");
+    const ext = (String(name || "").split(".").pop() || "").toUpperCase();
+    if (/pdf/.test(t)) return "PDF";
+    if (/wordprocessingml|\.docx?$/i.test(t + " " + name)) return "DOC";
+    if (/presentationml|\.pptx?$/i.test(t + " " + name)) return "PPT";
+    if (/spreadsheetml|\.xlsx?$/i.test(t + " " + name)) return "XLS";
+    if (/hwp|haansoft/i.test(t)) return "HWP";
+    if (/zip|compressed/.test(t)) return "ZIP";
+    if (/^text\//.test(t)) return "TXT";
+    return ext.length <= 4 ? ext : "파일";
+  }
+
+  function attachBlock(chanId, m) {
+    const list = attachItems(m);
+    if (!list.length) return "";
+    const photos = list.filter((a) => a.kind === "image" && !a.legacy);
+    const files = list.filter((a) => a.kind !== "image" && !a.legacy);
+    const legacy = list.filter((a) => a.legacy);
+    const arg = (a) => `${chanId}|${m.id}|${Array.isArray(m.attach) ? m.attach.indexOf(a) : list.indexOf(a)}`;
+    return h`
+      <div class="msg-atts">
+        ${photos.length ? h`
+          <div class="msg-imgs ${photos.length > 1 ? "is-multi" : ""}">
+            ${photos.map((a) => h`
+              <button type="button" class="msg-img" data-action="msg-image" data-arg="${arg(a)}" aria-label="${a.name || "사진"} 크게 보기">
+                <img src="${a.dataUrl}" alt="${a.name || "사진"}" loading="lazy" decoding="async"${a.w && a.h ? h` width="${a.w}" height="${a.h}"` : ""}>
+              </button>`)}
+          </div>` : ""}
+        ${files.map((a) => h`
+          <button type="button" class="msg-file" data-action="msg-download" data-arg="${arg(a)}" aria-label="${a.name} 내려받기">
+            <span class="mf-ic">${icon("file")}</span>
+            <span class="mf-main"><b>${a.name}</b><em>${fileKindLabel(a.type, a.name)} · ${U.bytesLabel(a.size)}</em></span>
+            <span class="mf-dl">${icon("download")}</span>
+          </button>`)}
+        ${legacy.map((a) => h`
+          <div class="msg-attach">${icon("file")}<span>${a.name}</span><span class="faint">${a.size || ""}</span></div>`)}
+      </div>`;
+  }
+
+  /* 입력창 위에 붙는 첨부 대기 칩 — 사진 썸네일 · 파일명/용량 · × 삭제. */
+  S.views.msgAttachChips = function (channelId) {
+    const items = (S.chatAttach && S.chatAttach.list(channelId)) || [];
+    if (!items.length) return "";
+    const encoded = items.reduce((s, a) => s + String(a.dataUrl || "").length, 0);
+    const imgs = items.filter((a) => a.kind === "image").length;
+    const files = items.length - imgs;
+    const sum = [imgs ? `사진 ${imgs}장` : "", files ? `파일 ${files}개` : ""].filter(Boolean).join(" · ");
+    return h`
+      <div class="ca-wrap">
+        ${items.map((a) => (a.kind === "image" ? h`
+          <div class="ca-chip ca-photo">
+            <img src="${a.dataUrl}" alt="${a.name || "사진"}">
+            <button type="button" class="ca-x" data-action="msg-attach-remove" data-arg="${a.id}" aria-label="${a.name || "사진"} 빼기">${icon("x")}</button>
+          </div>` : h`
+          <div class="ca-chip ca-file">
+            <span class="ca-ic">${icon("file")}</span>
+            <span class="ca-main"><b>${a.name}</b><em>${fileKindLabel(a.type, a.name)} · ${U.bytesLabel(a.size)}</em></span>
+            <button type="button" class="ca-x" data-action="msg-attach-remove" data-arg="${a.id}" aria-label="${a.name} 빼기">${icon("x")}</button>
+          </div>`))}
+      </div>
+      <div class="ca-sum">${sum} · 전송 크기 ${U.bytesLabel(encoded)}</div>`;
+  };
+
   function channelGroups() {
     const list = store.channelsForMe();
     /* 학생에게는 「학생만 톡」이 「전체 톡」보다 위에 온다. 선생님에게는 학생만 톡이
@@ -12513,6 +12718,8 @@
             `<button type="button" class="btn btn-secondary" data-action="reload-data">새로고침</button>`)}
         </div>`;
     }
+    /* 첨부 대기 목록은 방마다 하나 — 다른 방으로 옮기면 비운다. */
+    if (S.chatAttach) S.chatAttach.bind(ch.id);
     const messages = store.state.messages[ch.id] || [];
     const members = store.channelMembers(ch);
     const title = store.channelTitle(ch);
@@ -12602,21 +12809,24 @@
                   <div class="msg-avatar">${cont ? "" : UI.avatar(u, "avatar-sm")}</div>
                   <div class="msg-body">
                     ${cont ? "" : h`<div class="msg-head"><span class="msg-name">${u?.name || "알 수 없음"}</span><span class="msg-time">${U.timeLabel(d)}</span></div>`}
-                    <div class="msg-text">${m.text}</div>
-                    ${m.attach ? h`<div class="msg-attach">${icon("file")}<span>${m.attach.name}</span><span class="faint">${m.attach.size}</span>${icon("download")}</div>` : ""}
+                    ${m.text ? h`<div class="msg-text">${m.text}</div>` : ""}
+                    ${attachBlock(ch.id, m)}
                   </div>
                 </div>`;
             }) : UI.empty("chat", "첫 메시지를 남겨보세요", isDm ? `${title} 님에게 먼저 인사를 건네 보세요.` : isGroup ? "함께할 사람에게 첫 메시지를 보내 보세요." : "부서원에게 인사해 보세요.")}
           </div>
 
           <div class="composer">
+            <div class="composer-atts" id="msgAttachList">${S.views.msgAttachChips(ch.id)}</div>
             <div class="composer-box">
               <textarea id="msgInput" rows="1" placeholder="${title}에 메시지 보내기" aria-label="메시지 입력"></textarea>
               <div class="composer-tools">
-                <button class="icon-btn" data-action="composer-attach" aria-label="파일 첨부">${icon("paperclip")}</button>
+                <button class="icon-btn" data-action="composer-attach" aria-label="사진·파일 첨부" title="사진·파일 첨부">${icon("paperclip")}</button>
                 <button class="composer-send" data-action="msg-send" data-arg="${ch.id}" aria-label="보내기">${icon("send")}</button>
               </div>
             </div>
+            <input type="file" id="msgFileInput" class="composer-file" multiple tabindex="-1" aria-hidden="true">
+            <div class="composer-hint">사진은 붙여넣기나 끌어다 놓기로도 첨부돼요 · 사진은 자동으로 줄여서 보내요</div>
           </div>
         </section>
       </div>
@@ -21453,7 +21663,7 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
     }
     if (!store.messageAlerts() || store.isChannelMuted(payload.channel.id)) return;
     const title = payload.channel.type === "dm" ? `${payload.sender?.name || "새"} 님` : store.channelTitle(payload.channel);
-    const text = `${payload.sender?.name || "학생회"}: ${payload.message.text}`;
+    const text = `${payload.sender?.name || "학생회"}: ${store.messagePreview ? store.messagePreview(payload.message) : payload.message.text}`;
     UI.alertBanner({
       title: `${title} 새 메시지`,
       body: text,
@@ -21466,14 +21676,184 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
     }
   };
 
+  /* ============================================================
+     메시지 첨부 — 사진(자동 축소) · 일반 파일 · 붙여넣기 · 끌어다 놓기
+     Firebase Storage(유료)를 쓰지 않고 Firestore 문서(1MB) 안에 넣는다.
+       · 사진: 긴 변 1280px JPEG — dataUrl 264KB 이하로 줄임
+       · 파일: 원본 600KB 이하만 (Base64 로 약 800KB)
+       · 한 메시지 첨부 합계 900KB 이하 → 문서 여유 약 148KB
+     입력창 위에 붙는 칩은 `#msgAttachList` 만 다시 그려, 치던 글자가 사라지지 않는다.
+     ============================================================ */
+  S.chatAttach = (function () {
+    const st = { channelId: "", items: [] };
+    let seq = 0;
+    const newId = () => "ca-" + (seq += 1).toString(36) + Date.now().toString(36).slice(-4);
+
+    function list(channelId) {
+      if (channelId && st.channelId !== channelId) return [];
+      return st.items;
+    }
+    function bind(channelId) {
+      if (!channelId || st.channelId === channelId) return;
+      st.channelId = channelId;
+      st.items = [];
+    }
+    function paint() {
+      const box = U.byId("msgAttachList");
+      if (!box) return;
+      box.innerHTML = String((S.views.msgAttachChips && S.views.msgAttachChips(st.channelId)) || "");
+    }
+    const encodedTotal = (arr) => (arr || st.items).reduce((s, a) => s + String(a.dataUrl || "").length, 0);
+    function remove(id) {
+      st.items = st.items.filter((a) => a.id !== id);
+      paint();
+    }
+    function clear() {
+      st.items = [];
+      paint();
+    }
+
+    async function add(files) {
+      const picked = Array.from(files || []).filter(Boolean);
+      if (!picked.length) return { added: 0 };
+      const route = S.router.parse();
+      const chId = route.name === "messages" ? (route.param || st.channelId) : "";
+      if (!chId) {
+        UI.toast("메시지방을 먼저 열어 주세요", "warn");
+        return { added: 0 };
+      }
+      bind(chId);
+      let added = 0;
+      for (const f of picked) {
+        if (st.items.length >= U.CHAT_ATTACH_MAX_COUNT) {
+          UI.toast(`첨부는 한 메시지에 ${U.CHAT_ATTACH_MAX_COUNT}개까지 넣을 수 있어요`, "warn");
+          break;
+        }
+        const isImg = /^image\//.test(f.type || "") && !/svg/.test(f.type || "");
+        try {
+          let item;
+          if (isImg) {
+            const r = await U.compressChatImage(f);
+            item = {
+              id: newId(),
+              kind: "image",
+              name: (f.name || "사진").replace(/\.[^.]+$/, "") + "." + (r.ext || "jpg"),
+              type: r.type || "image/jpeg",
+              size: U.dataUrlBytes(r.dataUrl),
+              dataUrl: r.dataUrl,
+              width: r.width,
+              height: r.height,
+              originalBytes: f.size,
+            };
+          } else {
+            /* 무료 Spark 플랜 — 일반 파일은 원본 600KB까지만 받는다. */
+            if (f.size > U.CHAT_FILE_MAX_BYTES) {
+              UI.toast("무료 서버 용량 제한으로 일반 파일은 600KB 이하만 첨부할 수 있어요", "warn");
+              continue;
+            }
+            const dataUrl = await U.readFileAsDataUrl(f);
+            if (U.encodedLen(dataUrl) > U.CHAT_FILE_MAX_BYTES * 1.4) {
+              UI.toast("무료 서버 용량 제한으로 일반 파일은 600KB 이하만 첨부할 수 있어요", "warn");
+              continue;
+            }
+            item = {
+              id: newId(),
+              kind: "file",
+              name: f.name || "파일",
+              type: f.type || "application/octet-stream",
+              size: f.size,
+              dataUrl,
+            };
+          }
+          const room = U.CHAT_TOTAL_MAX_ENCODED - encodedTotal();
+          if (U.encodedLen(item.dataUrl) > room) {
+            UI.toast("첨부 합계가 너무 커요 · 한 메시지에 사진·파일을 합쳐 약 660KB까지만 담을 수 있어요", "warn");
+            continue;
+          }
+          st.items.push(item);
+          added += 1;
+          paint();
+        } catch (err) {
+          UI.toast((err && err.message) || "첨부하지 못했어요", "warn");
+        }
+      }
+      if (added) {
+        const last = st.items[st.items.length - 1];
+        const note = last.originalBytes && last.kind === "image" && last.originalBytes > last.size * 1.3
+          ? ` · ${U.bytesLabel(last.originalBytes)} → ${U.bytesLabel(last.size)}로 줄였어요`
+          : ` · ${U.bytesLabel(last.size)}`;
+        UI.toast(`${last.kind === "image" ? "사진" : last.name} 첨부${note}`);
+        /* 마우스·키보드 환경에서는 바로 글을 이어 쓸 수 있게 입력창으로 돌아간다.
+           터치 기기에서는 키보드가 저절로 올라오지 않게 하지 않는다. */
+        try {
+          if (window.matchMedia && window.matchMedia("(pointer: fine)").matches) U.byId("msgInput")?.focus();
+        } catch (e) { /* focus 실패는 무시 */ }
+      }
+      return { added };
+    }
+
+    return { list, bind, paint, remove, clear, add, encodedTotal, channelId: () => st.channelId };
+  })();
+
+  /* 첨부 찾기 — data-arg = "방|메시지|번호" */
+  function findChatAttach(arg) {
+    const [chanId, msgId, idx] = String(arg || "").split("|");
+    const m = (store.state.messages[chanId] || []).find((x) => x && x.id === msgId);
+    const list = m && Array.isArray(m.attach) ? m.attach : [];
+    const a = list[Number(idx)];
+    return a && a.dataUrl ? a : null;
+  }
+
+  /* dataUrl → Blob 다운로드. iOS Safari 에서도 「파일」앱으로 저장된다. */
+  function downloadDataUrl(dataUrl, name) {
+    try {
+      const s = String(dataUrl || "");
+      const comma = s.indexOf(",");
+      const head = s.slice(0, comma);
+      const b64 = s.slice(comma + 1);
+      const mime = (head.match(/^data:([^;]+)/) || [])[1] || "application/octet-stream";
+      const bin = atob(b64);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i);
+      const blob = new Blob([bytes], { type: mime });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = name || "첨부파일";
+      a.rel = "noopener";
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 8000);
+    } catch (e) {
+      UI.toast("파일을 내려받지 못했어요", "warn");
+    }
+  }
+  S.downloadDataUrl = downloadDataUrl;
+
   function sendMessage(channelId) {
     const input = U.byId("msgInput");
-    const text = input?.value.trim();
-    if (!text) return;
-    const msg = store.sendMessage(channelId, text);
+    const text = (input?.value || "").trim();
+    const atts = S.chatAttach.list(channelId).slice();
+    if (!text && !atts.length) return;
+    /* Firestore 문서 1MB 안에 들어가는지 마지막으로 잰다(UTF-8 실제 바이트). */
+    if (atts.length) {
+      const probe = {
+        id: "probe", userId: "probe", text, at: new Date().toISOString(),
+        attach: atts.map((a) => ({ kind: a.kind, name: a.name, type: a.type, size: a.size, dataUrl: a.dataUrl, w: a.w, h: a.h })),
+      };
+      const size = new Blob([JSON.stringify(probe)]).size;
+      if (size > 950000) {
+        UI.toast(`첨부가 너무 커서 보낼 수 없어요 (${U.bytesLabel(size)} / 한 메시지 900KB까지)`, "warn");
+        return;
+      }
+    }
+    const msg = store.sendMessage(channelId, text, atts);
+    if (!msg) return;
+    S.chatAttach.clear();
     /* 앱을 닫아 둔 수신자에게는 Cloudflare Worker로 푸시를 보낸다(실패해도 저장은 그대로) */
-    if (msg && S.push) S.push.notifyChannel(store.channel(channelId), msg);
-    input.value = "";
+    if (S.push) S.push.notifyChannel(store.channel(channelId), msg);
+    if (input) input.value = "";
     S.app.refresh();
     const body = U.byId("chatBody");
     if (body) body.scrollTop = body.scrollHeight;
@@ -21635,7 +22015,33 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
       },
     });
   };
-  A["composer-attach"] = () => UI.toast("파일 첨부는 실제 Firebase Storage 연결 후 동작합니다.");
+  /* 클립 버튼 — 사진 보관함·카메라·파일을 모두 고를 수 있게 accept 없이 연다.
+     (accept 를 걸면 iOS 에서 사진 보관함이 막히거나 “파일”만 열린다) */
+  A["composer-attach"] = () => {
+    const picker = U.byId("msgFileInput");
+    if (!picker) return UI.toast("메시지방을 먼저 열어 주세요", "warn");
+    picker.value = "";
+    picker.click();
+  };
+  A["msg-attach-remove"] = (arg) => S.chatAttach.remove(arg);
+  A["msg-image"] = (arg) => {
+    const a = findChatAttach(arg);
+    if (!a) return;
+    UI.modal({
+      title: a.name || "사진",
+      desc: `${a.w && a.h ? a.w + "×" + a.h + " · " : ""}${U.bytesLabel(a.size)}`,
+      size: "modal-lg",
+      className: "msg-img-modal",
+      body: h`<div class="msg-img-view"><img src="${a.dataUrl}" alt="${a.name || "사진"}"></div>`,
+      footer: h`<button class="btn btn-secondary" data-modal-close="1">닫기</button>
+               <button class="btn" data-action="msg-download" data-arg="${arg}">${icon("download")} 내려받기</button>`,
+    });
+  };
+  A["msg-download"] = (arg) => {
+    const a = findChatAttach(arg);
+    if (!a) return UI.toast("첨부를 찾지 못했어요", "warn");
+    downloadDataUrl(a.dataUrl, a.name || "첨부파일");
+  };
 
   /* ── 새 대화 (1:1 · 프로젝트 그룹) ──────────────────── */
   A["chat-new"] = () => {
@@ -22885,6 +23291,68 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
     if (UI.isModalOpen() && e.target.classList.contains("modal-scrim")) {
       /* 모달 자체 처리 */
     }
+  });
+
+  /* 사진·파일 고르기 — 클립 버튼이 연 <input type="file"> 의 결과.
+     화면을 다시 그려도 input 이 새로 생기므로 문서에 한 번만 붙인다. */
+  document.addEventListener("change", (e) => {
+    const el = e.target;
+    if (!el || el.id !== "msgFileInput") return;
+    const files = Array.from(el.files || []);
+    el.value = "";
+    if (files.length) S.chatAttach.add(files);
+  });
+
+  /* 붙여넣기 — 스크린샷·복사한 사진을 입력창에서 바로 첨부한다.
+     글이 같이 붙은 경우에는 기본 동작(글자 입력)을 막지 않고 사진만 첨부한다. */
+  document.addEventListener("paste", (e) => {
+    const t = e.target;
+    const inComposer = t && (t.id === "msgInput" || (t.closest && t.closest(".composer")));
+    if (!inComposer) return;
+    if (S.router.parse().name !== "messages") return;
+    const dt = e.clipboardData || window.clipboardData;
+    if (!dt) return;
+    const files = [];
+    let hasText = false;
+    Array.from(dt.items || []).forEach((item) => {
+      if (item.kind === "file") {
+        const f = item.getAsFile && item.getAsFile();
+        if (f) files.push(f);
+      } else if (item.kind === "string" && item.type === "text/plain") {
+        hasText = true;
+      }
+    });
+    /* iOS 처럼 items 대신 files 로만 주는 경우도 있다. */
+    if (!files.length && dt.files && dt.files.length) {
+      Array.from(dt.files).forEach((f) => { if (f) files.push(f); });
+    }
+    if (!files.length) return;
+    if (!hasText) e.preventDefault();
+    S.chatAttach.add(files);
+  });
+
+  /* 끌어다 놓기 — 대화 화면 위로 파일을 떨어뜨리면 첨부된다. */
+  document.addEventListener("dragover", (e) => {
+    const chatEl = e.target.closest && e.target.closest(".chat");
+    if (!chatEl) return;
+    const types = Array.from((e.dataTransfer && e.dataTransfer.types) || []);
+    if (!types.includes("Files")) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "copy";
+    chatEl.classList.add("is-drop");
+  });
+  document.addEventListener("dragleave", (e) => {
+    const chatEl = e.target.closest && e.target.closest(".chat");
+    if (chatEl && !chatEl.contains(e.relatedTarget)) chatEl.classList.remove("is-drop");
+  });
+  document.addEventListener("drop", (e) => {
+    const chatEl = e.target.closest && e.target.closest(".chat");
+    if (!chatEl) return;
+    chatEl.classList.remove("is-drop");
+    const files = Array.from((e.dataTransfer && e.dataTransfer.files) || []);
+    if (!files.length) return;
+    e.preventDefault();
+    S.chatAttach.add(files);
   });
 
   document.addEventListener("submit", (e) => {

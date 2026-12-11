@@ -9,6 +9,80 @@
   const h = U.html;
   const icon = S.icon;
 
+  /* ── 메시지 첨부(사진·파일) 그리기 ────────────────────
+     Firebase Storage 없이 Firestore 문서 안에 넣은 dataUrl 을 그대로 그린다.
+     사진은 썸네일로 보이고 누르면 큰 미리보기, 파일은 내려받기 버튼이 된다. */
+  function attachItems(m) {
+    if (Array.isArray(m.attach)) return m.attach.filter((a) => a && a.dataUrl);
+    /* 예전 메시지의 { name, size } 문자열 첨부 — 내려받기 없이 이름만 보여 준다. */
+    if (m.attach && m.attach.name) return [{ legacy: true, name: m.attach.name, size: m.attach.size }];
+    return [];
+  }
+
+  function fileKindLabel(type, name) {
+    const t = String(type || "");
+    const ext = (String(name || "").split(".").pop() || "").toUpperCase();
+    if (/pdf/.test(t)) return "PDF";
+    if (/wordprocessingml|\.docx?$/i.test(t + " " + name)) return "DOC";
+    if (/presentationml|\.pptx?$/i.test(t + " " + name)) return "PPT";
+    if (/spreadsheetml|\.xlsx?$/i.test(t + " " + name)) return "XLS";
+    if (/hwp|haansoft/i.test(t)) return "HWP";
+    if (/zip|compressed/.test(t)) return "ZIP";
+    if (/^text\//.test(t)) return "TXT";
+    return ext.length <= 4 ? ext : "파일";
+  }
+
+  function attachBlock(chanId, m) {
+    const list = attachItems(m);
+    if (!list.length) return "";
+    const photos = list.filter((a) => a.kind === "image" && !a.legacy);
+    const files = list.filter((a) => a.kind !== "image" && !a.legacy);
+    const legacy = list.filter((a) => a.legacy);
+    const arg = (a) => `${chanId}|${m.id}|${Array.isArray(m.attach) ? m.attach.indexOf(a) : list.indexOf(a)}`;
+    return h`
+      <div class="msg-atts">
+        ${photos.length ? h`
+          <div class="msg-imgs ${photos.length > 1 ? "is-multi" : ""}">
+            ${photos.map((a) => h`
+              <button type="button" class="msg-img" data-action="msg-image" data-arg="${arg(a)}" aria-label="${a.name || "사진"} 크게 보기">
+                <img src="${a.dataUrl}" alt="${a.name || "사진"}" loading="lazy" decoding="async"${a.w && a.h ? h` width="${a.w}" height="${a.h}"` : ""}>
+              </button>`)}
+          </div>` : ""}
+        ${files.map((a) => h`
+          <button type="button" class="msg-file" data-action="msg-download" data-arg="${arg(a)}" aria-label="${a.name} 내려받기">
+            <span class="mf-ic">${icon("file")}</span>
+            <span class="mf-main"><b>${a.name}</b><em>${fileKindLabel(a.type, a.name)} · ${U.bytesLabel(a.size)}</em></span>
+            <span class="mf-dl">${icon("download")}</span>
+          </button>`)}
+        ${legacy.map((a) => h`
+          <div class="msg-attach">${icon("file")}<span>${a.name}</span><span class="faint">${a.size || ""}</span></div>`)}
+      </div>`;
+  }
+
+  /* 입력창 위에 붙는 첨부 대기 칩 — 사진 썸네일 · 파일명/용량 · × 삭제. */
+  S.views.msgAttachChips = function (channelId) {
+    const items = (S.chatAttach && S.chatAttach.list(channelId)) || [];
+    if (!items.length) return "";
+    const encoded = items.reduce((s, a) => s + String(a.dataUrl || "").length, 0);
+    const imgs = items.filter((a) => a.kind === "image").length;
+    const files = items.length - imgs;
+    const sum = [imgs ? `사진 ${imgs}장` : "", files ? `파일 ${files}개` : ""].filter(Boolean).join(" · ");
+    return h`
+      <div class="ca-wrap">
+        ${items.map((a) => (a.kind === "image" ? h`
+          <div class="ca-chip ca-photo">
+            <img src="${a.dataUrl}" alt="${a.name || "사진"}">
+            <button type="button" class="ca-x" data-action="msg-attach-remove" data-arg="${a.id}" aria-label="${a.name || "사진"} 빼기">${icon("x")}</button>
+          </div>` : h`
+          <div class="ca-chip ca-file">
+            <span class="ca-ic">${icon("file")}</span>
+            <span class="ca-main"><b>${a.name}</b><em>${fileKindLabel(a.type, a.name)} · ${U.bytesLabel(a.size)}</em></span>
+            <button type="button" class="ca-x" data-action="msg-attach-remove" data-arg="${a.id}" aria-label="${a.name} 빼기">${icon("x")}</button>
+          </div>`))}
+      </div>
+      <div class="ca-sum">${sum} · 전송 크기 ${U.bytesLabel(encoded)}</div>`;
+  };
+
   function channelGroups() {
     const list = store.channelsForMe();
     /* 학생에게는 「학생만 톡」이 「전체 톡」보다 위에 온다. 선생님에게는 학생만 톡이
@@ -70,6 +144,8 @@
             `<button type="button" class="btn btn-secondary" data-action="reload-data">새로고침</button>`)}
         </div>`;
     }
+    /* 첨부 대기 목록은 방마다 하나 — 다른 방으로 옮기면 비운다. */
+    if (S.chatAttach) S.chatAttach.bind(ch.id);
     const messages = store.state.messages[ch.id] || [];
     const members = store.channelMembers(ch);
     const title = store.channelTitle(ch);
@@ -159,21 +235,24 @@
                   <div class="msg-avatar">${cont ? "" : UI.avatar(u, "avatar-sm")}</div>
                   <div class="msg-body">
                     ${cont ? "" : h`<div class="msg-head"><span class="msg-name">${u?.name || "알 수 없음"}</span><span class="msg-time">${U.timeLabel(d)}</span></div>`}
-                    <div class="msg-text">${m.text}</div>
-                    ${m.attach ? h`<div class="msg-attach">${icon("file")}<span>${m.attach.name}</span><span class="faint">${m.attach.size}</span>${icon("download")}</div>` : ""}
+                    ${m.text ? h`<div class="msg-text">${m.text}</div>` : ""}
+                    ${attachBlock(ch.id, m)}
                   </div>
                 </div>`;
             }) : UI.empty("chat", "첫 메시지를 남겨보세요", isDm ? `${title} 님에게 먼저 인사를 건네 보세요.` : isGroup ? "함께할 사람에게 첫 메시지를 보내 보세요." : "부서원에게 인사해 보세요.")}
           </div>
 
           <div class="composer">
+            <div class="composer-atts" id="msgAttachList">${S.views.msgAttachChips(ch.id)}</div>
             <div class="composer-box">
               <textarea id="msgInput" rows="1" placeholder="${title}에 메시지 보내기" aria-label="메시지 입력"></textarea>
               <div class="composer-tools">
-                <button class="icon-btn" data-action="composer-attach" aria-label="파일 첨부">${icon("paperclip")}</button>
+                <button class="icon-btn" data-action="composer-attach" aria-label="사진·파일 첨부" title="사진·파일 첨부">${icon("paperclip")}</button>
                 <button class="composer-send" data-action="msg-send" data-arg="${ch.id}" aria-label="보내기">${icon("send")}</button>
               </div>
             </div>
+            <input type="file" id="msgFileInput" class="composer-file" multiple tabindex="-1" aria-hidden="true">
+            <div class="composer-hint">사진은 붙여넣기나 끌어다 놓기로도 첨부돼요 · 사진은 자동으로 줄여서 보내요</div>
           </div>
         </section>
       </div>
