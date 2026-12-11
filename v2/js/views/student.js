@@ -212,6 +212,60 @@
       </div>`;
   }
 
+  /* ── 진행 중인 학교 투표 — 인사 배너 아래 · 학교 상황(급식·일정) 바로 위 ──
+     진행 중(open·마감 전)이면서 내가 참여할 수 있는 투표가 있을 때만 그린다.
+     마감되거나 지운 투표는 myOpenVotes()에서 빠지므로 카드도 같이 사라지고,
+     그때는 학교 상황(오늘의 중식·다가오는 일정)이 자연스럽게 맨 위로 올라온다.
+     참여 전에는 「투표 참여하기」, 참여한 뒤에는 「참여 완료 · 현황 보기」로 알린다.
+     여러 건이면 아직 안 한 투표부터 최대 3건까지 한 카드에 모으고 나머지는 「외 N건」. */
+  function homeVoteBanner() {
+    if (!S.votes || !S.votes.canVote()) return "";
+    const open = S.votes.myOpenVotes();
+    if (!open.length) return "";
+    const isDone = (v) => !!S.votes.myBallot(v.id);
+    const list = [...open.filter((v) => !isDone(v)), ...open.filter(isDone)];
+    const rows = list.slice(0, 3);
+    const rest = list.length - rows.length;
+    const dday = (v) => U.dday(S.votes.closesAtMs(v));
+
+    if (list.length === 1) {
+      const v = list[0];
+      const done = isDone(v);
+      return h`
+        <a class="home-vote ${done ? "is-done" : "is-todo"}" href="#/votes/${v.id}" aria-label="${done ? "참여 완료한 투표 현황 보기" : "투표 참여하기"}: ${v.title}">
+          <span class="hv-ic">${icon(done ? "checkCircle" : "vote")}</span>
+          <span class="hv-body">
+            <span class="hv-kicker">${done ? "참여 완료 · 진행 중인 투표" : "진행 중인 투표"}</span>
+            <b class="hv-title">${v.title}</b>
+            <span class="hv-cta">${done ? "현황 보기" : "투표 참여하기"}</span>
+          </span>
+          <span class="hv-dday">${dday(v)}</span>
+          <span class="hv-go">${icon("arrowRight")}</span>
+        </a>`;
+    }
+
+    return h`
+      <div class="home-vote is-group">
+        <div class="hvg-head">
+          <span class="hvg-kicker">${icon("vote")} 진행 중인 투표 <b>${list.length}</b>건</span>
+          <a class="hvg-all" href="#/votes">전체 보기 ${icon("chevronRight")}</a>
+        </div>
+        ${rows.map((v) => {
+          const done = isDone(v);
+          return h`
+            <a class="hvg-row ${done ? "is-done" : ""}" href="#/votes/${v.id}" aria-label="${done ? "참여 완료 · 현황 보기" : "투표 참여하기"}: ${v.title}">
+              <span class="hvg-mark">${icon(done ? "checkCircle" : "vote")}</span>
+              <span class="hvg-body">
+                <b class="hvg-title">${v.title}</b>
+                <span class="hvg-cta">${done ? "참여 완료 · 현황 보기" : "투표 참여하기"}</span>
+              </span>
+              <span class="hvg-dday">${dday(v)}</span>
+            </a>`;
+        })}
+        ${rest > 0 ? h`<a class="hvg-more" href="#/votes">외 ${rest}건 더 보기 ${icon("chevronRight")}</a>` : ""}
+      </div>`;
+  }
+
   S.views.home = function () {
     const me = store.me();
     const guest = !me;
@@ -219,10 +273,10 @@
     const myClass = guest ? "" : store.myClassLabel();
     const { items: heroItems, pinned: heroPinned } = S.views.heroList();
     const heroIndex = heroItems.length ? mod(S.ui.heroIndex || 0, heroItems.length) : 0;
-    /* 학교 투표 — 승인된 계정이면 목록·내 응답을 듣고, 아직 안 한 진행 중 투표를 위에 띄운다. */
+    /* 학교 투표 — 승인된 계정이면 목록·내 응답을 듣고, 진행 중인 투표를 학교 상황 위에 띄운다. */
     if (S.votes) S.votes.start();
     const voteOpen = S.votes ? S.votes.myOpenVotes() : [];
-    const voteTodo = voteOpen.filter((v) => !S.votes.myBallot(v.id));
+    const voteTodo = S.votes ? voteOpen.filter((v) => !S.votes.myBallot(v.id)) : [];
     /* 학교 생활 타일 — 순서는 사용자 지정(2026-12-07 #2332):
        공지사항 · 급식 / 시간표 · 학사일정 / 건의함 · 커뮤니티 / 우산 대여 · 내 벌점
        (학교 홈페이지 가정통신문·수상 소식은 공지사항 안에서 본다.) */
@@ -261,18 +315,9 @@
 
         <div class="hero-slot">${heroItems.length ? S.views.heroCard(heroItems, heroIndex, heroPinned) : ""}</div>
 
-        ${me && me.status === "approved" && S.push && S.push.nudgeHtml ? U.raw(S.push.nudgeHtml()) : ""}
+        ${homeVoteBanner()}
 
-        ${voteTodo.length ? h`
-          <a class="home-vote" href="#/votes/${voteTodo[0].id}">
-            <span class="hv-ic">${icon("vote")}</span>
-            <span class="hv-body">
-              <span class="hv-kicker">진행 중인 투표${voteTodo.length > 1 ? " · " + voteTodo.length + "건" : ""}</span>
-              <b class="hv-title">${voteTodo[0].title}</b>
-            </span>
-            <span class="hv-dday">${U.dday(S.votes.closesAtMs(voteTodo[0]))}</span>
-            <span class="hv-go">${icon("arrowRight")}</span>
-          </a>` : ""}
+        ${me && me.status === "approved" && S.push && S.push.nudgeHtml ? U.raw(S.push.nudgeHtml()) : ""}
 
         ${homeTodayCard()}
 
@@ -293,7 +338,9 @@
             <span class="tile-wide-text">
               <b>학교 투표</b>
               <span>${approved
-                ? (voteOpen.length ? "진행 중 " + voteOpen.length + "건 · 지금 참여해요" : "진행 중인 투표가 없어요")
+                ? (voteOpen.length
+                  ? (voteTodo.length ? "진행 중 " + voteOpen.length + "건 · 지금 참여해요" : "진행 중 " + voteOpen.length + "건 · 참여 완료")
+                  : "진행 중인 투표가 없어요")
                 : "승인 후 이용할 수 있어요"}</span>
             </span>
             ${approved ? h`<span class="tile-wide-go">${icon("chevronRight")}</span>` : h`<span class="tile-lock">${icon("lock")}</span>`}

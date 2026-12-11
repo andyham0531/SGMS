@@ -43,6 +43,27 @@
     }, 60);
   }
 
+  /* 마감 시각이 되면 스스로 한 번 다시 그린다 — 학생 홈의 투표 카드가 새로고침 없이 내려가게.
+     (Firestore 스냅샷은 시각이 지났다고 저절로 오지 않는다.) */
+  let closeTimer = null;
+  function scheduleCloseRefresh() {
+    if (closeTimer) { clearTimeout(closeTimer); closeTimer = null; }
+    const now = Date.now();
+    const next = (st.votes || [])
+      .filter((v) => v && String(v.status) === "open")
+      .map((v) => closesAtMs(v))
+      .filter((ms) => ms > now)
+      .sort((a, b) => a - b)[0];
+    if (!next) return;
+    /* setTimeout 상한(약 24.8일)을 넘지 않게 — 그보다 먼 마감은 그때 다시 잡는다. */
+    const wait = Math.min(next - now + 1500, 2147000000);
+    closeTimer = setTimeout(() => {
+      closeTimer = null;
+      repaint();
+      scheduleCloseRefresh();
+    }, wait);
+  }
+
   /* ── Firestore 통로 ─────────────────────────────────────
      db.js 가 초기화한 Firestore 모듈을 그대로 쓴다.
      검증(Playwright)에서는 같은 모양의 가짜 객체를 S.votes.setBridge 로 넣는다. */
@@ -87,6 +108,7 @@
     });
     st.unsubs = [];
     st.uid = null;
+    if (closeTimer) { clearTimeout(closeTimer); closeTimer = null; }
   }
 
   function signedApproved() {
@@ -120,6 +142,7 @@
           st.votes = (snap.docs || []).map((d) => Object.assign({ id: d.id }, d.data() || {}));
           st.ready = true;
           st.error = null;
+          scheduleCloseRefresh();
           repaint();
         },
         (err) => {
