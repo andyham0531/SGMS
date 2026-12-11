@@ -131,6 +131,7 @@
                 안드로이드는 브라우저 메뉴에서 <b>홈 화면에 추가</b>를 고르면 됩니다.
               </p>
               <div class="callout callout-muted mt-12">${icon("bell")}<div>알림은 홈 화면에 추가한 앱에서만 와요. 브라우저 탭으로 열면 오지 않습니다.</div></div>
+              ${S.install && S.install.isStandalone() ? "" : h`<button type="button" class="btn btn-secondary btn-sm btn-block mt-12" data-action="install-guide">📲 홈 화면에 추가 방법 보기</button>`}
             </div>
           </div>
         </section>

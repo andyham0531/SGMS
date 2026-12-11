@@ -1563,6 +1563,80 @@
     }
     S.app.refresh();
   };
+
+  /* ── 회원가입 「푸시 알림 받기 (선택)」 토글 ────────────────
+     약관과 같은 스위치를 쓰지만 이 항목만 필수가 아니다.
+       · 지원 환경: OFF→ON으로 켜는 순간 Notification.requestPermission()을 요청하고,
+         허용되면 ON을 유지한 뒤 이 기기 구독(push.enable)까지 바로 만든다.
+         가입이 끝나면 그 구독을 새 계정에 이어 붙인다(push.resumeAfterAuth).
+       · 거부·차단: 다시 OFF로 되돌리고 안내 토스트.
+       · 아이폰 Safari(홈 화면 앱 아님)·알림 미지원: 토글은 OFF로 두고
+         홈 화면 추가 가이드를 바로 연다. */
+  A["signup-push"] = (arg, el) => {
+    captureSignupDraft();
+    const paint = (on) => {
+      S.ui.signupPush = on;
+      if (!el) return;
+      el.classList.toggle("is-on", on);
+      el.setAttribute("aria-checked", on ? "true" : "false");
+    };
+    if (S.ui.signupPush) {                       /* 켜져 있으면 누를 때 끈다 */
+      paint(false);
+      if (S.push && S.push.setConsent) S.push.setConsent(false);
+      return UI.toast("가입할 때 푸시 알림을 켜지 않아요 · 나중에 설정에서 켤 수 있어요");
+    }
+    const st = S.push && S.push.quickStatus ? S.push.quickStatus() : null;
+    if (!st || !st.supported || (st.ios && !st.standalone)) {
+      paint(false);
+      const iosOnly = !!(st && st.ios && !st.standalone);
+      UI.toast(iosOnly
+        ? "아이폰은 홈 화면에 앱을 추가해서 열어야 알림을 켤 수 있어요!"
+        : "이 브라우저에서는 알림을 켤 수 없어요", "warn");
+      if (S.install) S.install.openGuide({ reason: "push" });
+      return;
+    }
+    if (st.permission === "denied") {
+      paint(false);
+      return UI.toast("브라우저에서 이 앱의 알림이 차단되어 있어요 · 주소창 옆 설정에서 허용으로 바꿔 주세요", "warn");
+    }
+    /* 이미 허용된 기기 — 권한 창 없이 바로 켜고 구독을 만든다. */
+    const granted = () => {
+      paint(true);
+      if (S.push) {
+        if (S.push.setConsent) S.push.setConsent(true);
+        S.push.enable().catch(() => {});
+      }
+      UI.toast("알림을 켰어요 · 가입이 끝나면 이 기기로 알림이 와요");
+    };
+    if (st.permission === "granted") return granted();
+    /* 아직 묻지 않은 상태 — 누른 순간 바로 물어본다(사용자 제스처 안에서 호출해야 한다). */
+    let ask;
+    try {
+      ask = Notification.requestPermission();
+    } catch (e) {
+      paint(false);
+      return UI.toast("알림 권한을 확인하지 못했어요 · 잠시 뒤 다시 시도해 주세요", "warn");
+    }
+    Promise.resolve(ask).then((perm) => {
+      if (perm === "granted") return granted();
+      paint(false);
+      if (S.push && S.push.setConsent) S.push.setConsent(false);
+      UI.toast("알림 권한을 허용하지 않아 꺼 두었어요 · 나중에 설정에서 켤 수 있어요", "warn");
+    }).catch(() => {
+      paint(false);
+      UI.toast("알림 권한을 확인하지 못했어요 · 잠시 후 다시 시도해 주세요", "warn");
+    });
+  };
+
+  /* ── 홈 화면에 추가(PWA 설치) 안내 ────────────────────────
+     계정 메뉴 · 로그인 화면 · 안내(가이드)에서 다시 열 수 있다. */
+  A["install-guide"] = () => {
+    UI.closeMenu();
+    if (S.install) S.install.openGuide({ reason: "open" });
+  };
+  A["install-run"] = () => {
+    if (S.install) S.install.run();
+  };
   A["verify-view"] = (arg) => S.views.verificationModal(arg);
   A["verify-approve"] = (arg) => {
     const target = store.user(arg);
@@ -1693,6 +1767,8 @@
        로그인 뒤 그 화면으로 돌아간다. 한 번 쓰면 지운다(다음 로그인에 남지 않게). */
     const next = S.ui.nextRoute && S.ui.nextRoute !== "login" ? S.ui.nextRoute : "";
     S.ui.nextRoute = null;
+    /* 가입할 때 푸시 알림을 켰던 기기 — 이제 계정에 구독을 이어 붙인다(권한 창은 다시 띄우지 않는다). */
+    if (S.push && S.push.resumeAfterAuth) S.push.resumeAfterAuth().catch(() => {});
     /* 거부된 계정도 홈은 열린다 — 우산·인권 Ask·커뮤니티만 각 화면에서 막는다. */
     if (me && me.status === "pending") S.router.go("pending");
     /* 선생님은 학생 홈·학생회 홈 대신 선생님 전용 홈으로 바로 들어간다. */
@@ -1815,6 +1891,7 @@
       S.ui.signupVerification = null;
       S.ui.signupAgree = {};
       S.ui.signupCouncil = false;
+      S.ui.signupPush = false;
       S.ui.signupType = "student";
     };
     const verification = isTeacher ? null : {
@@ -1905,6 +1982,8 @@
       }), 15000, "auth/signup-timeout");
       const applied = store.me();
       clearDraft();
+      /* 가입할 때 알림을 켜 둔 기기면, 계정이 만들어진 지금 구독을 이 계정에 이어 붙인다. */
+      if (S.push && S.push.resumeAfterAuth) S.push.resumeAfterAuth().catch(() => {});
       if (applied && applied.status !== "approved") {
         pushApproval({
           title: "👤 [가입 신청]",
@@ -6058,6 +6137,15 @@
        이 기기에 기억해 둔 로그인 사용자(store.restoreMe)로는 곧바로 그 사용자의
        화면(학생회 모드 포함)이 뜨고, 응답이 오면 아래에서 한 번 더 맞춘다. */
     render();
+    /* 첫 방문 — 브라우저로 들어왔고 이 기기에 닫음 기록이 없으면 홈 화면 추가 안내를 한 번 띄운다.
+       (홈 화면 앱으로 열었으면 install 모듈이 스스로 건너뛴다. 화면을 다 그린 뒤에 띄운다.) */
+    setTimeout(() => {
+      try {
+        if (S.install) S.install.maybeFirstVisit();
+      } catch (e) {
+        console.warn("[SGMS] 홈 화면 추가 안내를 열지 못했어요", e);
+      }
+    }, 1200);
     if (S.db) {
       S.db.start().then(() => {
         document.body.classList.remove("auth-mode");

@@ -21,6 +21,9 @@
   const VAPID_PUBLIC_KEY =
     "BAbjCbSoApLGyX_w49FZ7FOUoTS_nruz_CVHqtUg385fPeyB2M05gFxhsuG5oVgIG1mZhSg_03QVpf68K1E1xSs";
   const LS_SUB = "sgms.push.sub";
+  /* 가입할 때 「푸시 알림 받기」를 켠 기록 — 계정이 생긴 뒤 구독을 이어 붙일 때 쓴다.
+     (알림을 명시적으로 끄면 같이 지운다. 로그아웃으로는 지우지 않는다 — 그건 기기 기록만 뗀다.) */
+  const LS_CONSENT = "smhs-plus.push.consent";
   const MAX_SUBS = 240;          // Worker 한 요청 상한(500) 안에서 여유 있게
   const MAX_DEVICES = 4;         // 한 사람이 등록할 수 있는 기기 수
 
@@ -95,6 +98,25 @@
     } catch (e) {
       /* 저장 실패는 무시(시크릿 모드) */
     }
+  }
+
+  /* 가입 화면의 「푸시 알림 받기」 스위치가 남기는 동의 표시 */
+  function consent() {
+    try {
+      return localStorage.getItem(LS_CONSENT) === "1";
+    } catch (e) {
+      return false;
+    }
+  }
+
+  function setConsent(on) {
+    try {
+      if (on) localStorage.setItem(LS_CONSENT, "1");
+      else localStorage.removeItem(LS_CONSENT);
+    } catch (e) {
+      /* 무시 */
+    }
+    return !!on;
   }
 
   /* ── 이 기기 도착 기록(receipt) ─────────────────────────────
@@ -734,6 +756,23 @@
     return { accepted: accepted, received: !!(receipt && receipt.at), receipt: receipt };
   }
 
+  /* ── 가입·로그인 직후 이어 붙이기 ─────────────────────────
+     회원가입 화면에서 「푸시 알림 받기」를 켠 기기는 그 순간 구독이 만들어지지만,
+     그때는 아직 계정이 없어 서버(v2_users.pushSubs)에 올리지 못한다.
+     가입·로그인이 끝난 지금 그 구독을 이 계정에 붙인다.
+       · 권한이 이미 허용돼 있으면 다시 묻지 않고 구독만 맞춘다.
+       · 권한 창을 스스로 띄우지는 않는다 — 가입할 때 켜 두지 않은 사람에게는 아무것도 하지 않는다.
+       · 아이폰 Safari(홈 화면 앱 아님)·미지원 브라우저는 조용히 건너뛴다. */
+  async function resumeAfterAuth() {
+    if (!supported()) return { ok: false, code: "unsupported" };
+    if (isIos() && !isStandalone()) return { ok: false, code: "ios-needs-home" };
+    const perm = "Notification" in window ? Notification.permission : "unsupported";
+    if (perm === "denied") return { ok: false, code: "denied" };
+    if (perm !== "granted") return { ok: false, code: "needs-permission" };
+    if (!consent() && !localRecord()) return { ok: false, code: "no-consent" };
+    return enable();
+  }
+
   /* 앱을 열 때마다: 이 기기 구독이 아직 살아 있으면 서버 기록도 맞춘다
      (브라우저가 endpoint를 바꾼 경우 스스로 복구된다) */
   async function autosync() {
@@ -1098,6 +1137,9 @@
     enable,
     disable,
     autosync,
+    resumeAfterAuth,
+    consent,
+    setConsent,
     forgetDevice,
     sendTest,
     syncMutes,

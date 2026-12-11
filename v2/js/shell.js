@@ -615,12 +615,18 @@
 
     accountMenu(anchor) {
       const me = store.me();
+      /* 이미 홈 화면 앱으로 열었으면 「홈 화면에 추가」는 넣지 않는다. */
+      const canInstall = !(S.install && S.install.isStandalone && S.install.isStandalone());
+      const installItem = canInstall
+        ? [{ text: "홈 화면에 추가", action: "install-guide", icon: "download" }]
+        : [];
       const items = me
         ? [
             { label: me.name + " · " + (me.position || store.roleLabel(me)) },
             { text: "프로필 보기", action: "profile", icon: "user" },
             { text: store.messageAlerts() ? "앱 안에서 메시지 알림 끄기" : "앱 안에서 메시지 알림 켜기", action: "toggle-message-alerts", icon: "bell" },
             { text: pushMenuLabel(), action: "push-settings", icon: "send" },
+            ...installItem,
             { sep: true },
             { text: "로그아웃", action: "logout", icon: "logout" },
           ]
@@ -628,6 +634,7 @@
             { label: "게스트 · 학생 모드" },
             { text: "로그인 · 회원가입", action: "goto-login", icon: "key" },
             { text: "학생 정보 변경", action: "student-profile", icon: "user" },
+            ...installItem,
           ];
       return UI.menu(anchor, items, { align: "right", width: "240px" });
     },

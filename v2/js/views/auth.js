@@ -108,6 +108,11 @@
     return authShell(mode === "signup" ? signupBody() : loginBody());
   };
 
+  /* 이미 홈 화면 앱으로 열었으면 '추가' 안내를 걸지 않는다. */
+  function installed() {
+    return !!(S.install && S.install.isStandalone && S.install.isStandalone());
+  }
+
   /* ── 로그인 ───────────────────────────────────────────── */
   function loginBody() {
     const isTeacher = S.ui.loginType === "teacher";
@@ -158,6 +163,7 @@
       <div class="auth-divider">또는</div>
       <button class="btn btn-secondary btn-block btn-lg" data-action="auth-mode" data-arg="signup">${isTeacher ? "선생님" : "재학생"} 회원가입</button>
 
+      ${installed() ? "" : h`<p class="auth-foot-link"><button type="button" data-action="install-guide">📲 홈 화면에 앱으로 추가하기</button></p>`}
       <a class="auth-foot-link" href="#/home">로그인 없이 학생 홈 둘러보기 →</a>
       <p class="auth-legal">${isTeacher
         ? "선생님 계정은 이메일로 가입 신청한 뒤 회장단·기존 선생님 승인으로 사용할 수 있습니다. 비밀번호는 암호화해 보관하고 앱에서는 볼 수 없어요."
@@ -199,6 +205,18 @@
         "게시글과 댓글의 책임은 작성자에게 있으며, 작성 기록은 분쟁 대응을 위해 보관될 수 있습니다.",
       ],
     },
+    /* 회원가입의 「푸시 알림 받기 (선택)」 행 — 자세히.
+       필수 약관이 아니므로 이 항목만 꺼도 가입과 앱 사용에는 아무 제한이 없다. */
+    push: {
+      title: "푸시 알림 안내",
+      items: [
+        "가입 승인 결과, 공지사항, 메시지, 선도·벌점, 결재 알림을 잠금화면과 알림센터로 받습니다.",
+        "선택 항목입니다. 꺼 두어도 급식·시간표·학사일정·공지사항 등 앱의 모든 화면을 그대로 쓸 수 있습니다.",
+        "알림은 이 기기에서 한 번만 허용하면 되고, 브라우저·휴대폰 설정에서 언제든 끌 수 있습니다.",
+        "아이폰·아이패드는 홈 화면에 추가한 앱에서 열었을 때만 알림을 켤 수 있습니다.",
+        "가입할 때 켜 두면 가입이 끝난 뒤 이 기기의 알림 등록까지 이어서 마무리됩니다.",
+      ],
+    },
   };
 
   S.views.termsModal = function (key) {
@@ -222,6 +240,8 @@
     const isTeacher = S.ui.signupType === "teacher";
     const val = (key, fallback = "") => (d[key] != null ? d[key] : fallback);
     const agreed = S.ui.signupAgree || {};
+    /* 푸시 알림 받기 — 약관과 같은 카드·행·스위치를 쓰되 기본값은 OFF(선택). */
+    const pushOn = !!S.ui.signupPush;
 
     const nameField = h`
         <div class="field">
@@ -315,6 +335,11 @@
               <span class="agree-label">${label}</span>
               <button type="button" class="switch ${agreed[key] ? "is-on" : ""}" role="switch" aria-checked="${agreed[key] ? "true" : "false"}" data-action="agree-toggle" data-arg="${key}" aria-label="${label}"></button>
             </div>`)}
+          <div class="agree-row">
+            <button type="button" class="agree-more" data-action="terms-open" data-arg="push">자세히</button>
+            <span class="agree-label">푸시 알림 받기 <span class="agree-opt">(선택)</span></span>
+            <button type="button" class="switch ${pushOn ? "is-on" : ""}" role="switch" aria-checked="${pushOn ? "true" : "false"}" data-action="signup-push" aria-label="푸시 알림 받기"></button>
+          </div>
         </div>
 
         ${isTeacher ? "" : h`

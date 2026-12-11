@@ -39,6 +39,7 @@ JS_FILES = [
     "js/duty.js",
     "js/metrics.js",
     "js/push.js",
+    "js/install.js",
     "js/votes.js",
     "js/router.js",
     "js/shell.js",

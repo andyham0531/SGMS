@@ -7022,6 +7022,141 @@ body.council-mode .rec-score.is-pen { color: #ffa8a0; }
   body.is-print-doc .vot-doc .vot-doc-foot { break-inside: avoid; }
 }
 
+/* ============================================================
+   홈 화면에 추가(PWA 설치) 안내 — 첫 방문 모달 · 회원가입 알림 토글 (2026-12-12)
+   · 모달 안에서 환경별(iOS Safari 3단계 / 인앱 브라우저 / 원클릭 설치)로 달라진다.
+   ============================================================ */
+.ig-body { display: flex; flex-direction: column; gap: 12px; }
+
+.ig-lead {
+  display: flex; gap: 11px; align-items: flex-start;
+  padding: 13px 14px;
+  border: 1px solid var(--brand-200);
+  border-radius: var(--r-lg);
+  background: var(--brand-50);
+}
+.ig-lead-ic {
+  flex: none; width: 30px; height: 30px;
+  display: grid; place-items: center; border-radius: 9px;
+  background: var(--brand-100); color: var(--brand-700);
+}
+.ig-lead-ic svg { width: 16px; height: 16px; }
+.ig-lead-t { font-size: 13px; font-weight: 700; color: var(--ink); letter-spacing: -0.02em; line-height: 1.45; }
+.ig-lead-s { margin-top: 3px; font-size: 11.8px; line-height: 1.62; color: var(--gray-70); word-break: keep-all; }
+.ig-lead-s b { color: var(--brand-700); }
+
+.ig-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 9px; }
+.ig-steps > li {
+  display: flex; gap: 10px;
+  padding: 12px 13px 13px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  background: var(--surface-2);
+}
+.ig-n {
+  flex: none; width: 20px; height: 20px; margin-top: 1px;
+  display: grid; place-items: center;
+  border-radius: 50%;
+  background: var(--brand-700); color: #fff;
+  font-size: 11px; font-weight: 700;
+}
+.ig-step { flex: 1; min-width: 0; }
+.ig-step-t { font-size: 12.5px; font-weight: 600; color: var(--ink-2); line-height: 1.5; word-break: keep-all; }
+.ig-step-t b { color: var(--brand-700); }
+.ig-step-s { margin-top: 2px; font-size: 11px; color: var(--gray-40); line-height: 1.55; word-break: keep-all; }
+.ig-step-s b { color: var(--ink-2); }
+
+.ig-fig { margin-top: 9px; }
+.ig-fig-share { display: flex; align-items: center; gap: 9px; }
+.ig-share-hi {
+  width: 38px; height: 38px; flex: none;
+  display: grid; place-items: center;
+  border: 1.5px solid var(--brand-400);
+  border-radius: 11px;
+  background: var(--surface); color: var(--brand-700);
+  box-shadow: 0 0 0 3px var(--brand-100);
+  animation: ig-pulse 2.4s ease-in-out infinite;
+}
+.ig-share-hi svg { width: 19px; height: 19px; }
+.ig-share-cap {
+  font-size: 10.5px; font-weight: 700; color: var(--brand-700);
+  padding: 3px 9px; border-radius: var(--r-pill); background: var(--brand-100);
+}
+@keyframes ig-pulse {
+  0%, 100% { box-shadow: 0 0 0 3px var(--brand-100); }
+  50% { box-shadow: 0 0 0 7px rgba(50, 56, 122, 0.07); }
+}
+
+.ig-fig-list, .ig-fig-menu {
+  display: flex; flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: var(--surface);
+}
+.ig-row {
+  display: flex; align-items: center; gap: 8px;
+  padding: 8px 11px;
+  border-bottom: 1px solid var(--line-soft);
+  font-size: 11.5px; color: var(--gray-70);
+}
+.ig-row:last-child { border-bottom: 0; }
+.ig-row svg { width: 14px; height: 14px; flex: none; opacity: 0.7; }
+.ig-row.is-hi { background: var(--brand-50); color: var(--brand-700); font-weight: 700; }
+.ig-row.is-hi svg { opacity: 1; }
+
+.ig-fig-dialog {
+  display: flex; justify-content: flex-end; align-items: center; gap: 16px;
+  padding: 9px 13px;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: var(--surface);
+  font-size: 11.5px; color: var(--gray-40);
+}
+.ig-fig-dialog .is-hi { color: var(--brand-700); font-weight: 700; }
+
+.ig-fig-window {
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+}
+.ig-toolbar {
+  display: flex; align-items: center; gap: 8px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface-3);
+}
+.ig-url {
+  flex: 1; min-width: 0;
+  font-size: 10.5px; color: var(--gray-40);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.ig-dots {
+  flex: none;
+  min-width: 26px; height: 22px;
+  display: grid; place-items: center;
+  border-radius: 7px;
+  font-size: 15px; font-weight: 700; line-height: 1;
+  color: var(--brand-700); background: var(--brand-100);
+}
+.ig-fig-window .ig-fig-menu { border: 0; border-radius: 0; }
+.ig-note { font-size: 11px; color: var(--gray-40); line-height: 1.6; word-break: keep-all; }
+.ig-note b { color: var(--ink-2); }
+.ig-cta .btn { min-height: 46px; font-size: 13.5px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .ig-share-hi { animation: none; }
+}
+@media (max-width: 420px) {
+  .ig-lead { padding: 12px; }
+  .ig-steps > li { padding: 11px 12px 12px; }
+  .ig-step-t { font-size: 12px; }
+}
+
+/* 회원가입 약관 카드 안의 「푸시 알림 받기」 행 — 약관 행과 같은 틀을 그대로 쓴다. */
+.agree-row .agree-label .agree-opt { font-weight: 600; color: var(--gray-40); }
+
 /* css/app-screens.css */
 /* ============================================================
    서울미술고등학교+ — 앱 화면 (2026-12-07 리디자인)

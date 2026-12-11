@@ -7603,6 +7603,9 @@
   const VAPID_PUBLIC_KEY =
     "BAbjCbSoApLGyX_w49FZ7FOUoTS_nruz_CVHqtUg385fPeyB2M05gFxhsuG5oVgIG1mZhSg_03QVpf68K1E1xSs";
   const LS_SUB = "sgms.push.sub";
+  /* 가입할 때 「푸시 알림 받기」를 켠 기록 — 계정이 생긴 뒤 구독을 이어 붙일 때 쓴다.
+     (알림을 명시적으로 끄면 같이 지운다. 로그아웃으로는 지우지 않는다 — 그건 기기 기록만 뗀다.) */
+  const LS_CONSENT = "smhs-plus.push.consent";
   const MAX_SUBS = 240;          // Worker 한 요청 상한(500) 안에서 여유 있게
   const MAX_DEVICES = 4;         // 한 사람이 등록할 수 있는 기기 수
 
@@ -7677,6 +7680,25 @@
     } catch (e) {
       /* 저장 실패는 무시(시크릿 모드) */
     }
+  }
+
+  /* 가입 화면의 「푸시 알림 받기」 스위치가 남기는 동의 표시 */
+  function consent() {
+    try {
+      return localStorage.getItem(LS_CONSENT) === "1";
+    } catch (e) {
+      return false;
+    }
+  }
+
+  function setConsent(on) {
+    try {
+      if (on) localStorage.setItem(LS_CONSENT, "1");
+      else localStorage.removeItem(LS_CONSENT);
+    } catch (e) {
+      /* 무시 */
+    }
+    return !!on;
   }
 
   /* ── 이 기기 도착 기록(receipt) ─────────────────────────────
@@ -8316,6 +8338,23 @@
     return { accepted: accepted, received: !!(receipt && receipt.at), receipt: receipt };
   }
 
+  /* ── 가입·로그인 직후 이어 붙이기 ─────────────────────────
+     회원가입 화면에서 「푸시 알림 받기」를 켠 기기는 그 순간 구독이 만들어지지만,
+     그때는 아직 계정이 없어 서버(v2_users.pushSubs)에 올리지 못한다.
+     가입·로그인이 끝난 지금 그 구독을 이 계정에 붙인다.
+       · 권한이 이미 허용돼 있으면 다시 묻지 않고 구독만 맞춘다.
+       · 권한 창을 스스로 띄우지는 않는다 — 가입할 때 켜 두지 않은 사람에게는 아무것도 하지 않는다.
+       · 아이폰 Safari(홈 화면 앱 아님)·미지원 브라우저는 조용히 건너뛴다. */
+  async function resumeAfterAuth() {
+    if (!supported()) return { ok: false, code: "unsupported" };
+    if (isIos() && !isStandalone()) return { ok: false, code: "ios-needs-home" };
+    const perm = "Notification" in window ? Notification.permission : "unsupported";
+    if (perm === "denied") return { ok: false, code: "denied" };
+    if (perm !== "granted") return { ok: false, code: "needs-permission" };
+    if (!consent() && !localRecord()) return { ok: false, code: "no-consent" };
+    return enable();
+  }
+
   /* 앱을 열 때마다: 이 기기 구독이 아직 살아 있으면 서버 기록도 맞춘다
      (브라우저가 endpoint를 바꾼 경우 스스로 복구된다) */
   async function autosync() {
@@ -8680,6 +8719,9 @@
     enable,
     disable,
     autosync,
+    resumeAfterAuth,
+    consent,
+    setConsent,
     forgetDevice,
     sendTest,
     syncMutes,
@@ -8704,6 +8746,352 @@
     umbrellaStageMessage,
     umbrellaResult() { return lastUmbrellaResult; },
     appUrl,
+  };
+})();
+;
+/* ===== js/install.js ===== */
+/* ============================================================
+   SGMS v2 — 홈 화면에 추가(PWA 설치) 10초 가이드
+
+   · 이미 홈 화면 앱(standalone · minimal-ui · 전체화면)으로 열었으면 아무것도 띄우지 않는다.
+   · 브라우저로 처음 들어온 기기에는 안내 모달을 한 번 띄우되, [웹으로 먼저 둘러보기]로
+     언제든 닫고 급식·시간표를 그대로 쓸 수 있다(강제 차단 없음 · 다시 띄우지 않음).
+   · 환경별 분기
+       ① 카톡·인스타·네이버·페이스북·라인 인앱 브라우저 → ⋯ → Safari(기본 브라우저)로 열기
+       ② iOS Safari → 공유(□↑) → 홈 화면에 추가 → 추가 3단계 도해
+       ③ Android·PC 크롬·엣지(beforeinstallprompt) → [바로 앱 설치하기] 원클릭
+          (설치 프롬프트가 없는 브라우저는 메뉴 한 줄 안내)
+   · 닫은 뒤에도 로그인 화면 · 안내(가이드) · 계정 메뉴에서 다시 열 수 있다.
+   ============================================================ */
+(function () {
+  const S = (window.SGMS = window.SGMS || {});
+  const U = S.util;
+  const UI = S.ui;
+  const ic = (name) => (S.icon ? S.icon(name) : "");
+
+  const LS_DISMISSED = "smhs-plus.install-dismissed";
+
+  let deferred = null;   // beforeinstallprompt 로 받아 둔 설치 프롬프트
+  let asked = false;     // 이번 화면에서 첫 방문 안내를 이미 띄웠는지
+  let entry = null;      // 열려 있는 안내 모달
+
+  /* ── 환경 판별 ─────────────────────────────────────────── */
+  function ua() {
+    return navigator.userAgent || "";
+  }
+
+  /* 홈 화면 앱으로 열린 창 — display-mode(안드로이드·PC) 또는 navigator.standalone(아이폰).
+     하나라도 참이면 '이미 설치한 앱'이므로 안내를 절대 띄우지 않는다. */
+  function isStandalone() {
+    const mq = (q) => !!(window.matchMedia && window.matchMedia(q).matches);
+    return (
+      mq("(display-mode: standalone)") ||
+      mq("(display-mode: minimal-ui)") ||
+      mq("(display-mode: fullscreen)") ||
+      mq("(display-mode: window-controls-overlay)") ||
+      navigator.standalone === true
+    );
+  }
+
+  function isIos() {
+    return (
+      /iPad|iPhone|iPod/.test(ua()) ||
+      (/Macintosh/.test(ua()) && navigator.maxTouchPoints > 1)
+    );
+  }
+
+  function isAndroid() {
+    return /Android/i.test(ua());
+  }
+
+  /* 인앱 브라우저 — 안에서는 홈 화면 추가·알림이 되지 않는다. Safari로 옮겨야 한다. */
+  const INAPP = [
+    [/KAKAOTALK/i, "카카오톡"],
+    [/Instagram/i, "인스타그램"],
+    [/NAVER/i, "네이버"],
+    [/FBAN|FBAV|FB_IAB|FBIOS/i, "페이스북"],
+    [/\bLine\//i, "라인"],
+  ];
+
+  function inApp() {
+    const s = ua();
+    for (let i = 0; i < INAPP.length; i += 1) {
+      if (INAPP[i][0].test(s)) return INAPP[i][1];
+    }
+    return "";
+  }
+
+  /* installed · inapp · prompt(원클릭 설치 가능) · ios · menu(브라우저 메뉴 안내) */
+  function platform() {
+    if (isStandalone()) return "installed";
+    if (inApp()) return "inapp";
+    if (deferred) return "prompt";
+    if (isIos()) return "ios";
+    return "menu";
+  }
+
+  function canPrompt() {
+    return !!deferred;
+  }
+
+  /* ── 닫음 기록 ─────────────────────────────────────────── */
+  function dismissed() {
+    try {
+      return localStorage.getItem(LS_DISMISSED) === "1";
+    } catch (e) {
+      return false;
+    }
+  }
+
+  function markDismissed() {
+    try {
+      localStorage.setItem(LS_DISMISSED, "1");
+    } catch (e) {
+      /* 시크릿 모드 — 이번 화면에서만 기억한다 */
+    }
+  }
+
+  /* ── 도해 ─────────────────────────────────────────────── */
+  function iosStepsHtml() {
+    return `<ol class="ig-steps">
+      <li>
+        <span class="ig-n">1</span>
+        <div class="ig-step">
+          <div class="ig-step-t">화면 아래(또는 위)의 <b>공유 버튼</b>을 눌러요</div>
+          <div class="ig-step-s">네모 위로 화살표가 뚫린 모양이에요.</div>
+          <div class="ig-fig ig-fig-share">
+            <span class="ig-share-hi">${ic("upload")}</span>
+            <span class="ig-share-cap">공유</span>
+          </div>
+        </div>
+      </li>
+      <li>
+        <span class="ig-n">2</span>
+        <div class="ig-step">
+          <div class="ig-step-t">목록에서 <b>홈 화면에 추가</b>를 골라요</div>
+          <div class="ig-step-s">목록을 조금 내리면 나와요.</div>
+          <div class="ig-fig ig-fig-list">
+            <span class="ig-row">${ic("star")} 즐겨찾기에 추가</span>
+            <span class="ig-row is-hi">${ic("plus")} 홈 화면에 추가</span>
+            <span class="ig-row">${ic("bookmark")} 책갈피에 추가</span>
+          </div>
+        </div>
+      </li>
+      <li>
+        <span class="ig-n">3</span>
+        <div class="ig-step">
+          <div class="ig-step-t">오른쪽 위 <b>추가</b>를 누르면 끝!</div>
+          <div class="ig-step-s">홈 화면의 <b>서미고+</b> 아이콘으로 열면 앱처럼 떠요.</div>
+          <div class="ig-fig ig-fig-dialog"><span>취소</span><b class="is-hi">추가</b></div>
+        </div>
+      </li>
+    </ol>`;
+  }
+
+  function menuMockHtml(items) {
+    return `<div class="ig-fig ig-fig-window">
+      <div class="ig-toolbar">
+        <span class="ig-url">andyham0531.github.io/SGMS/v2</span>
+        <span class="ig-dots is-hi" aria-hidden="true">⋯</span>
+      </div>
+      <div class="ig-fig-menu">
+        ${items.map(([iconName, text, hi]) => `<span class="ig-row${hi ? " is-hi" : ""}">${ic(iconName)} ${text}</span>`).join("")}
+      </div>
+    </div>`;
+  }
+
+  function leadHtml(iconName, title, sub) {
+    return `<div class="ig-lead">
+      <span class="ig-lead-ic">${ic(iconName)}</span>
+      <div>
+        <div class="ig-lead-t">${title}</div>
+        <div class="ig-lead-s">${sub}</div>
+      </div>
+    </div>`;
+  }
+
+  /* ── 모달 본문 — 환경마다 다른 한 장 ─────────────────────── */
+  function bodyHtml() {
+    const p = platform();
+
+    if (p === "installed") {
+      return `<div class="ig-body">
+        ${leadHtml("checkCircle", "이미 홈 화면 앱으로 열고 있어요",
+          "주소창 없이 뜨는 이 화면이 홈 화면에 추가된 앱이에요. 잠금화면 알림도 이 앱에서 와요.")}
+      </div>`;
+    }
+
+    if (p === "inapp") {
+      const name = inApp() || "카톡·인스타";
+      return `<div class="ig-body">
+        ${leadHtml("alert", name + " 안에서는 홈 화면 추가가 안 돼요",
+          `오른쪽 위(또는 아래) <b>⋯</b> → <b>Safari</b>(또는 기본 브라우저)로 열기를 먼저 눌러 주세요!`)}
+        ${menuMockHtml([
+          ["external", "Safari로 열기", true],
+          ["copy", "링크 복사", false],
+          ["refresh", "새로고침", false],
+        ])}
+        ${isIos()
+          ? `<p class="ig-note">Safari로 옮긴 뒤 아래 순서대로 하면 10초면 끝나요.</p>${iosStepsHtml()}`
+          : `<p class="ig-note">브라우저로 옮긴 뒤 오른쪽 위 메뉴에서 <b>앱 설치</b>(또는 <b>홈 화면에 추가</b>)를 골라 주세요.</p>`}
+      </div>`;
+    }
+
+    if (p === "prompt") {
+      return `<div class="ig-body">
+        ${leadHtml("download", "한 번 누르면 홈 화면에 설치돼요",
+          "설치하면 주소창 없이 앱처럼 열리고, 공지·메시지 알림도 받을 수 있어요.")}
+        <div class="ig-cta">
+          <button type="button" class="btn btn-block btn-lg" data-action="install-run">📲 바로 앱 설치하기</button>
+        </div>
+        <p class="ig-note">브라우저가 설치 창을 띄우면 <b>설치</b>를 눌러 주세요. 설치는 10초면 끝나요.</p>
+      </div>`;
+    }
+
+    if (p === "ios") {
+      return `<div class="ig-body">
+        ${leadHtml("plus", "홈 화면에 추가하면 앱처럼 열려요",
+          "아이폰은 <b>Safari</b>에서 열어야 해요. 아래 3단계면 끝나요.")}
+        ${iosStepsHtml()}
+        <p class="ig-note">홈 화면에 추가한 앱은 Safari와 저장 공간이 따로라, 처음 한 번은 다시 로그인해야 해요.</p>
+      </div>`;
+    }
+
+    /* menu — 설치 프롬프트가 없는 브라우저(파이어폭스·사파리 맥 등) */
+    return `<div class="ig-body">
+      ${leadHtml("download", "브라우저 메뉴에서 홈 화면에 추가를 골라 주세요",
+        isAndroid()
+          ? "오른쪽 위 <b>⋮</b> → <b>앱 설치</b> 또는 <b>홈 화면에 추가</b>를 누르면 끝나요."
+          : "오른쪽 위 <b>⋮</b>(또는 <b>⋯</b>) → <b>앱 설치</b> 또는 <b>홈 화면에 추가</b>를 누르면 끝나요.")}
+      ${menuMockHtml([
+        ["star", "즐겨찾기", false],
+        ["download", "앱 설치 · 홈 화면에 추가", true],
+        ["refresh", "새로고침", false],
+      ])}
+      <p class="ig-note">메뉴에 <b>앱 설치</b>가 보이지 않으면 크롬·엣지 최신 버전에서 열어 주세요.</p>
+    </div>`;
+  }
+
+  /* ── 열기 / 다시 그리기 ─────────────────────────────────── */
+  function titleOf(reason) {
+    if (platform() === "installed") return "홈 화면 앱";
+    if (reason === "push") return "알림은 홈 화면 앱에서만 와요";
+    return "홈 화면에 추가";
+  }
+
+  function descOf(reason) {
+    if (platform() === "installed") return "이미 앱으로 열고 있어요.";
+    if (reason === "push") return "1분이면 끝나요 · 추가한 앱에서 알림을 켤 수 있어요.";
+    return "10초면 끝나요 · 주소창 없이 열리고 알림도 받아요.";
+  }
+
+  function renderPanel() {
+    if (!entry || !entry.wrap || !document.body.contains(entry.wrap)) return;
+    const box = entry.wrap.querySelector(".ig-body");
+    if (!box) return;
+    box.outerHTML = bodyHtml();   /* .ig-body 가 최상위라 통째로 바꾼다 */
+  }
+
+  function openGuide(opts = {}) {
+    if (entry && entry.wrap && document.body.contains(entry.wrap)) {
+      renderPanel();
+      return entry;
+    }
+    const first = !!opts.firstVisit;
+    const reason = opts.reason || "";
+    entry = UI.modal({
+      title: titleOf(reason),
+      desc: descOf(reason),
+      className: "modal-install",
+      body: bodyHtml(),
+      footer: `<button type="button" class="btn btn-secondary btn-block" data-modal-close="1">${
+        first ? "웹으로 먼저 둘러보기" : "닫기"
+      }</button>`,
+    });
+    /* 어떤 방식으로 닫아도(스크림·X·버튼) '봤음'으로 남겨 다시 띄우지 않는다. */
+    entry.onClose = () => {
+      markDismissed();
+      entry = null;
+    };
+    return entry;
+  }
+
+  function closeGuide() {
+    if (entry && entry.close) entry.close();
+  }
+
+  /* ── 원클릭 설치 ───────────────────────────────────────── */
+  async function run() {
+    if (!deferred) {
+      /* 프롬프트가 사라졌으면 메뉴 안내로 바꿔 보여 준다. */
+      renderPanel();
+      return { ok: false, code: "no-prompt" };
+    }
+    const ev = deferred;
+    deferred = null;
+    try {
+      ev.prompt();
+      const choice = await ev.userChoice;
+      if (choice && choice.outcome === "accepted") {
+        markDismissed();
+        closeGuide();
+        UI.toast("홈 화면에 추가하는 중이에요 · 잠시 뒤 아이콘이 생겨요");
+        return { ok: true, outcome: "accepted" };
+      }
+      UI.toast("설치를 취소했어요 · 나중에 다시 열어 설치할 수 있어요", "warn");
+      renderPanel();
+      return { ok: false, code: "dismissed", outcome: "dismissed" };
+    } catch (e) {
+      renderPanel();
+      return { ok: false, code: "prompt-failed", message: (e && e.message) || String(e) };
+    }
+  }
+
+  /* ── 첫 방문 안내 ───────────────────────────────────────── */
+  function maybeFirstVisit() {
+    if (asked) return false;
+    if (isStandalone()) return false;       /* 설치한 앱으로 열었으면 절대 띄우지 않는다 */
+    if (dismissed()) return false;
+    const route = S.router && S.router.parse ? S.router.parse() : null;
+    if (route && ["login", "welcome", "pending"].includes(route.name)) return false;
+    if (UI.isModalOpen && UI.isModalOpen()) return false;
+    asked = true;
+    openGuide({ firstVisit: true });
+    return true;
+  }
+
+  /* ── beforeinstallprompt · appinstalled ─────────────────── */
+  function bind() {
+    window.addEventListener("beforeinstallprompt", (e) => {
+      e.preventDefault();
+      deferred = e;
+      renderPanel();   /* 안내를 보고 있는 중이면 [바로 앱 설치하기]가 바로 나타난다 */
+    });
+    window.addEventListener("appinstalled", () => {
+      deferred = null;
+      markDismissed();
+      closeGuide();
+      UI.toast("홈 화면에 추가했어요 · 아이콘으로 열면 앱처럼 떠요");
+    });
+    /* 이미 홈 화면 앱으로 열린 창이면 첫 방문 안내를 예약하지 않는다. */
+    if (isStandalone()) asked = true;
+  }
+
+  bind();
+
+  S.install = {
+    isStandalone,
+    isIos,
+    isAndroid,
+    inApp,
+    platform,
+    canPrompt,
+    openGuide,
+    closeGuide,
+    run,
+    maybeFirstVisit,
+    dismissed,
+    markDismissed,
   };
 })();
 ;
@@ -10015,12 +10403,18 @@
 
     accountMenu(anchor) {
       const me = store.me();
+      /* 이미 홈 화면 앱으로 열었으면 「홈 화면에 추가」는 넣지 않는다. */
+      const canInstall = !(S.install && S.install.isStandalone && S.install.isStandalone());
+      const installItem = canInstall
+        ? [{ text: "홈 화면에 추가", action: "install-guide", icon: "download" }]
+        : [];
       const items = me
         ? [
             { label: me.name + " · " + (me.position || store.roleLabel(me)) },
             { text: "프로필 보기", action: "profile", icon: "user" },
             { text: store.messageAlerts() ? "앱 안에서 메시지 알림 끄기" : "앱 안에서 메시지 알림 켜기", action: "toggle-message-alerts", icon: "bell" },
             { text: pushMenuLabel(), action: "push-settings", icon: "send" },
+            ...installItem,
             { sep: true },
             { text: "로그아웃", action: "logout", icon: "logout" },
           ]
@@ -10028,6 +10422,7 @@
             { label: "게스트 · 학생 모드" },
             { text: "로그인 · 회원가입", action: "goto-login", icon: "key" },
             { text: "학생 정보 변경", action: "student-profile", icon: "user" },
+            ...installItem,
           ];
       return UI.menu(anchor, items, { align: "right", width: "240px" });
     },
@@ -10145,6 +10540,11 @@
     return authShell(mode === "signup" ? signupBody() : loginBody());
   };
 
+  /* 이미 홈 화면 앱으로 열었으면 '추가' 안내를 걸지 않는다. */
+  function installed() {
+    return !!(S.install && S.install.isStandalone && S.install.isStandalone());
+  }
+
   /* ── 로그인 ───────────────────────────────────────────── */
   function loginBody() {
     const isTeacher = S.ui.loginType === "teacher";
@@ -10195,6 +10595,7 @@
       <div class="auth-divider">또는</div>
       <button class="btn btn-secondary btn-block btn-lg" data-action="auth-mode" data-arg="signup">${isTeacher ? "선생님" : "재학생"} 회원가입</button>
 
+      ${installed() ? "" : h`<p class="auth-foot-link"><button type="button" data-action="install-guide">📲 홈 화면에 앱으로 추가하기</button></p>`}
       <a class="auth-foot-link" href="#/home">로그인 없이 학생 홈 둘러보기 →</a>
       <p class="auth-legal">${isTeacher
         ? "선생님 계정은 이메일로 가입 신청한 뒤 회장단·기존 선생님 승인으로 사용할 수 있습니다. 비밀번호는 암호화해 보관하고 앱에서는 볼 수 없어요."
@@ -10236,6 +10637,18 @@
         "게시글과 댓글의 책임은 작성자에게 있으며, 작성 기록은 분쟁 대응을 위해 보관될 수 있습니다.",
       ],
     },
+    /* 회원가입의 「푸시 알림 받기 (선택)」 행 — 자세히.
+       필수 약관이 아니므로 이 항목만 꺼도 가입과 앱 사용에는 아무 제한이 없다. */
+    push: {
+      title: "푸시 알림 안내",
+      items: [
+        "가입 승인 결과, 공지사항, 메시지, 선도·벌점, 결재 알림을 잠금화면과 알림센터로 받습니다.",
+        "선택 항목입니다. 꺼 두어도 급식·시간표·학사일정·공지사항 등 앱의 모든 화면을 그대로 쓸 수 있습니다.",
+        "알림은 이 기기에서 한 번만 허용하면 되고, 브라우저·휴대폰 설정에서 언제든 끌 수 있습니다.",
+        "아이폰·아이패드는 홈 화면에 추가한 앱에서 열었을 때만 알림을 켤 수 있습니다.",
+        "가입할 때 켜 두면 가입이 끝난 뒤 이 기기의 알림 등록까지 이어서 마무리됩니다.",
+      ],
+    },
   };
 
   S.views.termsModal = function (key) {
@@ -10259,6 +10672,8 @@
     const isTeacher = S.ui.signupType === "teacher";
     const val = (key, fallback = "") => (d[key] != null ? d[key] : fallback);
     const agreed = S.ui.signupAgree || {};
+    /* 푸시 알림 받기 — 약관과 같은 카드·행·스위치를 쓰되 기본값은 OFF(선택). */
+    const pushOn = !!S.ui.signupPush;
 
     const nameField = h`
         <div class="field">
@@ -10352,6 +10767,11 @@
               <span class="agree-label">${label}</span>
               <button type="button" class="switch ${agreed[key] ? "is-on" : ""}" role="switch" aria-checked="${agreed[key] ? "true" : "false"}" data-action="agree-toggle" data-arg="${key}" aria-label="${label}"></button>
             </div>`)}
+          <div class="agree-row">
+            <button type="button" class="agree-more" data-action="terms-open" data-arg="push">자세히</button>
+            <span class="agree-label">푸시 알림 받기 <span class="agree-opt">(선택)</span></span>
+            <button type="button" class="switch ${pushOn ? "is-on" : ""}" role="switch" aria-checked="${pushOn ? "true" : "false"}" data-action="signup-push" aria-label="푸시 알림 받기"></button>
+          </div>
         </div>
 
         ${isTeacher ? "" : h`
@@ -15307,6 +15727,7 @@
                 안드로이드는 브라우저 메뉴에서 <b>홈 화면에 추가</b>를 고르면 됩니다.
               </p>
               <div class="callout callout-muted mt-12">${icon("bell")}<div>알림은 홈 화면에 추가한 앱에서만 와요. 브라우저 탭으로 열면 오지 않습니다.</div></div>
+              ${S.install && S.install.isStandalone() ? "" : h`<button type="button" class="btn btn-secondary btn-sm btn-block mt-12" data-action="install-guide">📲 홈 화면에 추가 방법 보기</button>`}
             </div>
           </div>
         </section>
@@ -21000,6 +21421,80 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
     }
     S.app.refresh();
   };
+
+  /* ── 회원가입 「푸시 알림 받기 (선택)」 토글 ────────────────
+     약관과 같은 스위치를 쓰지만 이 항목만 필수가 아니다.
+       · 지원 환경: OFF→ON으로 켜는 순간 Notification.requestPermission()을 요청하고,
+         허용되면 ON을 유지한 뒤 이 기기 구독(push.enable)까지 바로 만든다.
+         가입이 끝나면 그 구독을 새 계정에 이어 붙인다(push.resumeAfterAuth).
+       · 거부·차단: 다시 OFF로 되돌리고 안내 토스트.
+       · 아이폰 Safari(홈 화면 앱 아님)·알림 미지원: 토글은 OFF로 두고
+         홈 화면 추가 가이드를 바로 연다. */
+  A["signup-push"] = (arg, el) => {
+    captureSignupDraft();
+    const paint = (on) => {
+      S.ui.signupPush = on;
+      if (!el) return;
+      el.classList.toggle("is-on", on);
+      el.setAttribute("aria-checked", on ? "true" : "false");
+    };
+    if (S.ui.signupPush) {                       /* 켜져 있으면 누를 때 끈다 */
+      paint(false);
+      if (S.push && S.push.setConsent) S.push.setConsent(false);
+      return UI.toast("가입할 때 푸시 알림을 켜지 않아요 · 나중에 설정에서 켤 수 있어요");
+    }
+    const st = S.push && S.push.quickStatus ? S.push.quickStatus() : null;
+    if (!st || !st.supported || (st.ios && !st.standalone)) {
+      paint(false);
+      const iosOnly = !!(st && st.ios && !st.standalone);
+      UI.toast(iosOnly
+        ? "아이폰은 홈 화면에 앱을 추가해서 열어야 알림을 켤 수 있어요!"
+        : "이 브라우저에서는 알림을 켤 수 없어요", "warn");
+      if (S.install) S.install.openGuide({ reason: "push" });
+      return;
+    }
+    if (st.permission === "denied") {
+      paint(false);
+      return UI.toast("브라우저에서 이 앱의 알림이 차단되어 있어요 · 주소창 옆 설정에서 허용으로 바꿔 주세요", "warn");
+    }
+    /* 이미 허용된 기기 — 권한 창 없이 바로 켜고 구독을 만든다. */
+    const granted = () => {
+      paint(true);
+      if (S.push) {
+        if (S.push.setConsent) S.push.setConsent(true);
+        S.push.enable().catch(() => {});
+      }
+      UI.toast("알림을 켰어요 · 가입이 끝나면 이 기기로 알림이 와요");
+    };
+    if (st.permission === "granted") return granted();
+    /* 아직 묻지 않은 상태 — 누른 순간 바로 물어본다(사용자 제스처 안에서 호출해야 한다). */
+    let ask;
+    try {
+      ask = Notification.requestPermission();
+    } catch (e) {
+      paint(false);
+      return UI.toast("알림 권한을 확인하지 못했어요 · 잠시 뒤 다시 시도해 주세요", "warn");
+    }
+    Promise.resolve(ask).then((perm) => {
+      if (perm === "granted") return granted();
+      paint(false);
+      if (S.push && S.push.setConsent) S.push.setConsent(false);
+      UI.toast("알림 권한을 허용하지 않아 꺼 두었어요 · 나중에 설정에서 켤 수 있어요", "warn");
+    }).catch(() => {
+      paint(false);
+      UI.toast("알림 권한을 확인하지 못했어요 · 잠시 후 다시 시도해 주세요", "warn");
+    });
+  };
+
+  /* ── 홈 화면에 추가(PWA 설치) 안내 ────────────────────────
+     계정 메뉴 · 로그인 화면 · 안내(가이드)에서 다시 열 수 있다. */
+  A["install-guide"] = () => {
+    UI.closeMenu();
+    if (S.install) S.install.openGuide({ reason: "open" });
+  };
+  A["install-run"] = () => {
+    if (S.install) S.install.run();
+  };
   A["verify-view"] = (arg) => S.views.verificationModal(arg);
   A["verify-approve"] = (arg) => {
     const target = store.user(arg);
@@ -21130,6 +21625,8 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
        로그인 뒤 그 화면으로 돌아간다. 한 번 쓰면 지운다(다음 로그인에 남지 않게). */
     const next = S.ui.nextRoute && S.ui.nextRoute !== "login" ? S.ui.nextRoute : "";
     S.ui.nextRoute = null;
+    /* 가입할 때 푸시 알림을 켰던 기기 — 이제 계정에 구독을 이어 붙인다(권한 창은 다시 띄우지 않는다). */
+    if (S.push && S.push.resumeAfterAuth) S.push.resumeAfterAuth().catch(() => {});
     /* 거부된 계정도 홈은 열린다 — 우산·인권 Ask·커뮤니티만 각 화면에서 막는다. */
     if (me && me.status === "pending") S.router.go("pending");
     /* 선생님은 학생 홈·학생회 홈 대신 선생님 전용 홈으로 바로 들어간다. */
@@ -21252,6 +21749,7 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
       S.ui.signupVerification = null;
       S.ui.signupAgree = {};
       S.ui.signupCouncil = false;
+      S.ui.signupPush = false;
       S.ui.signupType = "student";
     };
     const verification = isTeacher ? null : {
@@ -21342,6 +21840,8 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
       }), 15000, "auth/signup-timeout");
       const applied = store.me();
       clearDraft();
+      /* 가입할 때 알림을 켜 둔 기기면, 계정이 만들어진 지금 구독을 이 계정에 이어 붙인다. */
+      if (S.push && S.push.resumeAfterAuth) S.push.resumeAfterAuth().catch(() => {});
       if (applied && applied.status !== "approved") {
         pushApproval({
           title: "👤 [가입 신청]",
@@ -25495,6 +25995,15 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
        이 기기에 기억해 둔 로그인 사용자(store.restoreMe)로는 곧바로 그 사용자의
        화면(학생회 모드 포함)이 뜨고, 응답이 오면 아래에서 한 번 더 맞춘다. */
     render();
+    /* 첫 방문 — 브라우저로 들어왔고 이 기기에 닫음 기록이 없으면 홈 화면 추가 안내를 한 번 띄운다.
+       (홈 화면 앱으로 열었으면 install 모듈이 스스로 건너뛴다. 화면을 다 그린 뒤에 띄운다.) */
+    setTimeout(() => {
+      try {
+        if (S.install) S.install.maybeFirstVisit();
+      } catch (e) {
+        console.warn("[SGMS] 홈 화면 추가 안내를 열지 못했어요", e);
+      }
+    }, 1200);
     if (S.db) {
       S.db.start().then(() => {
         document.body.classList.remove("auth-mode");
