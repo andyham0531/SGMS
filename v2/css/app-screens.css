@@ -936,3 +936,68 @@ a.tc-card:hover { transform: translateY(-2px); box-shadow: var(--shadow-md); bor
 }
 .duty-rules summary::-webkit-details-marker { color: var(--gray-40); }
 .duty-rules[open] summary { margin-bottom: 6px; }
+
+/* ── 학교 투표 — 학생 홈 배너 · 타일 ───────────────────────
+   진행 중인데 아직 안 한 투표가 있으면 홈 위쪽에 한 줄로 띄우고,
+   아래 타일은 늘 남겨 두어 선거철이 아니어도 어디서 여는지 알 수 있게 한다. */
+.home-vote {
+  display: flex; align-items: center; gap: 10px;
+  margin-top: 12px; padding: 12px 14px;
+  border-radius: 16px;
+  background: linear-gradient(135deg, #eef0fa, #f7f8fd);
+  border: 1px solid var(--brand-200);
+  text-decoration: none;
+  transition: border-color .15s ease, transform .15s ease;
+}
+.home-vote:hover { border-color: var(--brand-300); transform: translateY(-1px); }
+.hv-ic {
+  display: grid; place-items: center; flex: none;
+  width: 34px; height: 34px; border-radius: 11px;
+  background: #fff; color: var(--brand-700); box-shadow: var(--shadow-xs);
+}
+.hv-ic svg { width: 18px; height: 18px; }
+.hv-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.hv-kicker { font-size: 10.5px; font-weight: 700; color: var(--brand-700); letter-spacing: .02em; }
+.hv-title { font-size: 13.5px; font-weight: 800; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hv-dday {
+  flex: none; font-size: 11px; font-weight: 800; color: var(--brand-700);
+  background: #fff; border: 1px solid var(--brand-200); border-radius: var(--r-pill);
+  padding: 3px 8px; font-variant-numeric: tabular-nums;
+}
+.hv-go { display: flex; flex: none; color: var(--brand-600); }
+.hv-go svg { width: 16px; height: 16px; }
+
+.home-tile.is-wide {
+  grid-column: 1 / -1;
+  flex-direction: row; justify-content: flex-start; gap: 12px;
+  min-height: 84px; padding: 14px 16px; text-align: left;
+}
+.home-tile.is-wide .tile-ic { width: 42px; height: 42px; border-radius: 13px; }
+.home-tile.is-wide .tile-ic svg { width: 21px; height: 21px; }
+.tile-wide-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.tile-wide-text b { font-size: 14px; font-weight: 800; color: var(--ink-2); }
+.tile-wide-text span { font-size: 11.5px; color: var(--gray-40); }
+.tile-wide-go { display: flex; flex: none; color: var(--gray-35); }
+.tile-wide-go svg { width: 16px; height: 16px; }
+.home-tile.is-wide.is-locked .tile-wide-text b,
+.home-tile.is-wide.is-locked .tile-wide-text span { color: var(--gray-40); }
+
+/* 선생님 홈 하단 — 학교 투표(결과표) 바로가기 */
+.th-vote {
+  display: flex; align-items: center; gap: 10px;
+  margin-top: 14px; padding: 12px 14px;
+  border-radius: 14px; border: 1px solid var(--line); background: var(--surface);
+  text-decoration: none;
+}
+.th-vote:hover { border-color: var(--brand-300); }
+.tv-ic {
+  display: grid; place-items: center; flex: none;
+  width: 32px; height: 32px; border-radius: 10px;
+  background: var(--brand-100); color: var(--brand-700);
+}
+.tv-ic svg { width: 17px; height: 17px; }
+.tv-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.tv-body b { font-size: 13px; font-weight: 800; color: var(--ink); }
+.tv-body span { font-size: 11.5px; color: var(--gray-40); line-height: 1.45; }
+.tv-go { display: flex; flex: none; color: var(--gray-35); }
+.tv-go svg { width: 16px; height: 16px; }

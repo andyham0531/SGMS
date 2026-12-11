@@ -219,6 +219,10 @@
     const myClass = guest ? "" : store.myClassLabel();
     const { items: heroItems, pinned: heroPinned } = S.views.heroList();
     const heroIndex = heroItems.length ? mod(S.ui.heroIndex || 0, heroItems.length) : 0;
+    /* 학교 투표 — 승인된 계정이면 목록·내 응답을 듣고, 아직 안 한 진행 중 투표를 위에 띄운다. */
+    if (S.votes) S.votes.start();
+    const voteOpen = S.votes ? S.votes.myOpenVotes() : [];
+    const voteTodo = voteOpen.filter((v) => !S.votes.myBallot(v.id));
     /* 학교 생활 타일 — 순서는 사용자 지정(2026-12-07 #2332):
        공지사항 · 급식 / 시간표 · 학사일정 / 건의함 · 커뮤니티 / 우산 대여 · 내 벌점
        (학교 홈페이지 가정통신문·수상 소식은 공지사항 안에서 본다.) */
@@ -259,6 +263,17 @@
 
         ${me && me.status === "approved" && S.push && S.push.nudgeHtml ? U.raw(S.push.nudgeHtml()) : ""}
 
+        ${voteTodo.length ? h`
+          <a class="home-vote" href="#/votes/${voteTodo[0].id}">
+            <span class="hv-ic">${icon("vote")}</span>
+            <span class="hv-body">
+              <span class="hv-kicker">진행 중인 투표${voteTodo.length > 1 ? " · " + voteTodo.length + "건" : ""}</span>
+              <b class="hv-title">${voteTodo[0].title}</b>
+            </span>
+            <span class="hv-dday">${U.dday(S.votes.closesAtMs(voteTodo[0]))}</span>
+            <span class="hv-go">${icon("arrowRight")}</span>
+          </a>` : ""}
+
         ${homeTodayCard()}
 
         ${lockNote ? h`<div class="callout home-note mt-12">${icon("lock")}<div>${lockNote.text} <a href="${lockNote.href}">${lockNote.label}</a></div></div>` : ""}
@@ -272,6 +287,17 @@
               <span class="tile-label">${t.label}</span>
               ${t.approved && !approved ? h`<span class="tile-lock">${icon("lock")}</span>` : ""}
             </a>`)}
+          <a class="home-tile is-wide ${approved ? "" : "is-locked"}" href="#/votes" data-tone="brand"
+            aria-label="학교 투표${approved ? "" : " — 승인 후 이용"}">
+            <span class="tile-ic">${icon("vote")}</span>
+            <span class="tile-wide-text">
+              <b>학교 투표</b>
+              <span>${approved
+                ? (voteOpen.length ? "진행 중 " + voteOpen.length + "건 · 지금 참여해요" : "진행 중인 투표가 없어요")
+                : "승인 후 이용할 수 있어요"}</span>
+            </span>
+            ${approved ? h`<span class="tile-wide-go">${icon("chevronRight")}</span>` : h`<span class="tile-lock">${icon("lock")}</span>`}
+          </a>
         </div>
       </div>`;
   };

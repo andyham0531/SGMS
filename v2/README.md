@@ -19,6 +19,8 @@
 | `js/db.js` | Firebase 연동(Firestore `v2_*` 실시간 동기화·로그인·초기값) |
 | `js/store.js` | 앱 상태와 화면이 쓰는 모든 조회 함수 |
 | `js/views/*.js` | 화면 |
+| `js/votes.js` | 학교 투표 — `v2_votes`·`v2_vote_ballots` 직접 연동, 1인 1표·집계·결과표(CSV) |
+| `js/push.js` | 실시간 푸시 알림(Web Push · Cloudflare Worker) |
 | `js/integrations/neis.js` | 나이스 급식·학사일정·시간표 |
 | `js/lib/roster-sheet.js` | 명렬표 엑셀(.xlsx·.xls)·CSV 읽기 → ‘학번,이름’ 정리, 엑셀/CSV 쓰기 |
 | `js/vendor/xlsx.full.min.js` | SheetJS — 명렬표 화면에서 엑셀이 필요할 때만 동적으로 부른다(번들에 넣지 않음) |
@@ -101,3 +103,33 @@ python3 build.py --check   # 번들만 만들고 지문은 그대로
 - **비밀번호 재설정**은 교사 이메일에만 `sendPasswordResetEmail`로 보낸다. 학번 계정은 내부 이메일이라 기존처럼 담당 선생님·부장단 안내.
 - Firestore `v2_users` 규칙은 교사 신청 생성(pending·member·이메일 일치)과 승인(회장단·교사) 모두 통과한다.
   부서장이 교사 권한을 주지 못하게 막는 조건(`isTeacherApprover()`)은 `firestore.rules`에만 넣어 두었고, **콘솔 게시는 별도**다.
+
+## 학교 투표 (2026-12-12)
+
+- **화면**: `#/votes` (학생) · 같은 화면에서 학생회 기획부·회장단·선생님이 개설·마감·재개·삭제·결과표.
+  학생 홈 위쪽 배너(아직 안 한 진행 중 투표)와 타일, 사이드바·더보기(학생 서비스), 학생회 홈 카드, 선생님 홈 하단 링크로도 들어간다.
+- **자료**: `js/votes.js` 가 `v2_votes`·`v2_vote_ballots` 를 직접 읽고 쓴다(`S.db.bridge()` 로 Firestore 모듈을 받아 쓴다).
+  db.js 의 SCHEMA(상태 통째 동기화)에는 넣지 않는다 — 투표는 “본인 응답만 읽기·한 번만 쓰기”가 서버에서 지켜져야 해서다.
+- **1인 1표**: 응답 문서 ID가 `{voteId}_{uid}` 라 같은 사람이 두 번 만들 수 없다. 앱은 제출 전에 확인 창을 띄우고,
+  화면(선택지 숨김)·저장 함수(`S.votes.cast`)·보안 규칙 세 곳에서 막는다. 응답은 `update`·`delete` 불가.
+- **보이지 않는 것**: 학생은 **자기 응답만** 읽는다(비율은 `v2_votes.counts` 집계만). 전체 명단은 권한자만 읽는다.
+  학생 화면에는 “내가 선택한 항목 + 선택지별 대략 %”만 나오고 다른 학생의 선택은 나오지 않는다.
+- **집계**: 응답할 때 `counts`·`gradeCounts`·`totalVotes` 를 같은 트랜잭션에서 올린다(Spark 요금제에는 서버 함수가 없다).
+  그래서 학생에게는 이 네 항목만 쓰도록 규칙을 열어 두었다. **공식 결과표는 응답 문서를 다시 세어** 만들기 때문에,
+  집계 값이 틀려도 제출용 숫자는 흔들리지 않는다.
+- **결과표**: `[결과표 / 인쇄]` → 안건명·설명·기간·대상·대상 인원(명렬표 기준)·참여 인원·참여율·미참여,
+  선택지별 득표·비율·막대, 학년별(1·2·3) 분포, **참여 학생 명단(학번 · 이름 · 선택 항목 · 학년반 · 투표 시각)**.
+  A4 인쇄/PDF(`doc-print-run` 과 같은 `is-print-doc` 방식)와 UTF-8 BOM CSV(`vote-csv`)를 지원한다.
+- **개설 알림**: 대상 학년의 승인된 학생 기기로 `S.push.notifyUserIds` 로 보낸다(`push.js` 기존 패턴, 문구·딥링크 `#/votes/<id>`).
+
+### 보안 규칙 — 콘솔 게시 필요
+
+`firestore.rules` 의 `v2_votes` · `v2_vote_ballots` 블록(함수 `isVoteManager`·`voteDoc`·`voteTargetsMe`)을
+**Firebase 콘솔 → Firestore → 규칙**에 붙여 넣고 게시해야 실제로 동작한다. 게시 전에는 투표 화면이
+“투표를 불러오지 못했어요”로 끝난다(다른 화면은 그대로).
+
+- `v2_votes`: 읽기는 승인된 사용자, 개설·삭제는 기획부·회장단·선생님, 수정은 권한자 또는 집계 네 항목만.
+- `v2_vote_ballots`: 읽기는 권한자 또는 본인 응답(`uid == request.auth.uid`, 목록은 `where uid == 내 uid` 조건),
+  만들기는 본인·열린 투표·마감 전·대상 학년일 때만, 수정·삭제는 불가.
+- **게시 뒤 꼭 확인할 것**: ① 학생이 `#/votes` 에서 투표·비율을 본다 ② 학생이 전체 명단을 못 읽는다
+  (콘솔에서 `where('voteId','==',...)` 조회가 permission-denied) ③ 학생회·선생님이 결과표 명단을 읽는다.

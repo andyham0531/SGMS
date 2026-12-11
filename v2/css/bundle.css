@@ -6236,6 +6236,16 @@ body.council-mode .ch-chip.is-role { background: #32387a; border-color: #32387a;
 }
 .cq-ic svg { width: 18px; height: 18px; }
 .cq-btn.is-meal .cq-ic { background: #fdf0e6; color: #b0642f; }
+.cq-btn.is-vote .cq-ic { background: var(--brand-100); color: var(--brand-700); }
+/* 학생회(어두운) 화면에서도 흰 카드 안의 글자색으로 고정한다 */
+body.council-mode .cq-btn.is-vote {
+  background: #fff; border-color: #dce1ec;
+  --surface: #ffffff; --surface-2: #f7f9fc; --line: #dce1ec;
+  --ink: #191c26; --ink-2: #2f333f; --gray-40: #5f6472; --gray-70: #4b505c;
+  --brand-100: #eef0fa; --brand-700: #32387a; --brand-300: #c1c8e8;
+}
+body.council-mode .cq-btn.is-vote .cq-today { color: #32387a; }
+body.council-mode .cq-btn.is-vote .cq-go { color: #4d5798; }
 .cq-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .cq-text b { font-size: 13.5px; font-weight: 800; letter-spacing: -0.01em; color: var(--ink); }
 .cq-text em { font-style: normal; font-size: 11px; color: var(--gray-40); }
@@ -6818,6 +6828,207 @@ body.council-mode .rec-score.is-pen { color: #ffa8a0; }
 
 @media (max-width: 420px) {
   .pn-text span { display: none; }
+}
+
+/* ============================================================
+   학교 투표 (#/votes) — 참여 카드 · 결과 막대 · 결과표(A4)
+   학생 화면은 학생 홈의 쿨 인디고, 카드는 학생회·선생님 화면과 같은 흰 카드.
+   ============================================================ */
+.vote-tabs { margin-top: 2px; }
+.vote-list { display: flex; flex-direction: column; gap: 14px; }
+.vote-card { padding: 18px 18px 16px; }
+.vote-card.is-focus { border-color: var(--brand-400); box-shadow: var(--shadow-md); }
+.vote-card.is-closed { background: var(--surface); }
+
+.vote-head { display: flex; align-items: flex-start; gap: 10px; }
+.vote-head-main { flex: 1; min-width: 0; }
+.vote-badges { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.vote-target {
+  font-size: 11px; font-weight: 700; color: var(--brand-700);
+  background: var(--brand-100); border-radius: var(--r-pill); padding: 2px 8px;
+}
+.vote-close-at { display: inline-flex; align-items: center; gap: 4px; font-size: 11.5px; color: var(--gray-40); }
+.vote-close-at svg { width: 12px; height: 12px; }
+.vote-title {
+  margin: 8px 0 0; font-size: 17px; font-weight: 800; letter-spacing: -0.02em;
+  color: var(--ink); line-height: 1.4; overflow-wrap: anywhere;
+}
+.vote-desc {
+  margin: 6px 0 0; font-size: 12.5px; line-height: 1.65; color: var(--gray-70);
+  white-space: pre-line; overflow-wrap: anywhere;
+}
+.vote-done-badge {
+  display: inline-flex; align-items: center; gap: 4px; flex: none;
+  font-size: 11px; font-weight: 700; color: var(--ok); background: var(--ok-soft);
+  border-radius: var(--r-pill); padding: 4px 9px;
+}
+.vote-done-badge svg { width: 13px; height: 13px; }
+
+/* 선택지 — 한 번 고르면 제출 전까지 이 카드 안에서만 바뀐다 */
+.vote-options { display: flex; flex-direction: column; gap: 8px; margin-top: 14px; }
+.vote-opt {
+  display: flex; align-items: center; gap: 10px; width: 100%; text-align: left;
+  padding: 12px 14px; border: 1px solid var(--line-strong); border-radius: var(--r-md);
+  background: var(--surface); font-size: 13.5px; font-weight: 600; color: var(--ink-2);
+  cursor: pointer; transition: border-color .14s ease, background .14s ease;
+}
+.vote-opt:hover:not(:disabled) { border-color: var(--brand-400); background: var(--brand-50); }
+.vote-opt.is-sel { border-color: var(--brand-700); background: var(--brand-100); color: var(--brand-800); }
+.vote-opt:disabled { opacity: .62; cursor: default; }
+.vo-mark {
+  display: grid; place-items: center; flex: none;
+  width: 18px; height: 18px; border-radius: 50%;
+  border: 1.5px solid var(--line-strong); background: #fff;
+}
+.vote-opt.is-sel .vo-mark { border-color: var(--brand-700); }
+.vote-opt.is-sel .vo-mark::after { content: ""; width: 9px; height: 9px; border-radius: 50%; background: var(--brand-700); }
+.vo-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.vote-submit { margin-top: 12px; }
+.vote-warn {
+  display: flex; align-items: flex-start; gap: 6px; margin: 8px 0 0;
+  font-size: 11.5px; color: var(--warn); line-height: 1.5;
+}
+.vote-warn svg { width: 12px; height: 12px; flex: none; margin-top: 2px; }
+.vote-note { display: flex; align-items: center; gap: 6px; margin: 12px 0 0; font-size: 11.5px; color: var(--gray-40); }
+.vote-note svg { width: 12px; height: 12px; }
+
+/* 내가 고른 항목 — 제출한 뒤에는 이것만 보인다 */
+.vote-mine {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  margin-top: 14px; padding: 11px 13px; border-radius: var(--r-md);
+  background: var(--ok-soft);
+}
+.vm-label { display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; font-weight: 700; color: var(--ok); }
+.vm-label svg { width: 13px; height: 13px; }
+.vm-value { font-size: 13.5px; font-weight: 800; color: var(--ink); }
+.vm-at { margin-left: auto; font-size: 11px; color: var(--gray-40); }
+
+/* 대략적인 비율 — 반올림 % + 막대 (정확한 수치가 아니라 경향만) */
+.vote-result { margin-top: 14px; }
+.vr-row {
+  display: grid; grid-template-columns: minmax(0, 1fr) 54px;
+  grid-template-areas: "label pct" "bar n";
+  gap: 4px 8px; padding: 9px 0; border-top: 1px solid var(--line-soft);
+}
+.vr-row:first-child { border-top: 0; padding-top: 2px; }
+.vr-label {
+  grid-area: label; display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+  font-size: 12.5px; font-weight: 700; color: var(--ink-2); overflow-wrap: anywhere;
+}
+.vr-pct {
+  grid-area: pct; text-align: right;
+  font-size: 13px; font-weight: 800; color: var(--brand-700);
+  font-variant-numeric: tabular-nums;
+}
+.vr-bar { grid-area: bar; display: block; }
+.vr-n { grid-area: n; text-align: right; font-size: 10.5px; color: var(--gray-40); font-variant-numeric: tabular-nums; }
+.vr-row.is-mine .vr-label { color: var(--ink); }
+.vr-row.is-mine .vr-pct { color: var(--ok); }
+.vr-mine {
+  font-style: normal; font-size: 9.5px; font-weight: 700;
+  color: var(--ok); background: var(--ok-soft);
+  border-radius: var(--r-pill); padding: 1px 6px;
+}
+.vote-result .bar { height: 6px; margin-top: 4px; }
+.vr-foot {
+  display: flex; align-items: center; gap: 6px 12px; flex-wrap: wrap;
+  margin-top: 10px; padding-top: 9px; border-top: 1px dashed var(--line);
+  font-size: 11.5px; color: var(--gray-40);
+}
+.vr-foot b { color: var(--ink); font-weight: 800; }
+.vr-foot.is-quiet { border-top: 0; padding-top: 2px; }
+.vr-approx { margin-left: auto; font-weight: 700; color: var(--brand-700); }
+.vote-missed {
+  display: flex; align-items: center; gap: 6px; margin-top: 12px;
+  font-size: 11.5px; color: var(--gray-40);
+}
+.vote-missed svg { width: 12px; height: 12px; }
+
+/* 개설·마감·삭제 — 학생에게는 보이지 않는다 */
+.vote-admin {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  margin-top: 14px; padding-top: 12px; border-top: 1px dashed var(--line);
+}
+.vote-admin .text-danger { margin-left: auto; }
+
+/* 제출 확인 창 */
+.vote-confirm { padding: 14px; border-radius: var(--r-md); background: var(--brand-50); text-align: center; }
+.vc-q { font-size: 12px; color: var(--gray-70); overflow-wrap: anywhere; }
+.vc-a { margin-top: 4px; font-size: 16px; font-weight: 800; color: var(--brand-800); overflow-wrap: anywhere; }
+
+/* 개설 양식 — 선택지 줄 추가/삭제 */
+.vote-form .field-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.vote-opt-list { display: flex; flex-direction: column; gap: 8px; }
+.vote-opt-row { display: flex; align-items: center; gap: 8px; }
+.vote-opt-row .input { flex: 1; min-width: 0; }
+.vor-n { flex: none; width: 18px; text-align: right; font-size: 11.5px; font-weight: 700; color: var(--gray-40); }
+.vote-row-x {
+  display: grid; place-items: center; flex: none;
+  width: 30px; height: 30px; border-radius: 8px;
+  color: var(--gray-40); background: var(--surface-2);
+}
+.vote-row-x:hover { background: var(--danger-soft); color: var(--danger); }
+.vote-row-x svg { width: 14px; height: 14px; }
+
+/* 결과표 — 교무실 제출용 A4 문서 */
+.vot-doc { background: #fff; color: #191c26; padding: 2px; font-size: 12px; line-height: 1.55; }
+.vot-doc-head { text-align: center; padding-bottom: 12px; border-bottom: 2px solid #191c26; }
+.vd-school { font-size: 10.5px; letter-spacing: 0.18em; color: #4b505c; }
+.vd-title { margin: 6px 0 4px; font-size: 21px; font-weight: 800; letter-spacing: 0.14em; }
+.vd-sub { font-size: 10.5px; color: #4b505c; }
+.vd-table { width: 100%; border-collapse: collapse; margin-top: 12px; }
+.vd-table th, .vd-table td { border: 1px solid var(--line-strong); padding: 6px 8px; text-align: left; vertical-align: top; }
+.vd-table thead th { background: var(--surface-2); font-size: 11.5px; font-weight: 700; }
+.vd-meta th { width: 92px; background: var(--surface-2); font-size: 11.5px; font-weight: 700; }
+.vd-meta td { font-size: 12px; }
+.vd-desc { white-space: pre-line; }
+.vd-table .num { text-align: right; font-variant-numeric: tabular-nums; }
+.vd-sum th, .vd-sum td { background: var(--surface-2); font-weight: 800; }
+.vd-opt { font-weight: 700; }
+.vd-bar-col { width: 32%; }
+.vd-bar { display: block; height: 8px; border-radius: 99px; background: #e7ebf4; overflow: hidden; margin-top: 4px; }
+.vd-bar i { display: block; height: 100%; border-radius: 99px; background: var(--brand-700); }
+.vd-sec { margin: 18px 0 0; font-size: 13px; font-weight: 800; letter-spacing: -0.01em; }
+.vd-sec-n { margin-left: 4px; font-size: 11.5px; font-weight: 600; color: var(--gray-40); }
+.vd-note { margin: 8px 0 0; font-size: 11px; color: var(--gray-40); }
+.vd-names { font-size: 10.5px; }
+.vd-names th, .vd-names td { padding: 4px 7px; }
+.vd-names .col-id { width: 58px; font-variant-numeric: tabular-nums; }
+.vd-names .col-name { width: 72px; }
+.vd-names .col-class { width: 74px; color: var(--gray-70); }
+.vd-names .col-at { width: 104px; color: var(--gray-70); }
+.vd-names .vd-opt { font-weight: 700; }
+.vd-empty { text-align: center; color: var(--gray-40); padding: 14px 8px !important; }
+.vot-doc-foot { margin-top: 22px; text-align: center; }
+.vd-sign { font-size: 12px; letter-spacing: 0.02em; }
+.vd-sign-date { margin-top: 7px; font-size: 11.5px; color: var(--gray-70); }
+.vd-sign-line { margin-top: 14px; font-size: 12px; font-weight: 700; letter-spacing: 0.08em; }
+
+@media (max-width: 640px) {
+  .vote-card { padding: 15px 14px 13px; }
+  .vote-title { font-size: 16px; }
+  .vote-admin .btn { flex: 1 1 auto; justify-content: center; }
+  .vote-admin .text-danger { margin-left: 0; }
+  .vote-form .field-row { grid-template-columns: minmax(0, 1fr); }
+  .vot-doc { font-size: 11px; }
+  .vd-names .col-at { width: 86px; }
+}
+
+/* 인쇄 — 화면 장식 없이 검은 테두리 표만, 표 머리글은 장마다 반복 */
+@media print {
+  body.is-print-doc .vot-doc { padding: 0; font-size: 10.5px; }
+  body.is-print-doc .vot-doc .vd-table th,
+  body.is-print-doc .vot-doc .vd-table td { border-color: #000 !important; }
+  body.is-print-doc .vot-doc .vd-table thead th,
+  body.is-print-doc .vot-doc .vd-meta th,
+  body.is-print-doc .vot-doc .vd-sum th,
+  body.is-print-doc .vot-doc .vd-sum td { background: #fff !important; }
+  body.is-print-doc .vot-doc .vd-bar { background: #eaeaea; }
+  body.is-print-doc .vot-doc .vd-bar i { background: #333; }
+  body.is-print-doc .vot-doc .vd-names thead { display: table-header-group; }
+  body.is-print-doc .vot-doc .vd-names tr { break-inside: avoid; }
+  body.is-print-doc .vot-doc .vd-sec { break-after: avoid; }
+  body.is-print-doc .vot-doc .vot-doc-foot { break-inside: avoid; }
 }
 
 /* css/app-screens.css */
@@ -7759,3 +7970,68 @@ a.tc-card:hover { transform: translateY(-2px); box-shadow: var(--shadow-md); bor
 }
 .duty-rules summary::-webkit-details-marker { color: var(--gray-40); }
 .duty-rules[open] summary { margin-bottom: 6px; }
+
+/* ── 학교 투표 — 학생 홈 배너 · 타일 ───────────────────────
+   진행 중인데 아직 안 한 투표가 있으면 홈 위쪽에 한 줄로 띄우고,
+   아래 타일은 늘 남겨 두어 선거철이 아니어도 어디서 여는지 알 수 있게 한다. */
+.home-vote {
+  display: flex; align-items: center; gap: 10px;
+  margin-top: 12px; padding: 12px 14px;
+  border-radius: 16px;
+  background: linear-gradient(135deg, #eef0fa, #f7f8fd);
+  border: 1px solid var(--brand-200);
+  text-decoration: none;
+  transition: border-color .15s ease, transform .15s ease;
+}
+.home-vote:hover { border-color: var(--brand-300); transform: translateY(-1px); }
+.hv-ic {
+  display: grid; place-items: center; flex: none;
+  width: 34px; height: 34px; border-radius: 11px;
+  background: #fff; color: var(--brand-700); box-shadow: var(--shadow-xs);
+}
+.hv-ic svg { width: 18px; height: 18px; }
+.hv-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.hv-kicker { font-size: 10.5px; font-weight: 700; color: var(--brand-700); letter-spacing: .02em; }
+.hv-title { font-size: 13.5px; font-weight: 800; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hv-dday {
+  flex: none; font-size: 11px; font-weight: 800; color: var(--brand-700);
+  background: #fff; border: 1px solid var(--brand-200); border-radius: var(--r-pill);
+  padding: 3px 8px; font-variant-numeric: tabular-nums;
+}
+.hv-go { display: flex; flex: none; color: var(--brand-600); }
+.hv-go svg { width: 16px; height: 16px; }
+
+.home-tile.is-wide {
+  grid-column: 1 / -1;
+  flex-direction: row; justify-content: flex-start; gap: 12px;
+  min-height: 84px; padding: 14px 16px; text-align: left;
+}
+.home-tile.is-wide .tile-ic { width: 42px; height: 42px; border-radius: 13px; }
+.home-tile.is-wide .tile-ic svg { width: 21px; height: 21px; }
+.tile-wide-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.tile-wide-text b { font-size: 14px; font-weight: 800; color: var(--ink-2); }
+.tile-wide-text span { font-size: 11.5px; color: var(--gray-40); }
+.tile-wide-go { display: flex; flex: none; color: var(--gray-35); }
+.tile-wide-go svg { width: 16px; height: 16px; }
+.home-tile.is-wide.is-locked .tile-wide-text b,
+.home-tile.is-wide.is-locked .tile-wide-text span { color: var(--gray-40); }
+
+/* 선생님 홈 하단 — 학교 투표(결과표) 바로가기 */
+.th-vote {
+  display: flex; align-items: center; gap: 10px;
+  margin-top: 14px; padding: 12px 14px;
+  border-radius: 14px; border: 1px solid var(--line); background: var(--surface);
+  text-decoration: none;
+}
+.th-vote:hover { border-color: var(--brand-300); }
+.tv-ic {
+  display: grid; place-items: center; flex: none;
+  width: 32px; height: 32px; border-radius: 10px;
+  background: var(--brand-100); color: var(--brand-700);
+}
+.tv-ic svg { width: 17px; height: 17px; }
+.tv-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.tv-body b { font-size: 13px; font-weight: 800; color: var(--ink); }
+.tv-body span { font-size: 11.5px; color: var(--gray-40); line-height: 1.45; }
+.tv-go { display: flex; flex: none; color: var(--gray-35); }
+.tv-go svg { width: 16px; height: 16px; }

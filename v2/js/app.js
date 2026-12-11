@@ -23,15 +23,15 @@
   S.ui.drawerOpen = false;
 
   const COUNCIL_ROUTES = ["council", "messages", "archive", "dept", "admin", "teacher"];
-  /* 승인된 재학생만 쓰는 화면 — 우산 대여 · 인권 Ask · 커뮤니티(목록·상세).
+  /* 승인된 재학생만 쓰는 화면 — 우산 대여 · 인권 Ask · 커뮤니티(목록·상세) · 학교 투표.
      승인 대기·가입 거부·비로그인은 각 상태에 맞는 안내로 막는다(app.js render 참고). */
-  const APPROVED_ROUTES = ["umbrella", "ask", "community"];
+  const APPROVED_ROUTES = ["umbrella", "ask", "community", "votes"];
   /* 선생님 전용 화면 — 로그인·승인과 별개로 “선생님 계정”만 열린다. */
   const TEACHER_ROUTES = ["teacher-home", "teacher-morning", "teacher-lunch"];
   const TITLES = {
     home: "학생 홈", meals: "오늘의 급식", timetable: "시간표", calendar: "학사일정",
     umbrella: "우산 대여", ask: "인권 Ask", community: "커뮤니티", "my-record": "내 벌점", notices: "공지사항",
-    "school-news": "학교 소식",
+    "school-news": "학교 소식", votes: "학교 투표",
     council: "학생회 워크스페이스", messages: "메시지", archive: "아카이브",
     admin: "관리자 콘솔", teacher: "결재함", guide: "서울미술고등학교+ 안내",
     "teacher-home": "선생님 홈", "teacher-morning": "아침선도 벌점", "teacher-lunch": "급식선도",
@@ -167,6 +167,7 @@
     if (route.name === "umbrella") return S.views.umbrella();
     if (route.name === "ask") return S.views.ask();
     if (route.name === "community") return route.param ? S.views.communityPost(route.param) : S.views.community();
+    if (route.name === "votes") return S.views.votes();
     if (route.name === "pending") return S.views.pendingScreen();
     if (route.name === "my-record") return S.views["my-record"]();
     if (route.name === "notices") return S.views.notices();
@@ -261,6 +262,8 @@
       S.ui.calCategory = "전체";
       S.ui.calView = "month";
     }
+    /* 투표도 들어올 때마다 기본 탭(학생 진행 중 · 관리자 전체)으로 연다 */
+    if (!sameRoute && route.name === "votes") S.ui.voteTab = "";
 
     /* #/pending — 가입 신청 직후의 “승인 대기” 화면. 대기(pending) 계정만 열린다.
        비로그인은 로그인으로, 승인된 계정은 자기 홈으로 돌린다(빈 화면이 열리지 않게). */
@@ -5043,6 +5046,175 @@
   };
 
   /* ============================================================
+     학교 투표 — 참여 · 개설 · 마감/재개 · 삭제 · 결과표
+     자료·검사는 js/votes.js(S.votes), 화면은 js/views/votes.js 가 그린다.
+     ============================================================ */
+  const voteVal = (id) => {
+    const el = U.byId(id);
+    return el ? String(el.value || "").trim() : "";
+  };
+  /* 날짜·시각 두 칸 → 밀리초(그 기기의 지역 시간) */
+  function voteWhen(dateId, timeId) {
+    const d = voteVal(dateId);
+    const t = voteVal(timeId) || "23:59";
+    const dm = /^(\d{4})-(\d{2})-(\d{2})$/.exec(d);
+    const tm = /^(\d{2}):(\d{2})/.exec(t);
+    if (!dm || !tm) return 0;
+    return new Date(Number(dm[1]), Number(dm[2]) - 1, Number(dm[3]), Number(tm[1]), Number(tm[2]), 0, 0).getTime();
+  }
+
+  A["vote-tab"] = (arg) => {
+    S.ui.voteTab = ["all", "open", "closed"].includes(arg) ? arg : "open";
+    S.app.refresh();
+  };
+  /* 선택지만 고른다 — 제출은 확인 창을 거쳐 한 번만 */
+  A["vote-pick"] = (arg) => {
+    const [id, optId] = String(arg).split("|");
+    const v = S.votes.vote(id);
+    if (!v) return;
+    if (S.votes.isClosed(v)) return UI.toast("마감된 투표예요", "warn");
+    if (S.votes.myBallot(id)) return UI.toast("이미 투표했어요", "warn");
+    S.ui.votePick = S.ui.votePick || {};
+    S.ui.votePick[id] = optId;
+    S.app.refresh();
+  };
+  A["vote-submit"] = (arg) => {
+    const v = S.votes.vote(arg);
+    if (!v) return UI.toast("투표를 찾을 수 없어요", "warn");
+    const optId = (S.ui.votePick || {})[arg];
+    if (!optId) return UI.toast("선택지를 먼저 골라 주세요", "warn");
+    const opt = (v.options || []).find((o) => String(o.id) === String(optId));
+    if (!opt) return UI.toast("선택지를 다시 골라 주세요", "warn");
+    /* 1인 1표 · 되돌릴 수 없음 — 누르기 전에 한 번 더 확인한다. */
+    UI.confirm({
+      title: "이 항목으로 투표할까요?",
+      desc: "한 번 제출하면 선택을 바꾸거나 다시 투표할 수 없어요.",
+      body: h`
+        <div class="vote-confirm">
+          <div class="vc-q">${v.title}</div>
+          <div class="vc-a">${opt.text}</div>
+        </div>`,
+      confirmLabel: "투표 제출",
+      onConfirm() {
+        S.votes.cast(v.id, opt.id)
+          .then(() => {
+            delete (S.ui.votePick || {})[v.id];
+            UI.toast("투표를 제출했어요");
+            S.app.refresh();
+          })
+          .catch((err) => {
+            UI.toast(S.votes.errorText(err), "warn");
+            if (/이미 투표/.test(String((err && err.message) || ""))) S.app.refresh();
+          });
+      },
+    });
+  };
+  A["vote-new"] = () => {
+    if (!S.votes.isManager()) return UI.toast("투표 개설은 학생회 기획부·회장단·선생님만 할 수 있어요", "warn");
+    S.views.voteCreateModal();
+  };
+  A["vote-create-save"] = () => {
+    if (!S.votes.isManager()) return UI.toast("투표 개설 권한이 없어요", "warn");
+    const options = U.qsa("#voteOptList [data-vote-opt]").map((el) => String(el.value || "").trim()).filter(Boolean);
+    const draft = {
+      title: voteVal("voteTitle"),
+      desc: voteVal("voteDesc"),
+      target: voteVal("voteTarget") || "all",
+      options: options.map((text) => ({ text })),
+      closesAtMs: voteWhen("voteDate", "voteTime"),
+    };
+    if (!draft.title) return UI.toast("안건명을 적어 주세요", "warn");
+    if (options.length < S.votes.MIN_OPTIONS) return UI.toast("선택지를 2개 이상 적어 주세요", "warn");
+    if (draft.closesAtMs <= Date.now()) return UI.toast("마감 일시는 지금보다 뒤로 정해 주세요", "warn");
+    UI.toast("투표를 여는 중이에요…");
+    S.votes.create(draft)
+      .then((rec) => {
+        UI.closeModal();
+        UI.toast("투표를 열었어요");
+        S.ui.voteTab = "open";
+        S.app.refresh();
+        return S.votes.notifyNew(rec).then((r) => {
+          if (r && r.sent > 0) UI.toast(`${r.sent}대에 알림을 보냈어요`);
+          else if (r && r.code === "no_subscribers") UI.toast("알림을 켜 둔 대상 학생이 없어 알림은 가지 않았어요", "warn");
+        });
+      })
+      .catch((err) => UI.toast(S.votes.errorText(err), "warn"));
+  };
+  A["vote-close"] = (arg) => {
+    const v = S.votes.vote(arg);
+    if (!v) return;
+    if (!S.votes.isManager()) return UI.toast("마감은 학생회 기획부·회장단·선생님만 할 수 있어요", "warn");
+    UI.confirm({
+      title: "투표를 마감할까요?",
+      desc: "마감하면 더 이상 투표할 수 없고, 결과를 바로 볼 수 있어요.",
+      confirmLabel: "마감",
+      onConfirm() {
+        S.votes.close(v.id)
+          .then(() => { S.ui.voteTab = "all"; UI.toast("투표를 마감했어요"); S.app.refresh(); })
+          .catch((err) => UI.toast(S.votes.errorText(err), "warn"));
+      },
+    });
+  };
+  A["vote-reopen"] = (arg) => {
+    const v = S.votes.vote(arg);
+    if (!v) return;
+    if (!S.votes.isManager()) return UI.toast("다시 열기는 학생회 기획부·회장단·선생님만 할 수 있어요", "warn");
+    S.views.voteReopenModal(v);
+  };
+  A["vote-reopen-save"] = (arg) => {
+    const ms = voteWhen("voteReDate", "voteReTime");
+    if (ms <= Date.now()) return UI.toast("마감 일시는 지금보다 뒤로 정해 주세요", "warn");
+    S.votes.reopen(arg, ms)
+      .then(() => { UI.closeModal(); UI.toast("투표를 다시 열었어요"); S.ui.voteTab = "open"; S.app.refresh(); })
+      .catch((err) => UI.toast(S.votes.errorText(err), "warn"));
+  };
+  A["vote-del"] = (arg) => {
+    const v = S.votes.vote(arg);
+    if (!v) return;
+    if (!S.votes.isManager()) return UI.toast("삭제는 학생회 기획부·회장단·선생님만 할 수 있어요", "warn");
+    UI.confirm({
+      title: "투표를 삭제할까요?",
+      desc: "삭제하면 결과표도 함께 사라지고 되돌릴 수 없어요.",
+      body: h`<div class="callout callout-warn">${icon("alert")}<div><b>${v.title}</b> 투표를 지웁니다. 제출된 응답 기록은 통계에서 빠지고 화면에도 남지 않아요.</div></div>`,
+      confirmLabel: "삭제",
+      danger: true,
+      onConfirm() {
+        S.votes.remove(v.id)
+          .then(() => { UI.toast("투표를 삭제했어요"); S.app.refresh(); })
+          .catch((err) => UI.toast(S.votes.errorText(err), "warn"));
+      },
+    });
+  };
+  /* 결과표 — 응답 기록을 먼저 받아 명단·집계를 만든다(인쇄·PDF · CSV). */
+  A["vote-sheet"] = async (arg) => {
+    const v = S.votes.vote(arg);
+    if (!v) return UI.toast("투표를 찾을 수 없어요", "warn");
+    if (!S.votes.isManager()) return UI.toast("결과표는 학생회 기획부·회장단·선생님만 볼 수 있어요", "warn");
+    const ballots = await S.votes.fetchBallots(v.id, { fresh: true });
+    UI.modal({
+      title: `${v.title} 결과표`,
+      desc: "인쇄 창에서 'PDF로 저장'을 고르면 파일로 받을 수 있어요.",
+      size: "modal-lg",
+      className: "doc-print-modal vot-sheet-modal",
+      body: h`<div class="doc-print-sheet">${S.views.voteResultDoc(v, ballots)}</div>`,
+      footer: h`
+        <button class="btn btn-secondary" data-modal-close="1">닫기</button>
+        <button class="btn btn-secondary" data-action="vote-csv" data-arg="${v.id}">${icon("download")} CSV 저장</button>
+        <button class="btn" data-action="doc-print-run">${icon("file")} 인쇄 / PDF</button>`,
+    });
+  };
+  A["vote-csv"] = async (arg) => {
+    const v = S.votes.vote(arg);
+    if (!v) return UI.toast("투표를 찾을 수 없어요", "warn");
+    if (!S.votes.isManager()) return UI.toast("결과표는 학생회 기획부·회장단·선생님만 볼 수 있어요", "warn");
+    const ballots = await S.votes.fetchBallots(v.id, { fresh: true });
+    const t = S.votes.tally(v, ballots);
+    /* 엑셀에서 바로 열리도록 UTF-8 BOM 을 붙인다. */
+    S.downloadFile(S.votes.filename(v, "csv"), "\ufeff" + S.votes.csv(v, t, ballots), "text/csv;charset=utf-8");
+    UI.toast("결과표를 CSV로 내려받았어요");
+  };
+
+  /* ============================================================
      이벤트
      ============================================================ */
   function closestAction(el) {
@@ -5889,6 +6061,8 @@
       S.db.start().then(() => {
         document.body.classList.remove("auth-mode");
         render();
+        /* 학교 투표 — 승인된 계정이면 투표 목록·내 응답을 듣는다(학생 홈 배너도 이 값을 쓴다) */
+        if (S.votes) S.votes.start();
         /* 이 기기 푸시 구독을 서버 기록과 맞춘다(이미 켜 둔 사람만 해당) */
         if (S.push) S.push.autosync();
         if (S.neis) {
@@ -5901,7 +6075,11 @@
   }
 
   /* Firebase에서 데이터가 바뀌면 화면을 다시 그린다 */
-  if (S.db) S.db.bind(store.state, () => { if (S.app && S.app.refresh) S.app.refresh(); });
+  if (S.db) S.db.bind(store.state, () => {
+    /* 로그인·승인 상태가 바뀌면 투표 구독도 새 계정으로 다시 건다(같은 계정이면 그대로) */
+    if (S.votes) S.votes.start();
+    if (S.app && S.app.refresh) S.app.refresh();
+  });
 
   if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", boot);

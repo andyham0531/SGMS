@@ -149,6 +149,15 @@
           ${icon("info")}
           <span>선생님 계정은 결재와 선도 기록만 볼 수 있어요. 학생의 개인 벌점·우산 이력은 보이지 않아요.</span>
         </p>
+
+        <a class="th-vote" href="#/votes">
+          <span class="tv-ic">${icon("vote")}</span>
+          <span class="tv-body">
+            <b>학교 투표 · 결과표</b>
+            <span>${S.votes && S.votes.isManager() ? (S.votes.openVotes().length ? "진행 중 " + S.votes.openVotes().length + "건 · 결과표를 열어 인쇄·CSV로 받을 수 있어요" : "투표를 열거나 결과표를 인쇄·CSV로 받을 수 있어요") : "투표 결과표는 학생회 기획부·회장단과 선생님만 볼 수 있어요"}</span>
+          </span>
+          <span class="tv-go">${icon("chevronRight")}</span>
+        </a>
       </div>`;
   };
 

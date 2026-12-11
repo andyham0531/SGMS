@@ -17,6 +17,7 @@
     { id: "umbrella", label: "우산 대여", icon: "umbrella", href: "#/umbrella" },
     { id: "ask", label: "인권 Ask", icon: "heart", href: "#/ask" },
     { id: "community", label: "커뮤니티", icon: "chat", href: "#/community" },
+    { id: "votes", label: "학교 투표", icon: "vote", href: "#/votes" },
     { id: "my-record", label: "내 벌점", icon: "file", href: "#/my-record" },
     { id: "notices", label: "공지사항", icon: "megaphone", href: "#/notices" },
     { id: "school-news", label: "가정통신문 · 수상", icon: "school", href: "#/school-news" },
@@ -46,6 +47,7 @@
   const SUB_TITLES = {
     notices: "공지사항", "school-news": "가정통신문 · 수상 소식", umbrella: "우산 대여", ask: "인권 Ask",
     community: "커뮤니티", "my-record": "내 벌점", archive: "아카이브", teacher: "결재함",
+    votes: "학교 투표",
     guide: "서울미술고등학교+ 안내", dept: "부서", admin: "관리자", council: "학생회", messages: "메시지",
     meals: "오늘의 급식", "teacher-home": "선생님 홈", "teacher-morning": "아침선도 벌점", "teacher-lunch": "급식선도",
   };
@@ -232,6 +234,8 @@
           </a>` : ""}
         ${store.canViewAll() ? h`
           <a class="nav-item ${route.name === "admin" && route.param === "members" ? "is-active" : ""}" href="#/admin/members">${icon("users")}<span class="nav-label">구성원 관리</span></a>` : ""}
+        ${S.votes && S.votes.isManager() ? h`
+          <a class="nav-item ${route.name === "votes" ? "is-active" : ""}" href="#/votes">${icon("vote")}<span class="nav-label">학교 투표</span></a>` : ""}
         ${store.canApprove() ? h`
           <a class="nav-item ${route.name === "admin" && route.param === "years" ? "is-active" : ""}" href="#/admin/years">${icon("refresh")}<span class="nav-label">학년도 · 명렬표</span></a>` : ""}
         <a class="nav-item ${route.name === "teacher" ? "is-active" : ""}" href="#/teacher">${icon("checkCircle")}<span class="nav-label">결재함</span></a>
@@ -271,6 +275,7 @@
         <div class="nav-section-label">학생 화면</div>
         <a class="nav-item ${route.name === "admin" && route.param === "approvals" ? "is-active" : ""}" href="#/admin/approvals">${icon("userPlus")}<span class="nav-label">가입 승인</span>${pendingUsers ? h`<span class="nav-count accent">${pendingUsers}</span>` : ""}</a>
         <a class="nav-item ${route.name === "notices" ? "is-active" : ""}" href="#/notices">${icon("megaphone")}<span class="nav-label">공지사항</span></a>
+        <a class="nav-item ${route.name === "votes" ? "is-active" : ""}" href="#/votes">${icon("vote")}<span class="nav-label">학교 투표</span></a>
         <a class="nav-item ${route.name === "admin" && route.param === "years" ? "is-active" : ""}" href="#/admin/roster">${icon("users")}<span class="nav-label">명렬표</span></a>
         <a class="nav-item ${route.name === "archive" ? "is-active" : ""}" href="#/archive">${icon("archive")}<span class="nav-label">아카이브</span></a>
       </div>`;
@@ -297,6 +302,7 @@
     const labels = {
       home: "학생 홈", meals: "오늘의 급식", timetable: "내 시간표", calendar: "학사일정 · D-Day",
       umbrella: "우산 대여", ask: "인권 Ask", community: "커뮤니티", "my-record": "내 벌점", notices: "공지사항",
+      votes: "학교 투표",
       council: "학생회 워크스페이스", messages: "메시지", archive: "아카이브", admin: "관리자 콘솔", dept: "부서",
       teacher: "결재함", guide: "서울미술고등학교+ 안내", login: "로그인 · 회원가입", pending: store.me()?.signupRole === "teacher" ? "선생님 가입 승인" : "재학생 인증", welcome: "로그인 · 회원가입",
       "teacher-home": "선생님 홈", "teacher-morning": "아침선도 벌점", "teacher-lunch": "급식선도",
@@ -401,6 +407,7 @@
               <a href="#/meals">오늘의 급식</a><a href="#/timetable">내 시간표</a>
               <a href="#/calendar">학사일정</a><a href="#/umbrella">우산 대여</a>
               <a href="#/ask">인권 Ask</a><a href="#/community">커뮤니티</a>
+              <a href="#/votes">학교 투표</a>
             </div>
           </div>
           <div class="footer-col">

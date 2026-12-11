@@ -202,6 +202,54 @@ service cloud.firestore {
       allow write: if isCouncil();
     }
 
+    /* ── 학교 투표 (2026-12-12) ─────────────────────────────
+       v2_votes           — 투표 정보 · 선택지별/학년별 집계(counts·gradeCounts·totalVotes)
+       v2_vote_ballots    — 응답 1건이 문서 1개. 문서 ID가 `{voteId}_{uid}` 라서 1인 1표가
+                            저장 단계에서 막힌다(같은 문서를 두 번 만들 수 없다).
+       · 승인된 재학생만 읽고, 개설·마감·재개·삭제는 학생회 기획부·회장단·선생님만.
+       · 학생은 자기 응답만 읽는다 — 다른 학생이 누구를 찍었는지는 읽을 수 없다.
+       · 응답은 한 번 만들면 고치거나 지울 수 없다(update·delete 없음).
+       · 집계 값은 응답하는 학생이 같은 트랜잭션에서 함께 올린다.
+         (Spark 요금제에는 서버 함수가 없어 클라이언트가 쓴다. 그래서 집계 항목만
+          학생에게 열어 두고, 공식 결과표는 응답 문서를 다시 세어 만들도록 앱이 되어 있다) */
+    function isVoteManager() {
+      return approved() && (
+        roleOf() in ['president', 'vice', 'admin', 'teacher']
+        || deptOf() == 'planning'
+      );
+    }
+    function voteDoc(voteId) {
+      return get(/databases/$(database)/documents/v2_votes/$(voteId)).data;
+    }
+    /* 그 투표의 대상 학년인가 — 학번 첫 자리(학년)로 본다(20328 → 2학년) */
+    function voteTargetsMe(voteId) {
+      return voteDoc(voteId).get('target', 'all') == 'all'
+        || me().get('studentId', '').matches(voteDoc(voteId).get('target', 'all') + '[0-9]{4}');
+    }
+    match /v2_votes/{voteId} {
+      allow read: if approved();
+      allow create, delete: if isVoteManager();
+      /* 학생은 응답할 때 집계 네 항목만 올릴 수 있다(제목·선택지·마감은 못 바꾼다) */
+      allow update: if isVoteManager()
+        || (approved()
+            && request.resource.data.diff(resource.data).affectedKeys()
+                 .hasOnly(['counts', 'gradeCounts', 'totalVotes', 'updatedAt']));
+    }
+    match /v2_vote_ballots/{ballotId} {
+      /* 내 응답(get)과 내 응답 목록(list, uid == 내 uid 조건)만. 전체 명단은 권한자만. */
+      allow get, list: if approved() && (isVoteManager() || resource.data.uid == request.auth.uid);
+      allow create: if approved()
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.voteId is string
+        && ballotId == request.resource.data.voteId + '_' + request.auth.uid
+        && request.resource.data.studentId == me().get('studentId', '')
+        && voteDoc(request.resource.data.voteId).get('status', '') == 'open'
+        && voteDoc(request.resource.data.voteId).get('closesAtMs', 0) > request.time.toMillis()
+        && voteTargetsMe(request.resource.data.voteId);
+      /* 한 번 낸 응답은 고치거나 지울 수 없다 — 투표를 삭제해도 응답 문서는 남긴다 */
+      allow update, delete: if false;
+    }
+
     /* ── 학생회 운영 데이터 (승인된 학생회만) ──────────────── */
     match /v2_messages/{id} {
       allow read, write: if isCouncil();

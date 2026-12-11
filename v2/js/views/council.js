@@ -310,9 +310,29 @@
           </section>
 
           ${S.duty.widgets.todayCard()}
+
+          ${S.votes && S.votes.isManager() ? voteShortcut() : ""}
         </div>
     `;
   };
+
+  /* 학교 투표 바로가기 — 기획부·회장단·선생님이 학생회 홈에서 바로 연다.
+     진행 중/마감 건수는 이 화면이 이미 받아 둔 목록(S.votes.state)에서 센다. */
+  function voteShortcut() {
+    const all = S.votes.visibleVotes();
+    const opened = all.filter((v) => !S.votes.isClosed(v));
+    const closed = all.length - opened.length;
+    return h`
+      <a class="cq-btn is-vote is-wide" href="#/votes">
+        <span class="cq-ic">${icon("vote")}</span>
+        <span class="cq-text">
+          <span class="cq-today">${opened.length ? "진행 중 " + opened.length + "건" : "진행 중인 투표 없음"}${closed ? " · 마감 " + closed + "건" : ""}</span>
+          <b>학교 투표</b>
+          <em>안건을 열어 전교생에게 알리고, 결과표(인쇄·CSV)로 교무실에 제출해요.</em>
+        </span>
+        <span class="cq-go"><span>열기</span>${icon("arrowRight")}</span>
+      </a>`;
+  }
 
   /* ============================================================
      선생님 · 관리자 결재함

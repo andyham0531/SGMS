@@ -1054,6 +1054,15 @@
 
     isCouncil() { return isCouncil(viewer()); },
 
+    /* 다른 모듈(학교 투표)이 Firestore 를 직접 다룰 때 쓰는 최소 통로.
+       초기화 전이거나 로그인 전에는 null — 부르는 쪽이 확인하고 쓴다.
+       (일반 목록처럼 상태를 통째로 맞추지 않고, 본인 문서만 읽고 한 번만 쓰는
+        자료는 이 통로로 직접 다룬다. 예: v2_votes · v2_vote_ballots) */
+    bridge() {
+      if (!FB.fs || !FB.api) return null;
+      return { api: FB.api, fs: FB.fs, uid: user ? user.uid : null };
+    },
+
     /* 로그인 직후 데이터 로딩이 끝날 때까지 기다린다 */
     afterAuth() { return afterAuthSettled(); },
     afterAuthNow() { return authTask; },

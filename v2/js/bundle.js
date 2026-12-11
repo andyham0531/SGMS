@@ -1056,6 +1056,15 @@
 
     isCouncil() { return isCouncil(viewer()); },
 
+    /* 다른 모듈(학교 투표)이 Firestore 를 직접 다룰 때 쓰는 최소 통로.
+       초기화 전이거나 로그인 전에는 null — 부르는 쪽이 확인하고 쓴다.
+       (일반 목록처럼 상태를 통째로 맞추지 않고, 본인 문서만 읽고 한 번만 쓰는
+        자료는 이 통로로 직접 다룬다. 예: v2_votes · v2_vote_ballots) */
+    bridge() {
+      if (!FB.fs || !FB.api) return null;
+      return { api: FB.api, fs: FB.fs, uid: user ? user.uid : null };
+    },
+
     /* 로그인 직후 데이터 로딩이 끝날 때까지 기다린다 */
     afterAuth() { return afterAuthSettled(); },
     afterAuthNow() { return authTask; },
@@ -1600,6 +1609,7 @@
     user: '<path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>',
     userPlus: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M19 8v6M22 11h-6"/>',
     check: '<path d="M20 6 9 17l-5-5"/>',
+    vote: '<path d="M4 12.5h16V19a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/><path d="M7.6 12.5V7a1.6 1.6 0 0 1 1.6-1.6h5.6A1.6 1.6 0 0 1 16.4 7v5.5"/><path d="m9.9 9.2 1.7 1.7 3.1-3.3"/>',
     checkCircle: '<circle cx="12" cy="12" r="9"/><path d="m8.4 12.4 2.4 2.4 4.8-5"/>',
     calendar: '<rect x="3" y="5" width="18" height="16" rx="2.5"/><path d="M16 3v4M8 3v4M3 10.5h18"/>',
     wallet: '<path d="M3 7.5A2.5 2.5 0 0 1 5.5 5H18a2 2 0 0 1 2 2v1.2"/><path d="M3 7.5V18a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V9.8a1.8 1.8 0 0 0-1.8-1.8H3"/><path d="M16.5 13.6h.01"/>',
@@ -8630,6 +8640,649 @@
   };
 })();
 ;
+/* ===== js/votes.js ===== */
+/* ============================================================
+   SGMS v2 — 학교 투표 (실명 확인형 · 1인 1표)
+
+   · db.js 의 SCHEMA(상태 ↔ Firestore 목록 동기화)에는 넣지 않는다.
+     투표는 “본인 응답만 읽기·한 번만 쓰기”가 서버에서 지켜져야 해서,
+     일반 목록과 다른 통로(전용 컬렉션 + 보안 규칙)를 쓴다.
+        v2_votes/{voteId}                 투표 정보 · 선택지별/학년별 집계
+        v2_vote_ballots/{voteId}_{uid}    응답 1건 (문서 ID가 곧 1인 1표 장치)
+   · 학생은 자기 응답만, 학생회(기획부·회장단)·선생님은 전체 응답을 읽는다.
+     (firestore.rules 의 v2_votes · v2_vote_ballots 규칙 — 콘솔 게시 필요)
+   · 화면은 이 모듈만 바라본다. 뷰는 js/views/votes.js.
+   ============================================================ */
+(function () {
+  const S = (window.SGMS = window.SGMS || {});
+  const U = S.util;
+  const UI = S.ui;
+  const store = S.store;
+
+  const COL_VOTES = "v2_votes";
+  const COL_BALLOTS = "v2_vote_ballots";
+
+  /* 대상 — 전교생 또는 한 학년. 학년·반은 학번에서만 나온다. */
+  const TARGETS = { all: "전교생", "1": "1학년", "2": "2학년", "3": "3학년" };
+  const TARGET_ORDER = ["all", "1", "2", "3"];
+  const MIN_OPTIONS = 2;
+  const MAX_OPTIONS = 6;
+
+  const st = {
+    votes: [],        /* 듣고 있는 투표 목록 */
+    mine: {},         /* voteId → 내 응답(문서) */
+    ready: false,     /* 첫 스냅샷을 받았는지 */
+    error: null,      /* "permission" · "offline" · null */
+    uid: null,        /* 지금 듣고 있는 사용자 */
+    unsubs: [],
+  };
+
+  let pickTimer = null;
+  function repaint() {
+    if (pickTimer) return;
+    pickTimer = setTimeout(() => {
+      pickTimer = null;
+      if (S.app && S.app.refresh) S.app.refresh();
+    }, 60);
+  }
+
+  /* ── Firestore 통로 ─────────────────────────────────────
+     db.js 가 초기화한 Firestore 모듈을 그대로 쓴다.
+     검증(Playwright)에서는 같은 모양의 가짜 객체를 S.votes.setBridge 로 넣는다. */
+  function bridge() {
+    if (S.votes && S.votes.__bridge) return S.votes.__bridge;
+    return S.db && S.db.bridge ? S.db.bridge() : null;
+  }
+
+  function need() {
+    const b = bridge();
+    if (!b || !b.api || !b.fs) {
+      const err = new Error("아직 연결되지 않았어요");
+      err.code = "not-ready";
+      throw err;
+    }
+    return b;
+  }
+
+  function errorCode(err) {
+    const code = (err && err.code) || "";
+    if (code === "permission-denied" || /permission/i.test(String((err && err.message) || ""))) return "permission";
+    if (code === "unavailable" || /offline|network/i.test(String((err && err.message) || ""))) return "offline";
+    return code || "error";
+  }
+
+  function errorText(err) {
+    const msg = String((err && err.message) || err || "");
+    if (/이미 투표/.test(msg)) return "이미 투표했어요";
+    if (/마감/.test(msg)) return "마감된 투표예요";
+    if (/대상이 아니/.test(msg)) return "이 투표의 대상 학년이 아니에요";
+    const code = errorCode(err);
+    if (code === "permission") return "권한이 없어 저장하지 못했어요";
+    if (code === "offline") return "연결을 확인해 주세요";
+    if (code === "not-ready") return "아직 연결되지 않았어요. 잠시 뒤 다시 시도해 주세요";
+    return msg || "저장하지 못했어요";
+  }
+
+  /* ── 구독 ─────────────────────────────────────────────── */
+  function stop() {
+    (st.unsubs || []).forEach((fn) => {
+      try { fn(); } catch (e) { /* 무시 */ }
+    });
+    st.unsubs = [];
+    st.uid = null;
+  }
+
+  function signedApproved() {
+    const me = store.me();
+    return !!(me && me.status === "approved");
+  }
+
+  /* 투표 화면·학생 홈이 그려질 때마다 부른다(여러 번 불러도 한 번만 듣는다). */
+  function start() {
+    const b = bridge();
+    const me = store.me();
+    if (!b || !b.api || !b.uid || !me || me.status !== "approved") {
+      if (st.uid || st.votes.length || Object.keys(st.mine).length) {
+        stop();
+        st.votes = [];
+        st.mine = {};
+        st.ready = false;
+      }
+      return;
+    }
+    if (st.uid === b.uid) return;
+    stop();
+    st.uid = b.uid;
+    st.ready = false;
+    st.error = null;
+    const api = b.api;
+    try {
+      const unsubVotes = api.onSnapshot(
+        api.collection(b.fs, COL_VOTES),
+        (snap) => {
+          st.votes = (snap.docs || []).map((d) => Object.assign({ id: d.id }, d.data() || {}));
+          st.ready = true;
+          st.error = null;
+          repaint();
+        },
+        (err) => {
+          st.ready = true;
+          st.error = errorCode(err);
+          repaint();
+        }
+      );
+      st.unsubs.push(unsubVotes);
+      const unsubMine = api.onSnapshot(
+        api.query(api.collection(b.fs, COL_BALLOTS), api.where("uid", "==", b.uid)),
+        (snap) => {
+          const map = {};
+          (snap.docs || []).forEach((d) => {
+            const v = d.data() || {};
+            if (v.voteId) map[String(v.voteId)] = Object.assign({ id: d.id }, v);
+          });
+          st.mine = map;
+          repaint();
+        },
+        (err) => {
+          /* 내 응답을 못 읽으면 “안 했음”으로 보이면 안 된다 — 오류로 남긴다. */
+          st.error = st.error || errorCode(err);
+          repaint();
+        }
+      );
+      st.unsubs.push(unsubMine);
+    } catch (err) {
+      st.ready = true;
+      st.error = errorCode(err);
+    }
+  }
+
+  /* ── 권한 ─────────────────────────────────────────────── */
+  /* 개설·마감·재개·삭제·결과표 — 학생회 기획부 · 회장단(전교회장·전교부회장·최고관리자) · 선생님 */
+  function isManager() {
+    const me = store.me();
+    if (!me || me.status !== "approved" || me.transferred) return false;
+    if (me.role === "teacher") return true;
+    if (["president", "vice", "admin"].includes(me.role)) return true;
+    return me.deptId === "planning";
+  }
+
+  function myGrade() {
+    const p = store.myClass();
+    return p ? p.grade : 0;
+  }
+
+  /* 투표할 수 있는 사람 — 승인된 재학생(선생님·학생회 포함, 학번이 있어야 한다) */
+  function canVote() {
+    const me = store.me();
+    if (!me || me.status !== "approved" || me.transferred) return false;
+    if (me.role === "teacher") return false;
+    return !!store.myClass();
+  }
+
+  function gradeOfStudentId(studentId) {
+    const p = U.parseStudentId(studentId);
+    return p ? p.grade : 0;
+  }
+
+  function isTargeted(vote, user) {
+    if (!vote) return false;
+    if (String(vote.target || "all") === "all") return true;
+    const u = user || store.me();
+    const g = u && u.studentId ? gradeOfStudentId(u.studentId) : myGrade();
+    return String(g) === String(vote.target);
+  }
+
+  function targetLabel(vote) {
+    return TARGETS[String((vote && vote.target) || "all")] || "전교생";
+  }
+
+  /* 대상 인원 — 명렬표 기준(학번으로 학년을 읽는다). 명렬표가 비었으면 개설 때 값. */
+  function targetTotal(vote) {
+    const roster = store.state.roster || {};
+    const ids = Object.keys(roster);
+    let n = 0;
+    if (String((vote && vote.target) || "all") === "all") n = ids.length;
+    else n = ids.filter((id) => String(gradeOfStudentId(id)) === String(vote.target)).length;
+    if (n) return n;
+    return Number(vote && vote.targetTotal) || 0;
+  }
+
+  function isClosed(vote) {
+    if (!vote) return true;
+    if (String(vote.status) !== "open") return true;
+    const ms = Number(vote.closesAtMs) || (vote.closesAt ? new Date(vote.closesAt).getTime() : 0);
+    return !!ms && ms <= Date.now();
+  }
+
+  function closesAtMs(vote) {
+    return Number(vote && vote.closesAtMs) || (vote && vote.closesAt ? new Date(vote.closesAt).getTime() : 0);
+  }
+
+  function myBallot(voteId) {
+    return st.mine[String(voteId)] || null;
+  }
+
+  function myChoice(voteId) {
+    const b = myBallot(voteId);
+    return b ? String(b.choice || "") : "";
+  }
+
+  function optionText(vote, optionId) {
+    const o = ((vote && vote.options) || []).find((x) => String(x.id) === String(optionId));
+    return o ? String(o.text) : "";
+  }
+
+  /* 학생에게 보이는 투표 — 대상 학년의 투표만. 관리자는 전부. */
+  function visibleVotes() {
+    const all = st.votes.filter((v) => v && v.id && v.title);
+    const list = isManager() ? all.slice() : all.filter((v) => isTargeted(v));
+    return list.sort((a, b) => {
+      const ca = isClosed(a) ? 1 : 0;
+      const cb = isClosed(b) ? 1 : 0;
+      if (ca !== cb) return ca - cb;                       /* 진행 중 먼저 */
+      const ma = closesAtMs(a);
+      const mb = closesAtMs(b);
+      if (ca === 1) return mb - ma;                        /* 마감은 최근 것부터 */
+      return ma - mb;                                      /* 진행 중은 마감 임박 순 */
+    });
+  }
+
+  function vote(id) {
+    return st.votes.find((v) => String(v.id) === String(id)) || null;
+  }
+
+  function openVotes() {
+    return visibleVotes().filter((v) => !isClosed(v));
+  }
+
+  /* 내가 지금 투표할 수 있는 진행 중 투표 — 학생 홈 배너용(관리자라도 대상 학년만) */
+  function myOpenVotes() {
+    if (!canVote()) return [];
+    return openVotes().filter((v) => isTargeted(v));
+  }
+
+  /* ── 집계 ─────────────────────────────────────────────── */
+  /* 저장된 집계(v2_votes.counts) — 학생이 보는 값. */
+  function stats(v) {
+    const options = (v && v.options) || [];
+    const counts = (v && v.counts) || {};
+    const total = Number(v && v.totalVotes) || 0;
+    return finishStats(v, options.map((o) => ({
+      id: String(o.id),
+      text: String(o.text),
+      count: Number(counts[o.id]) || 0,
+    })), total, "stored");
+  }
+
+  /* 응답 기록에서 다시 세기 — 관리자 결과표(공식 문서)는 이 값을 쓴다.
+     응답 기록을 읽지 못했으면(null) 저장된 집계로 되돌아간다. */
+  function tally(v, ballots) {
+    if (!Array.isArray(ballots)) return stats(v);
+    const options = (v && v.options) || [];
+    const counts = {};
+    ballots.forEach((b) => {
+      const k = String((b && b.choice) || "");
+      counts[k] = (counts[k] || 0) + 1;
+    });
+    const known = options.reduce((n, o) => n + (counts[String(o.id)] || 0), 0);
+    return finishStats(v, options.map((o) => ({
+      id: String(o.id),
+      text: String(o.text),
+      count: counts[String(o.id)] || 0,
+    })), ballots.length, "ballots", Math.max(0, ballots.length - known), ballots);
+  }
+
+  function finishStats(v, rows, total, source, orphan, ballots) {
+    const sum = rows.reduce((n, r) => n + r.count, 0);
+    rows.forEach((r) => {
+      r.pct = sum ? (r.count / sum) * 100 : 0;
+      r.pctR = sum ? Math.round(r.pct) : 0;
+    });
+    const target = targetTotal(v);
+    return {
+      total,
+      sum,
+      rows,
+      source,
+      orphan: orphan || 0,
+      ballots: ballots || null,
+      targetTotal: target,
+      missed: Math.max(0, target - total),
+      participation: target ? Math.min(100, (total / target) * 100) : 0,
+    };
+  }
+
+  /* 학년별 분포 — 이름 있는 표에 쓰려고 1·2·3학년 고정 3칸으로 만든다. */
+  function gradeTable(v, ballots) {
+    const options = (v && v.options) || [];
+    const grades = ["1", "2", "3"];
+    const rows = options.map((o) => ({ id: String(o.id), text: String(o.text), cells: {}, total: 0 }));
+    const byId = {};
+    rows.forEach((r) => { byId[r.id] = r; });
+    const list = Array.isArray(ballots) ? ballots : null;
+    if (list && list.length) {
+      list.forEach((b) => {
+        const row = byId[String((b && b.choice) || "")];
+        if (!row) return;
+        const g = String((b && b.grade) || gradeOfStudentId(b && b.studentId) || "");
+        if (!grades.includes(g)) return;
+        row.cells[g] = (row.cells[g] || 0) + 1;
+        row.total += 1;
+      });
+    } else {
+      const gc = (v && v.gradeCounts) || {};
+      rows.forEach((r) => {
+        grades.forEach((g) => {
+          const n = Number(((gc[g] || {})[r.id]) || 0) || 0;
+          if (n) r.cells[g] = n;
+          r.total += n;
+        });
+      });
+    }
+    const totalByGrade = {};
+    grades.forEach((g) => {
+      totalByGrade[g] = rows.reduce((n, r) => n + (r.cells[g] || 0), 0);
+    });
+    return { grades, rows, totalByGrade, total: rows.reduce((n, r) => n + r.total, 0) };
+  }
+
+  /* ── 응답 기록 읽기 (관리자만) ──────────────────────────── */
+  const ballotCache = {};   /* voteId → [ballot] · 응답이 오면 비운다 */
+
+  async function fetchBallots(voteId, { fresh = false } = {}) {
+    const b = bridge();
+    if (!b || !b.api || !b.fs) return null;
+    if (!fresh && ballotCache[voteId]) return ballotCache[voteId];
+    try {
+      const snap = await b.api.getDocs(
+        b.api.query(b.api.collection(b.fs, COL_BALLOTS), b.api.where("voteId", "==", String(voteId)))
+      );
+      const list = (snap.docs || []).map((d) => Object.assign({ id: d.id }, d.data() || {}));
+      list.sort((a, c) => String(a.studentId || "").localeCompare(String(c.studentId || "")));
+      ballotCache[voteId] = list;
+      return list;
+    } catch (err) {
+      st.error = st.error || errorCode(err);
+      return null;
+    }
+  }
+
+  function forgetBallots(voteId) {
+    if (voteId) delete ballotCache[voteId];
+    else Object.keys(ballotCache).forEach((k) => delete ballotCache[k]);
+  }
+
+  /* ── 쓰기 ─────────────────────────────────────────────── */
+  function newId() {
+    return "v" + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+  }
+
+  function ballotId(voteId, uid) {
+    return String(voteId) + "_" + String(uid);
+  }
+
+  /* 새 투표 — draft: { title, desc, target, options:[{text}], closesAtMs } */
+  async function create(draft) {
+    const me = store.me();
+    if (!isManager()) throw new Error("투표를 만들 권한이 없어요");
+    const b = need();
+    const options = (draft.options || [])
+      .map((o) => String((o && o.text) || o || "").trim())
+      .filter(Boolean)
+      .map((text, i) => ({ id: "o" + (i + 1), text }));
+    if (options.length < MIN_OPTIONS) throw new Error("선택지를 2개 이상 적어 주세요");
+    if (options.length > MAX_OPTIONS) throw new Error("선택지는 6개까지 만들 수 있어요");
+    const closes = Number(draft.closesAtMs) || 0;
+    if (!closes) throw new Error("마감 일시를 골라 주세요");
+    if (closes <= Date.now()) throw new Error("마감 일시는 지금보다 뒤여야 해요");
+    const id = newId();
+    const nowIso = new Date().toISOString();
+    const rec = {
+      id,
+      title: String(draft.title || "").trim(),
+      desc: String(draft.desc || "").trim(),
+      target: TARGET_ORDER.includes(String(draft.target)) ? String(draft.target) : "all",
+      options,
+      status: "open",
+      createdAt: nowIso,
+      createdBy: me ? me.id : "",
+      createdByName: me ? me.name || "" : "",
+      closesAt: new Date(closes).toISOString(),
+      closesAtMs: closes,
+      counts: {},
+      gradeCounts: {},
+      totalVotes: 0,
+      targetTotal: targetTotal({ target: draft.target }),
+      updatedAt: nowIso,
+    };
+    if (!rec.title) throw new Error("안건명을 적어 주세요");
+    await b.api.setDoc(b.api.doc(b.fs, COL_VOTES, id), rec);
+    ballotCache[id] = [];
+    return rec;
+  }
+
+  /* 1인 1표 — 응답 문서를 만들고 집계를 같은 트랜잭션에서 올린다.
+     문서 ID(voteId_uid)가 중복을 막고, 규칙도 “이미 있으면 실패”로 한 번 더 막는다. */
+  async function cast(voteId, optionId) {
+    const me = store.me();
+    if (!canVote()) throw new Error("투표할 수 있는 계정이 아니에요");
+    const v = vote(voteId);
+    if (!v) throw new Error("투표를 찾을 수 없어요");
+    if (isClosed(v)) throw new Error("마감된 투표예요");
+    if (!isTargeted(v, me)) throw new Error("이 투표의 대상 학년이 아니에요");
+    const option = (v.options || []).find((o) => String(o.id) === String(optionId));
+    if (!option) throw new Error("선택지를 골라 주세요");
+    const b = need();
+    const api = b.api;
+    const voteRef = api.doc(b.fs, COL_VOTES, String(voteId));
+    const ref = api.doc(b.fs, COL_BALLOTS, ballotId(voteId, b.uid));
+    const grade = gradeOfStudentId(me.studentId);
+    /* 이름은 명렬표(공식 명단)를 우선한다 — 계정 이름이 다를 때 제출용 명단이 흔들리지 않게. */
+    const rosterName = store.nameOf ? store.nameOf(me.studentId) : null;
+    const ballot = {
+      voteId: String(voteId),
+      uid: b.uid,
+      studentId: String(me.studentId || ""),
+      name: String(rosterName || me.name || ""),
+      grade: grade ? String(grade) : "",
+      cls: (U.parseStudentId(me.studentId) || {}).cls || 0,
+      choice: String(option.id),
+      choiceText: String(option.text),
+      at: new Date().toISOString(),
+    };
+    await api.runTransaction(b.fs, async (tx) => {
+      const vs = await tx.get(voteRef);
+      if (!vs.exists()) throw new Error("투표를 찾을 수 없어요");
+      const cur = vs.data() || {};
+      const ms = Number(cur.closesAtMs) || 0;
+      if (String(cur.status) !== "open" || (ms && ms <= Date.now())) throw new Error("마감된 투표예요");
+      const bs = await tx.get(ref);
+      if (bs.exists()) throw new Error("이미 투표했어요");
+      const counts = Object.assign({}, cur.counts || {});
+      counts[option.id] = (Number(counts[option.id]) || 0) + 1;
+      const gradeCounts = Object.assign({}, cur.gradeCounts || {});
+      const g = grade ? String(grade) : "";
+      if (g) {
+        const row = Object.assign({}, gradeCounts[g] || {});
+        row[option.id] = (Number(row[option.id]) || 0) + 1;
+        gradeCounts[g] = row;
+      }
+      tx.set(ref, ballot);
+      tx.update(voteRef, {
+        counts,
+        gradeCounts,
+        totalVotes: (Number(cur.totalVotes) || 0) + 1,
+        updatedAt: new Date().toISOString(),
+      });
+    });
+    st.mine[String(voteId)] = Object.assign({ id: ballotId(voteId, b.uid) }, ballot);
+    forgetBallots(voteId);
+    repaint();
+    return ballot;
+  }
+
+  async function close(voteId) {
+    if (!isManager()) throw new Error("권한이 없어요");
+    const b = need();
+    await b.api.updateDoc(b.api.doc(b.fs, COL_VOTES, String(voteId)), {
+      status: "closed",
+      closedAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    });
+  }
+
+  /* 다시 열기 — 마감 시각이 이미 지났으면 새 마감 시각을 함께 정한다
+     (그러지 않으면 화면은 열려 있는데 서버가 응답을 막는다). */
+  async function reopen(voteId, closesMs) {
+    if (!isManager()) throw new Error("권한이 없어요");
+    const b = need();
+    const ms = Number(closesMs) || 0;
+    if (!ms || ms <= Date.now()) throw new Error("마감 일시는 지금보다 뒤여야 해요");
+    await b.api.updateDoc(b.api.doc(b.fs, COL_VOTES, String(voteId)), {
+      status: "open",
+      closesAt: new Date(ms).toISOString(),
+      closesAtMs: ms,
+      closedAt: null,
+      updatedAt: new Date().toISOString(),
+    });
+    forgetBallots(voteId);
+  }
+
+  async function remove(voteId) {
+    if (!isManager()) throw new Error("권한이 없어요");
+    const b = need();
+    await b.api.deleteDoc(b.api.doc(b.fs, COL_VOTES, String(voteId)));
+    forgetBallots(voteId);
+  }
+
+  /* ── 알림 ─────────────────────────────────────────────── */
+  function targetUsers(v) {
+    return store.approvedUsers().filter((u) => u && u.role !== "teacher" && isTargeted(v, u));
+  }
+
+  /* 개설 알림 — 대상 학생 기기로. 결과(sent)를 돌려주어 화면에서 바로 보여 준다. */
+  function notifyNew(v) {
+    if (!S.push || !S.push.notifyUserIds) return Promise.resolve({ ok: false, sent: 0 });
+    const users = targetUsers(v);
+    if (!users.length) return Promise.resolve({ ok: false, code: "no_user", sent: 0 });
+    const when = U.dateLabel(closesAtMs(v), new Date(closesAtMs(v)).getFullYear() !== new Date().getFullYear())
+      + " " + U.timeLabel(closesAtMs(v));
+    return Promise.resolve(S.push.notifyUserIds(users.map((u) => u.id), {
+      title: "새 투표 · " + String(v.title || "").slice(0, 40),
+      body: `${targetLabel(v)} · ${when} 마감 · 지금 참여해 주세요`,
+      url: S.push.appUrl("/votes/" + v.id),
+      tag: "sgms-vote-" + v.id,
+      ttl: 43200,
+    })).catch(() => ({ ok: false, code: "error", sent: 0 }));
+  }
+
+  /* ── 내려받기 · 결과표 ────────────────────────────────── */
+  function csvCell(v) {
+    const s = String(v == null ? "" : v);
+    return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+  }
+  function csvRows(rows) {
+    return rows.map((r) => r.map(csvCell).join(",")).join("\r\n") + "\r\n";
+  }
+  function timeStamp(iso) {
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return "";
+    const p = (n) => String(n).padStart(2, "0");
+    return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+  }
+
+  /* 결과표 CSV — 요약 · 선택지별 · 학년별 · 참여 학생 명단(학번·이름·선택 항목 우선). */
+  function csv(v, t, ballots) {
+    const rows = [];
+    rows.push(["서울미술고등학교 학생회 · 학교 투표 결과표"]);
+    rows.push(["안건명", v.title || ""]);
+    rows.push(["안건 설명", v.desc || ""]);
+    rows.push(["투표 기간", `${timeStamp(v.createdAt)} ~ ${timeStamp(v.closesAt)}`]);
+    rows.push(["대상", targetLabel(v)]);
+    rows.push(["상태", isClosed(v) ? "마감" : "진행 중"]);
+    rows.push(["대상 인원(명렬표 기준)", t.targetTotal]);
+    rows.push(["참여 인원", t.total]);
+    rows.push(["참여율", (t.targetTotal ? ((t.total / t.targetTotal) * 100).toFixed(1) : "0.0") + "%"]);
+    rows.push(["미참여 인원", t.missed]);
+    rows.push([]);
+    rows.push(["선택지", "득표수", "비율"]);
+    t.rows.forEach((r) => rows.push([r.text, r.count, r.pctR + "%"]));
+    rows.push(["합계", t.sum, t.sum ? "100%" : "0%"]);
+    rows.push([]);
+    const gt = gradeTable(v, ballots);
+    rows.push(["학년별 분포", "1학년", "2학년", "3학년", "합계"]);
+    gt.rows.forEach((r) => rows.push([r.text, r.cells["1"] || 0, r.cells["2"] || 0, r.cells["3"] || 0, r.total]));
+    rows.push(["합계", gt.totalByGrade["1"], gt.totalByGrade["2"], gt.totalByGrade["3"], gt.total]);
+    rows.push([]);
+    rows.push(["학번", "이름", "학년반", "선택 항목", "투표 시각"]);
+    if (Array.isArray(ballots)) {
+      ballots.forEach((b) => rows.push([
+        b.studentId || "",
+        b.name || "",
+        studentClassLabel(b),
+        b.choiceText || optionText(v, b.choice),
+        timeStamp(b.at),
+      ]));
+    }
+    return csvRows(rows);
+  }
+
+  function studentClassLabel(b) {
+    const p = U.parseStudentId(b && b.studentId);
+    return p ? p.label : (b && b.grade ? b.grade + "학년" : "");
+  }
+
+  function filename(v, ext) {
+    const day = U.ymd(new Date());
+    const name = String((v && v.title) || "투표").replace(/[\\/:*?"<>|]/g, "").slice(0, 40);
+    return `${day} ${name} 결과표.${ext}`;
+  }
+
+  /* ── 공개 API ─────────────────────────────────────────── */
+  S.votes = {
+    state: st,
+    TARGETS,
+    TARGET_ORDER,
+    MIN_OPTIONS,
+    MAX_OPTIONS,
+    start,
+    stop,
+    refresh() { forgetBallots(); start(); },
+    isManager,
+    canVote,
+    isTargeted,
+    isClosed,
+    closesAtMs,
+    targetLabel,
+    targetTotal,
+    targetUsers,
+    visibleVotes,
+    openVotes,
+    myOpenVotes,
+    vote,
+    myBallot,
+    myChoice,
+    optionText,
+    stats,
+    tally,
+    gradeTable,
+    fetchBallots,
+    forgetBallots,
+    create,
+    cast,
+    close,
+    reopen,
+    remove,
+    notifyNew,
+    csv,
+    filename,
+    timeStamp,
+    studentClassLabel,
+    errorText,
+    setBridge(b) { S.votes.__bridge = b || null; stop(); st.votes = []; st.mine = {}; st.ready = false; st.error = null; },
+  };
+})();
+;
 /* ===== js/router.js ===== */
 /* ============================================================
    SGMS v2 — router (hash based)
@@ -8697,6 +9350,7 @@
     { id: "umbrella", label: "우산 대여", icon: "umbrella", href: "#/umbrella" },
     { id: "ask", label: "인권 Ask", icon: "heart", href: "#/ask" },
     { id: "community", label: "커뮤니티", icon: "chat", href: "#/community" },
+    { id: "votes", label: "학교 투표", icon: "vote", href: "#/votes" },
     { id: "my-record", label: "내 벌점", icon: "file", href: "#/my-record" },
     { id: "notices", label: "공지사항", icon: "megaphone", href: "#/notices" },
     { id: "school-news", label: "가정통신문 · 수상", icon: "school", href: "#/school-news" },
@@ -8726,6 +9380,7 @@
   const SUB_TITLES = {
     notices: "공지사항", "school-news": "가정통신문 · 수상 소식", umbrella: "우산 대여", ask: "인권 Ask",
     community: "커뮤니티", "my-record": "내 벌점", archive: "아카이브", teacher: "결재함",
+    votes: "학교 투표",
     guide: "서울미술고등학교+ 안내", dept: "부서", admin: "관리자", council: "학생회", messages: "메시지",
     meals: "오늘의 급식", "teacher-home": "선생님 홈", "teacher-morning": "아침선도 벌점", "teacher-lunch": "급식선도",
   };
@@ -8912,6 +9567,8 @@
           </a>` : ""}
         ${store.canViewAll() ? h`
           <a class="nav-item ${route.name === "admin" && route.param === "members" ? "is-active" : ""}" href="#/admin/members">${icon("users")}<span class="nav-label">구성원 관리</span></a>` : ""}
+        ${S.votes && S.votes.isManager() ? h`
+          <a class="nav-item ${route.name === "votes" ? "is-active" : ""}" href="#/votes">${icon("vote")}<span class="nav-label">학교 투표</span></a>` : ""}
         ${store.canApprove() ? h`
           <a class="nav-item ${route.name === "admin" && route.param === "years" ? "is-active" : ""}" href="#/admin/years">${icon("refresh")}<span class="nav-label">학년도 · 명렬표</span></a>` : ""}
         <a class="nav-item ${route.name === "teacher" ? "is-active" : ""}" href="#/teacher">${icon("checkCircle")}<span class="nav-label">결재함</span></a>
@@ -8951,6 +9608,7 @@
         <div class="nav-section-label">학생 화면</div>
         <a class="nav-item ${route.name === "admin" && route.param === "approvals" ? "is-active" : ""}" href="#/admin/approvals">${icon("userPlus")}<span class="nav-label">가입 승인</span>${pendingUsers ? h`<span class="nav-count accent">${pendingUsers}</span>` : ""}</a>
         <a class="nav-item ${route.name === "notices" ? "is-active" : ""}" href="#/notices">${icon("megaphone")}<span class="nav-label">공지사항</span></a>
+        <a class="nav-item ${route.name === "votes" ? "is-active" : ""}" href="#/votes">${icon("vote")}<span class="nav-label">학교 투표</span></a>
         <a class="nav-item ${route.name === "admin" && route.param === "years" ? "is-active" : ""}" href="#/admin/roster">${icon("users")}<span class="nav-label">명렬표</span></a>
         <a class="nav-item ${route.name === "archive" ? "is-active" : ""}" href="#/archive">${icon("archive")}<span class="nav-label">아카이브</span></a>
       </div>`;
@@ -8977,6 +9635,7 @@
     const labels = {
       home: "학생 홈", meals: "오늘의 급식", timetable: "내 시간표", calendar: "학사일정 · D-Day",
       umbrella: "우산 대여", ask: "인권 Ask", community: "커뮤니티", "my-record": "내 벌점", notices: "공지사항",
+      votes: "학교 투표",
       council: "학생회 워크스페이스", messages: "메시지", archive: "아카이브", admin: "관리자 콘솔", dept: "부서",
       teacher: "결재함", guide: "서울미술고등학교+ 안내", login: "로그인 · 회원가입", pending: store.me()?.signupRole === "teacher" ? "선생님 가입 승인" : "재학생 인증", welcome: "로그인 · 회원가입",
       "teacher-home": "선생님 홈", "teacher-morning": "아침선도 벌점", "teacher-lunch": "급식선도",
@@ -9081,6 +9740,7 @@
               <a href="#/meals">오늘의 급식</a><a href="#/timetable">내 시간표</a>
               <a href="#/calendar">학사일정</a><a href="#/umbrella">우산 대여</a>
               <a href="#/ask">인권 Ask</a><a href="#/community">커뮤니티</a>
+              <a href="#/votes">학교 투표</a>
             </div>
           </div>
           <div class="footer-col">
@@ -10175,6 +10835,10 @@
     const myClass = guest ? "" : store.myClassLabel();
     const { items: heroItems, pinned: heroPinned } = S.views.heroList();
     const heroIndex = heroItems.length ? mod(S.ui.heroIndex || 0, heroItems.length) : 0;
+    /* 학교 투표 — 승인된 계정이면 목록·내 응답을 듣고, 아직 안 한 진행 중 투표를 위에 띄운다. */
+    if (S.votes) S.votes.start();
+    const voteOpen = S.votes ? S.votes.myOpenVotes() : [];
+    const voteTodo = voteOpen.filter((v) => !S.votes.myBallot(v.id));
     /* 학교 생활 타일 — 순서는 사용자 지정(2026-12-07 #2332):
        공지사항 · 급식 / 시간표 · 학사일정 / 건의함 · 커뮤니티 / 우산 대여 · 내 벌점
        (학교 홈페이지 가정통신문·수상 소식은 공지사항 안에서 본다.) */
@@ -10215,6 +10879,17 @@
 
         ${me && me.status === "approved" && S.push && S.push.nudgeHtml ? U.raw(S.push.nudgeHtml()) : ""}
 
+        ${voteTodo.length ? h`
+          <a class="home-vote" href="#/votes/${voteTodo[0].id}">
+            <span class="hv-ic">${icon("vote")}</span>
+            <span class="hv-body">
+              <span class="hv-kicker">진행 중인 투표${voteTodo.length > 1 ? " · " + voteTodo.length + "건" : ""}</span>
+              <b class="hv-title">${voteTodo[0].title}</b>
+            </span>
+            <span class="hv-dday">${U.dday(S.votes.closesAtMs(voteTodo[0]))}</span>
+            <span class="hv-go">${icon("arrowRight")}</span>
+          </a>` : ""}
+
         ${homeTodayCard()}
 
         ${lockNote ? h`<div class="callout home-note mt-12">${icon("lock")}<div>${lockNote.text} <a href="${lockNote.href}">${lockNote.label}</a></div></div>` : ""}
@@ -10228,6 +10903,17 @@
               <span class="tile-label">${t.label}</span>
               ${t.approved && !approved ? h`<span class="tile-lock">${icon("lock")}</span>` : ""}
             </a>`)}
+          <a class="home-tile is-wide ${approved ? "" : "is-locked"}" href="#/votes" data-tone="brand"
+            aria-label="학교 투표${approved ? "" : " — 승인 후 이용"}">
+            <span class="tile-ic">${icon("vote")}</span>
+            <span class="tile-wide-text">
+              <b>학교 투표</b>
+              <span>${approved
+                ? (voteOpen.length ? "진행 중 " + voteOpen.length + "건 · 지금 참여해요" : "진행 중인 투표가 없어요")
+                : "승인 후 이용할 수 있어요"}</span>
+            </span>
+            ${approved ? h`<span class="tile-wide-go">${icon("chevronRight")}</span>` : h`<span class="tile-lock">${icon("lock")}</span>`}
+          </a>
         </div>
       </div>`;
   };
@@ -11233,6 +11919,456 @@
   };
 })();
 ;
+/* ===== js/views/votes.js ===== */
+/* ============================================================
+   SGMS v2 — 학교 투표 화면
+   · 학생(#/votes)  : 진행 중인 투표에 1인 1표 · 제출 뒤에는 내 선택과 비율만
+   · 학생회·선생님 : 같은 화면에서 개설 · 마감/재개 · 삭제 · 결과표(인쇄/CSV)
+   자료·집계는 js/votes.js(S.votes)가 맡고, 여기서는 그리기만 한다.
+   ============================================================ */
+(function () {
+  const S = (window.SGMS = window.SGMS || {});
+  const U = S.util;
+  const UI = S.ui;
+  const store = S.store;
+  const h = U.html;
+  const icon = S.icon;
+
+  S.views = S.views || {};
+  const V = S.votes;
+
+  function two(n) {
+    return String(n).padStart(2, "0");
+  }
+
+  /* 마감 시각 — 오늘이면 "오늘 오후 6:00", 아니면 "12월 15일 오후 6:00" */
+  function closesLabel(v) {
+    const ms = V.closesAtMs(v);
+    if (!ms) return "";
+    const d = new Date(ms);
+    const now = new Date();
+    if (U.ymd(d) === U.ymd(now)) return "오늘 " + U.timeLabel(d);
+    return U.dateLabel(d, d.getFullYear() !== now.getFullYear()) + " " + U.timeLabel(d);
+  }
+
+  function closesFull(v) {
+    const ms = V.closesAtMs(v);
+    if (!ms) return "";
+    const d = new Date(ms);
+    const withYear = d.getFullYear() !== new Date().getFullYear();
+    return U.dateLabel(d, withYear) + " " + U.timeLabel(d);
+  }
+
+  function statusBadge(v) {
+    return V.isClosed(v)
+      ? h`<span class="badge badge-neutral"><span class="dot"></span>마감</span>`
+      : h`<span class="badge badge-info"><span class="dot"></span>진행 중</span>`;
+  }
+
+  function barRow(row, mineChoice) {
+    const isMine = mineChoice && String(mineChoice) === String(row.id);
+    return h`
+      <div class="vr-row ${isMine ? "is-mine" : ""}">
+        <span class="vr-label">${row.text}${isMine ? h`<em class="vr-mine">내 선택</em>` : ""}</span>
+        <span class="vr-pct">${row.pctR}%</span>
+        <div class="vr-bar">${UI.bar(row.pct, isMine ? "bar-dept" : "")}</div>
+        <span class="vr-n">${row.count}명</span>
+      </div>`;
+  }
+
+  function resultBlock(v, mine) {
+    const t = V.stats(v);
+    return h`
+      <div class="vote-result">
+        ${t.rows.map((r) => barRow(r, mine ? mine.choice : ""))}
+        <div class="vr-foot">
+          <span>참여 <b>${t.total}</b>명</span>
+          ${t.targetTotal ? h`<span>대상 ${t.targetTotal}명</span>` : ""}
+          <span class="vr-approx">약 ${Math.round(t.participation)}% 참여</span>
+        </div>
+      </div>`;
+  }
+
+  function adminBar(v) {
+    const closed = V.isClosed(v);
+    return h`
+      <div class="vote-admin">
+        <button class="btn btn-secondary btn-sm" data-action="vote-sheet" data-arg="${v.id}">${icon("file")} 결과표 / 인쇄</button>
+        ${closed
+          ? h`<button class="btn btn-secondary btn-sm" data-action="vote-reopen" data-arg="${v.id}">${icon("refresh")} 다시 열기</button>`
+          : h`<button class="btn btn-secondary btn-sm" data-action="vote-close" data-arg="${v.id}">${icon("lock")} 마감하기</button>`}
+        <button class="btn btn-ghost btn-sm text-danger" data-action="vote-del" data-arg="${v.id}">${icon("trash")} 삭제</button>
+      </div>`;
+  }
+
+  function voteCard(v, { focus = false } = {}) {
+    const closed = V.isClosed(v);
+    const mine = V.myBallot(v.id);
+    const manager = V.isManager();
+    const eligible = V.isTargeted(v) && V.canVote();
+    const picked = String((S.ui.votePick || {})[v.id] || "");
+    const canPick = !closed && !mine && eligible;
+    return h`
+      <article class="card card-pad vote-card ${closed ? "is-closed" : ""} ${focus ? "is-focus" : ""}" data-vote-card="${v.id}">
+        <div class="vote-head">
+          <div class="vote-head-main">
+            <div class="vote-badges">
+              ${statusBadge(v)}
+              <span class="vote-target">${V.targetLabel(v)}</span>
+              ${v.closesAt ? h`<span class="vote-close-at">${icon("clock")}${closed ? closesFull(v) + " 마감" : closesLabel(v) + " 마감"}</span>` : ""}
+            </div>
+            <h2 class="vote-title">${v.title}</h2>
+            ${v.desc ? h`<p class="vote-desc">${v.desc}</p>` : ""}
+          </div>
+          ${mine ? h`<span class="vote-done-badge">${icon("checkCircle")} 투표 완료</span>` : ""}
+        </div>
+
+        ${mine
+          ? h`
+            <div class="vote-mine">
+              <span class="vm-label">${icon("check")} 내가 선택한 항목</span>
+              <b class="vm-value">${mine.choiceText || V.optionText(v, mine.choice) || "—"}</b>
+              ${mine.at ? h`<span class="vm-at">${V.timeStamp(mine.at)}</span>` : ""}
+            </div>
+            ${resultBlock(v, mine)}`
+          : closed
+            ? h`
+              ${eligible ? h`<div class="vote-missed">${icon("info")} 마감되어 참여하지 못했어요. 결과만 볼 수 있어요.</div>` : ""}
+              ${resultBlock(v, null)}`
+            : h`
+              <div class="vote-options" role="radiogroup" aria-label="${v.title} 선택지">
+                ${(v.options || []).map((o) => h`
+                  <button type="button" class="vote-opt ${picked === String(o.id) ? "is-sel" : ""}"
+                    data-action="vote-pick" data-arg="${v.id}|${o.id}" role="radio"
+                    aria-checked="${picked === String(o.id) ? "true" : "false"}"
+                    ${canPick ? "" : "disabled"}>
+                    <span class="vo-mark"></span><span class="vo-text">${o.text}</span>
+                  </button>`)}
+              </div>
+              ${eligible
+                ? h`
+                  <button class="btn btn-block vote-submit" data-action="vote-submit" data-arg="${v.id}" ${picked ? "" : "disabled"}>
+                    ${icon("vote")} 투표 제출
+                  </button>
+                  <p class="vote-warn">${icon("alert")} 한 번 제출하면 선택을 바꾸거나 다시 투표할 수 없어요.</p>`
+                : h`<p class="vote-note">${icon("lock")} ${V.canVote()
+                  ? "이 투표는 " + V.targetLabel(v) + " 대상이에요."
+                  : "선생님 계정은 투표에 참여하지 않아요. 결과표만 볼 수 있어요."}</p>`}
+              <div class="vr-foot is-quiet"><span>지금까지 <b>${Number(v.totalVotes) || 0}</b>명 참여</span><span class="vr-approx">비율은 투표를 마치면 보여 드려요</span></div>`}
+
+        ${manager ? adminBar(v) : ""}
+      </article>`;
+  }
+
+  S.views.votes = function () {
+    const gate = S.views.approvedGate({ title: "학교 투표" });
+    if (gate != null) return gate;
+    V.start();
+
+    const manager = V.isManager();
+    const route = S.router.current();
+    const focusId = route.param || "";
+    /* 학생은 ‘진행 중’부터, 관리자는 마감된 투표도 바로 관리해야 하므로 ‘전체’부터. */
+    const tabs = manager ? ["all", "open", "closed"] : ["open", "closed"];
+    let tab = focusId ? "all" : (S.ui.voteTab || (manager ? "all" : "open"));
+    if (!tabs.includes(tab)) tab = manager ? "all" : "open";
+    const all = V.visibleVotes();
+    const opened = all.filter((v) => !V.isClosed(v));
+    const done = all.filter((v) => V.isClosed(v));
+    const list = tab === "closed" ? done : tab === "open" ? opened : all;
+    const st = V.state;
+    const tabLabel = { all: "전체", open: "진행 중", closed: "마감" };
+
+    let emptyCard = null;
+    if (!list.length) {
+      emptyCard = h`<div class="card card-pad">${UI.empty(
+        "vote",
+        st.error ? "투표를 불러오지 못했어요" : tab === "closed" ? "마감된 투표가 없어요" : "진행 중인 투표가 없어요",
+        st.error
+          ? (manager
+            ? "Firebase 보안 규칙에 v2_votes · v2_vote_ballots 규칙을 게시하면 열려요."
+            : "잠시 뒤 다시 열어 주세요. 계속 그러면 학생회에 알려 주세요.")
+          : manager
+            ? "새 투표를 만들면 대상 학생에게 알림이 가요."
+            : "학생회가 투표를 열면 이 자리에 보이고 알림으로도 알려 드려요.",
+        manager && !st.error ? `<button class="btn" data-action="vote-new">${icon("plus")} 새 투표 만들기</button>` : ""
+      )}</div>`;
+    }
+
+    return h`
+      ${UI.pageHead({
+        eyebrow: manager ? "학생회 · 투표 관리" : "학생 서비스",
+        title: "학교 투표",
+        sub: manager
+          ? "안건을 열어 대상 학생에게 알리고, 결과표(인쇄·CSV)로 교무실에 제출해요."
+          : "학생회가 연 학교 투표에 참여해요. 1인 1표, 제출한 뒤에는 바꿀 수 없어요.",
+        actions: manager
+          ? h`<button class="btn btn-sm" data-action="vote-new">${icon("plus")} 새 투표 만들기</button>`
+          : h`<span class="badge badge-neutral"><span class="dot"></span>실명 확인 투표</span>`,
+      })}
+
+      ${st.error && list.length ? h`<div class="callout callout-warn mb-16">${icon("alert")}<div>일부 투표 정보를 불러오지 못했어요. ${manager ? "보안 규칙 게시 상태를 확인해 주세요." : "잠시 뒤 다시 열어 주세요."}</div></div>` : ""}
+
+      ${focusId ? "" : h`<div class="chip-row mb-16 vote-tabs">
+        ${tabs.map((t) => h`
+          <button class="chip ${tab === t ? "is-active" : ""}" data-action="vote-tab" data-arg="${t}">
+            ${tabLabel[t]} ${t === "open" ? opened.length : t === "closed" ? done.length : all.length}
+          </button>`)}
+      </div>`}
+
+      ${list.length
+        ? h`<div class="vote-list">${list.map((v) => voteCard(v, { focus: String(v.id) === String(focusId) }))}</div>`
+        : emptyCard || ""}
+
+      ${manager ? h`
+        <div class="callout callout-muted mt-16">${icon("lock")}<div>
+          <b>결과표에는 참여 학생 명단(학번 · 이름 · 선택 항목)이 들어갑니다.</b>
+          일반 학생에게는 누가 무엇을 골랐는지 보이지 않고, 본인 선택과 전체 비율만 보여요.
+        </div></div>` : h`
+        <div class="callout callout-muted mt-16">${icon("info")}<div>
+          투표는 <b>실명 확인형</b>이에요 — 응답은 본인과 학생회·선생님만 볼 수 있고, 학생 화면에는 본인이 고른 항목만 나와요.
+        </div></div>`}
+    `;
+  };
+
+  /* ============================================================
+     결과표 (교무실 제출용 · A4 인쇄 / PDF / CSV)
+     ============================================================ */
+  S.views.voteResultDoc = function (v, ballots) {
+    const t = V.tally(v, ballots);
+    const gt = V.gradeTable(v, ballots);
+    const printed = V.timeStamp(new Date().toISOString());
+    const rate = t.targetTotal ? ((t.total / t.targetTotal) * 100).toFixed(1) : "0.0";
+    const names = Array.isArray(ballots) ? ballots : [];
+    return h`
+      <div class="vot-doc">
+        <div class="vot-doc-head">
+          <div class="vd-school">서울미술고등학교 학생회</div>
+          <h2 class="vd-title">학교 투표 결과표</h2>
+          <div class="vd-sub">교무실 제출용 · ${t.source === "ballots" ? "응답 기록 기준 집계" : "저장된 집계"} · 출력 ${printed}</div>
+        </div>
+
+        <table class="vd-table vd-meta">
+          <tbody>
+            <tr><th>안건명</th><td colspan="3">${v.title || ""}</td></tr>
+            ${v.desc ? h`<tr><th>안건 설명</th><td colspan="3" class="vd-desc">${v.desc}</td></tr>` : ""}
+            <tr><th>투표 기간</th><td colspan="3">${V.timeStamp(v.createdAt)} ~ ${V.timeStamp(v.closesAt)}</td></tr>
+            <tr><th>대상</th><td>${V.targetLabel(v)}</td><th>상태</th><td>${V.isClosed(v) ? "마감" : "진행 중"}</td></tr>
+            <tr><th>대상 인원</th><td>${t.targetTotal}명 (명렬표 기준)</td><th>참여 인원</th><td><b>${t.total}명</b></td></tr>
+            <tr><th>참여율</th><td><b>${rate}%</b></td><th>미참여</th><td>${t.missed}명</td></tr>
+          </tbody>
+        </table>
+
+        <h3 class="vd-sec">1. 선택지별 득표</h3>
+        <table class="vd-table">
+          <thead><tr><th>선택지</th><th class="num">득표수</th><th class="num">비율</th><th class="vd-bar-col">분포</th></tr></thead>
+          <tbody>
+            ${t.rows.map((r) => h`
+              <tr>
+                <td class="vd-opt">${r.text}</td>
+                <td class="num">${r.count}</td>
+                <td class="num"><b>${r.pctR}%</b></td>
+                <td class="vd-bar-col"><span class="vd-bar"><i style="width:${U.clamp(r.pct, 0, 100)}%"></i></span></td>
+              </tr>`)}
+            <tr class="vd-sum"><th>합계</th><th class="num">${t.sum}</th><th class="num">${t.sum ? "100%" : "0%"}</th><th></th></tr>
+          </tbody>
+        </table>
+        ${t.orphan ? h`<p class="vd-note">선택지가 사라진 응답 ${t.orphan}건은 위 합계에 넣지 않았어요.</p>` : ""}
+
+        <h3 class="vd-sec">2. 학년별 분포</h3>
+        <table class="vd-table">
+          <thead><tr><th>선택지</th>${gt.grades.map((g) => h`<th class="num">${g}학년</th>`)}<th class="num">합계</th></tr></thead>
+          <tbody>
+            ${gt.rows.map((r) => h`
+              <tr>
+                <td class="vd-opt">${r.text}</td>
+                ${gt.grades.map((g) => h`<td class="num">${r.cells[g] || 0}</td>`)}
+                <td class="num"><b>${r.total}</b></td>
+              </tr>`)}
+            <tr class="vd-sum">
+              <th>합계</th>
+              ${gt.grades.map((g) => h`<th class="num">${gt.totalByGrade[g]}</th>`)}
+              <th class="num">${gt.total}</th>
+            </tr>
+          </tbody>
+        </table>
+
+        <h3 class="vd-sec">3. 참여 학생 명단 <span class="vd-sec-n">${names.length}명</span></h3>
+        ${Array.isArray(ballots)
+          ? h`<table class="vd-table vd-names">
+              <thead><tr><th class="col-id">학번</th><th class="col-name">이름</th><th class="col-opt">선택 항목</th><th class="col-class">학년반</th><th class="col-at">투표 시각</th></tr></thead>
+              <tbody>
+                ${names.length
+                  ? names.map((b) => h`
+                    <tr>
+                      <td class="col-id">${b.studentId || ""}</td>
+                      <td class="col-name"><b>${b.name || ""}</b></td>
+                      <td class="col-opt vd-opt">${b.choiceText || V.optionText(v, b.choice)}</td>
+                      <td class="col-class">${V.studentClassLabel(b)}</td>
+                      <td class="col-at">${V.timeStamp(b.at)}</td>
+                    </tr>`)
+                  : h`<tr><td colspan="5" class="vd-empty">참여한 학생이 없습니다.</td></tr>`}
+              </tbody>
+            </table>`
+          : h`<p class="vd-note">응답 기록을 읽지 못해 명단을 넣지 못했어요. 보안 규칙 게시 상태를 확인한 뒤 다시 열어 주세요.</p>`}
+
+        <div class="vot-doc-foot">
+          <div class="vd-sign">위와 같이 투표 결과를 확인합니다.</div>
+          <div class="vd-sign-date">${U.dateFull(new Date())}</div>
+          <div class="vd-sign-line">서울미술고등학교 학생회 &nbsp; (인)</div>
+        </div>
+      </div>`;
+  };
+
+  /* ============================================================
+     새 투표 만들기 · 다시 열기 · 삭제 (모달)
+     ============================================================ */
+  function defaultClose() {
+    const d = new Date();
+    d.setDate(d.getDate() + 3);
+    d.setHours(18, 0, 0, 0);
+    return {
+      date: U.ymd(d),
+      time: "18:00",
+    };
+  }
+
+  function optRow(index, text) {
+    return h`
+      <div class="vote-opt-row" data-row>
+        <span class="vor-n">${index}</span>
+        <input class="input" data-vote-opt maxlength="40" placeholder="선택지 (예: 찬성)" value="${text || ""}" autocomplete="off">
+        <button type="button" class="vote-row-x" data-vote-opt-del aria-label="선택지 삭제" title="삭제">${icon("x")}</button>
+      </div>`;
+  }
+
+  S.views.voteCreateModal = function () {
+    const d = defaultClose();
+    const minDate = U.ymd(new Date());
+    const m = UI.modal({
+      title: "새 투표 만들기",
+      desc: "대상 학생에게 알림이 가고, 1인 1표로 한 번만 제출할 수 있어요.",
+      size: "modal-lg",
+      body: h`
+        <div class="vote-form">
+          <div class="field">
+            <label class="label" for="voteTitle">안건명</label>
+            <input class="input" id="voteTitle" maxlength="60" placeholder="예: 체육대회 종목 추가 찬반" autocomplete="off">
+          </div>
+          <div class="field">
+            <label class="label" for="voteDesc">안건 설명 <span class="faint" style="font-weight:500">(선택)</span></label>
+            <textarea class="textarea" id="voteDesc" maxlength="500" rows="3" placeholder="무엇을 정하는 투표인지 알아보기 쉽게 적어 주세요."></textarea>
+          </div>
+          <div class="field-row">
+            <div class="field">
+              <label class="label" for="voteTarget">대상</label>
+              <select class="select" id="voteTarget">
+                ${V.TARGET_ORDER.map((k) => h`<option value="${k}">${V.TARGETS[k]}</option>`)}
+              </select>
+              <div class="helper" id="voteTargetHint"></div>
+            </div>
+          </div>
+          <div class="field">
+            <label class="label">선택지 <span class="faint" style="font-weight:500">(2~6개)</span></label>
+            <div class="vote-opt-list" id="voteOptList">
+              ${optRow(1, "")}
+              ${optRow(2, "")}
+            </div>
+            <div class="row gap-8 mt-8">
+              <button type="button" class="btn btn-secondary btn-sm" id="voteOptAdd">${icon("plus")} 선택지 추가</button>
+              <span class="helper" id="voteOptCount">2 / 6</span>
+            </div>
+          </div>
+          <div class="field-row">
+            <div class="field">
+              <label class="label" for="voteDate">마감 날짜</label>
+              <input class="input" type="date" id="voteDate" value="${d.date}" min="${minDate}">
+            </div>
+            <div class="field">
+              <label class="label" for="voteTime">마감 시각</label>
+              <input class="input" type="time" id="voteTime" value="${d.time}" step="300">
+            </div>
+          </div>
+        </div>`,
+      footer: h`
+        <button class="btn btn-secondary" data-modal-close="1">취소</button>
+        <button class="btn" data-action="vote-create-save">${icon("vote")} 투표 열기</button>`,
+      onMount(wrap) {
+        const list = wrap.querySelector("#voteOptList");
+        const count = wrap.querySelector("#voteOptCount");
+        const addBtn = wrap.querySelector("#voteOptAdd");
+        const target = wrap.querySelector("#voteTarget");
+        const hint = wrap.querySelector("#voteTargetHint");
+        const sync = () => {
+          const rows = Array.from(list.querySelectorAll("[data-row]"));
+          rows.forEach((row, i) => {
+            row.querySelector(".vor-n").textContent = String(i + 1);
+            row.querySelector("[data-vote-opt-del]").style.visibility = rows.length > S.votes.MIN_OPTIONS ? "visible" : "hidden";
+          });
+          count.textContent = `${rows.length} / ${S.votes.MAX_OPTIONS}`;
+          addBtn.disabled = rows.length >= S.votes.MAX_OPTIONS;
+        };
+        const syncTarget = () => {
+          const t = target.value;
+          const n = S.votes.targetTotal({ target: t });
+          hint.textContent = n ? `대상 ${n}명 (명렬표 기준)` : "명렬표가 비어 있어 대상 인원은 나중에 채워져요";
+        };
+        addBtn.addEventListener("click", () => {
+          if (list.querySelectorAll("[data-row]").length >= S.votes.MAX_OPTIONS) return;
+          const tmp = document.createElement("div");
+          tmp.innerHTML = String(optRow(0, ""));
+          list.appendChild(tmp.firstElementChild);
+          sync();
+          const inputs = list.querySelectorAll("[data-vote-opt]");
+          inputs[inputs.length - 1].focus();
+        });
+        list.addEventListener("click", (e) => {
+          const del = e.target.closest("[data-vote-opt-del]");
+          if (!del) return;
+          if (list.querySelectorAll("[data-row]").length <= S.votes.MIN_OPTIONS) return;
+          del.closest("[data-row]").remove();
+          sync();
+        });
+        target.addEventListener("change", syncTarget);
+        sync();
+        syncTarget();
+        setTimeout(() => {
+          const t = wrap.querySelector("#voteTitle");
+          if (t) t.focus();
+        }, 60);
+      },
+    });
+    return m;
+  };
+
+  S.views.voteReopenModal = function (v) {
+    const base = Math.max(Date.now() + 3600000, V.closesAtMs(v) || 0);
+    const d = new Date(base);
+    const date = U.ymd(d);
+    const time = `${two(d.getHours())}:${two(d.getMinutes())}`;
+    const m = UI.modal({
+      title: "투표 다시 열기",
+      desc: "다시 열면 이전에 투표한 사람은 그대로 1표이고, 새로 참여할 수 있어요.",
+      body: h`
+        <div class="callout callout-muted mb-16">${icon("info")}<div>마감 시각을 지금보다 뒤로 정해 주세요. 그 전까지 응답을 받아요.</div></div>
+        <div class="field-row">
+          <div class="field">
+            <label class="label" for="voteReDate">마감 날짜</label>
+            <input class="input" type="date" id="voteReDate" value="${date}" min="${U.ymd(new Date())}">
+          </div>
+          <div class="field">
+            <label class="label" for="voteReTime">마감 시각</label>
+            <input class="input" type="time" id="voteReTime" value="${time}" step="300">
+          </div>
+        </div>`,
+      footer: h`
+        <button class="btn btn-secondary" data-modal-close="1">취소</button>
+        <button class="btn" data-action="vote-reopen-save" data-arg="${v.id}">${icon("refresh")} 다시 열기</button>`,
+    });
+    return m;
+  };
+})();
+;
 /* ===== js/views/community.js ===== */
 /* ============================================================
    SGMS v2 — 커뮤니티 (익명 게시판)
@@ -11766,9 +12902,29 @@
           </section>
 
           ${S.duty.widgets.todayCard()}
+
+          ${S.votes && S.votes.isManager() ? voteShortcut() : ""}
         </div>
     `;
   };
+
+  /* 학교 투표 바로가기 — 기획부·회장단·선생님이 학생회 홈에서 바로 연다.
+     진행 중/마감 건수는 이 화면이 이미 받아 둔 목록(S.votes.state)에서 센다. */
+  function voteShortcut() {
+    const all = S.votes.visibleVotes();
+    const opened = all.filter((v) => !S.votes.isClosed(v));
+    const closed = all.length - opened.length;
+    return h`
+      <a class="cq-btn is-vote is-wide" href="#/votes">
+        <span class="cq-ic">${icon("vote")}</span>
+        <span class="cq-text">
+          <span class="cq-today">${opened.length ? "진행 중 " + opened.length + "건" : "진행 중인 투표 없음"}${closed ? " · 마감 " + closed + "건" : ""}</span>
+          <b>학교 투표</b>
+          <em>안건을 열어 전교생에게 알리고, 결과표(인쇄·CSV)로 교무실에 제출해요.</em>
+        </span>
+        <span class="cq-go"><span>열기</span>${icon("arrowRight")}</span>
+      </a>`;
+  }
 
   /* ============================================================
      선생님 · 관리자 결재함
@@ -12211,6 +13367,15 @@
           ${icon("info")}
           <span>선생님 계정은 결재와 선도 기록만 볼 수 있어요. 학생의 개인 벌점·우산 이력은 보이지 않아요.</span>
         </p>
+
+        <a class="th-vote" href="#/votes">
+          <span class="tv-ic">${icon("vote")}</span>
+          <span class="tv-body">
+            <b>학교 투표 · 결과표</b>
+            <span>${S.votes && S.votes.isManager() ? (S.votes.openVotes().length ? "진행 중 " + S.votes.openVotes().length + "건 · 결과표를 열어 인쇄·CSV로 받을 수 있어요" : "투표를 열거나 결과표를 인쇄·CSV로 받을 수 있어요") : "투표 결과표는 학생회 기획부·회장단과 선생님만 볼 수 있어요"}</span>
+          </span>
+          <span class="tv-go">${icon("chevronRight")}</span>
+        </a>
       </div>`;
   };
 
@@ -18254,15 +19419,15 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
   S.ui.drawerOpen = false;
 
   const COUNCIL_ROUTES = ["council", "messages", "archive", "dept", "admin", "teacher"];
-  /* 승인된 재학생만 쓰는 화면 — 우산 대여 · 인권 Ask · 커뮤니티(목록·상세).
+  /* 승인된 재학생만 쓰는 화면 — 우산 대여 · 인권 Ask · 커뮤니티(목록·상세) · 학교 투표.
      승인 대기·가입 거부·비로그인은 각 상태에 맞는 안내로 막는다(app.js render 참고). */
-  const APPROVED_ROUTES = ["umbrella", "ask", "community"];
+  const APPROVED_ROUTES = ["umbrella", "ask", "community", "votes"];
   /* 선생님 전용 화면 — 로그인·승인과 별개로 “선생님 계정”만 열린다. */
   const TEACHER_ROUTES = ["teacher-home", "teacher-morning", "teacher-lunch"];
   const TITLES = {
     home: "학생 홈", meals: "오늘의 급식", timetable: "시간표", calendar: "학사일정",
     umbrella: "우산 대여", ask: "인권 Ask", community: "커뮤니티", "my-record": "내 벌점", notices: "공지사항",
-    "school-news": "학교 소식",
+    "school-news": "학교 소식", votes: "학교 투표",
     council: "학생회 워크스페이스", messages: "메시지", archive: "아카이브",
     admin: "관리자 콘솔", teacher: "결재함", guide: "서울미술고등학교+ 안내",
     "teacher-home": "선생님 홈", "teacher-morning": "아침선도 벌점", "teacher-lunch": "급식선도",
@@ -18398,6 +19563,7 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
     if (route.name === "umbrella") return S.views.umbrella();
     if (route.name === "ask") return S.views.ask();
     if (route.name === "community") return route.param ? S.views.communityPost(route.param) : S.views.community();
+    if (route.name === "votes") return S.views.votes();
     if (route.name === "pending") return S.views.pendingScreen();
     if (route.name === "my-record") return S.views["my-record"]();
     if (route.name === "notices") return S.views.notices();
@@ -18492,6 +19658,8 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
       S.ui.calCategory = "전체";
       S.ui.calView = "month";
     }
+    /* 투표도 들어올 때마다 기본 탭(학생 진행 중 · 관리자 전체)으로 연다 */
+    if (!sameRoute && route.name === "votes") S.ui.voteTab = "";
 
     /* #/pending — 가입 신청 직후의 “승인 대기” 화면. 대기(pending) 계정만 열린다.
        비로그인은 로그인으로, 승인된 계정은 자기 홈으로 돌린다(빈 화면이 열리지 않게). */
@@ -23274,6 +24442,175 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
   };
 
   /* ============================================================
+     학교 투표 — 참여 · 개설 · 마감/재개 · 삭제 · 결과표
+     자료·검사는 js/votes.js(S.votes), 화면은 js/views/votes.js 가 그린다.
+     ============================================================ */
+  const voteVal = (id) => {
+    const el = U.byId(id);
+    return el ? String(el.value || "").trim() : "";
+  };
+  /* 날짜·시각 두 칸 → 밀리초(그 기기의 지역 시간) */
+  function voteWhen(dateId, timeId) {
+    const d = voteVal(dateId);
+    const t = voteVal(timeId) || "23:59";
+    const dm = /^(\d{4})-(\d{2})-(\d{2})$/.exec(d);
+    const tm = /^(\d{2}):(\d{2})/.exec(t);
+    if (!dm || !tm) return 0;
+    return new Date(Number(dm[1]), Number(dm[2]) - 1, Number(dm[3]), Number(tm[1]), Number(tm[2]), 0, 0).getTime();
+  }
+
+  A["vote-tab"] = (arg) => {
+    S.ui.voteTab = ["all", "open", "closed"].includes(arg) ? arg : "open";
+    S.app.refresh();
+  };
+  /* 선택지만 고른다 — 제출은 확인 창을 거쳐 한 번만 */
+  A["vote-pick"] = (arg) => {
+    const [id, optId] = String(arg).split("|");
+    const v = S.votes.vote(id);
+    if (!v) return;
+    if (S.votes.isClosed(v)) return UI.toast("마감된 투표예요", "warn");
+    if (S.votes.myBallot(id)) return UI.toast("이미 투표했어요", "warn");
+    S.ui.votePick = S.ui.votePick || {};
+    S.ui.votePick[id] = optId;
+    S.app.refresh();
+  };
+  A["vote-submit"] = (arg) => {
+    const v = S.votes.vote(arg);
+    if (!v) return UI.toast("투표를 찾을 수 없어요", "warn");
+    const optId = (S.ui.votePick || {})[arg];
+    if (!optId) return UI.toast("선택지를 먼저 골라 주세요", "warn");
+    const opt = (v.options || []).find((o) => String(o.id) === String(optId));
+    if (!opt) return UI.toast("선택지를 다시 골라 주세요", "warn");
+    /* 1인 1표 · 되돌릴 수 없음 — 누르기 전에 한 번 더 확인한다. */
+    UI.confirm({
+      title: "이 항목으로 투표할까요?",
+      desc: "한 번 제출하면 선택을 바꾸거나 다시 투표할 수 없어요.",
+      body: h`
+        <div class="vote-confirm">
+          <div class="vc-q">${v.title}</div>
+          <div class="vc-a">${opt.text}</div>
+        </div>`,
+      confirmLabel: "투표 제출",
+      onConfirm() {
+        S.votes.cast(v.id, opt.id)
+          .then(() => {
+            delete (S.ui.votePick || {})[v.id];
+            UI.toast("투표를 제출했어요");
+            S.app.refresh();
+          })
+          .catch((err) => {
+            UI.toast(S.votes.errorText(err), "warn");
+            if (/이미 투표/.test(String((err && err.message) || ""))) S.app.refresh();
+          });
+      },
+    });
+  };
+  A["vote-new"] = () => {
+    if (!S.votes.isManager()) return UI.toast("투표 개설은 학생회 기획부·회장단·선생님만 할 수 있어요", "warn");
+    S.views.voteCreateModal();
+  };
+  A["vote-create-save"] = () => {
+    if (!S.votes.isManager()) return UI.toast("투표 개설 권한이 없어요", "warn");
+    const options = U.qsa("#voteOptList [data-vote-opt]").map((el) => String(el.value || "").trim()).filter(Boolean);
+    const draft = {
+      title: voteVal("voteTitle"),
+      desc: voteVal("voteDesc"),
+      target: voteVal("voteTarget") || "all",
+      options: options.map((text) => ({ text })),
+      closesAtMs: voteWhen("voteDate", "voteTime"),
+    };
+    if (!draft.title) return UI.toast("안건명을 적어 주세요", "warn");
+    if (options.length < S.votes.MIN_OPTIONS) return UI.toast("선택지를 2개 이상 적어 주세요", "warn");
+    if (draft.closesAtMs <= Date.now()) return UI.toast("마감 일시는 지금보다 뒤로 정해 주세요", "warn");
+    UI.toast("투표를 여는 중이에요…");
+    S.votes.create(draft)
+      .then((rec) => {
+        UI.closeModal();
+        UI.toast("투표를 열었어요");
+        S.ui.voteTab = "open";
+        S.app.refresh();
+        return S.votes.notifyNew(rec).then((r) => {
+          if (r && r.sent > 0) UI.toast(`${r.sent}대에 알림을 보냈어요`);
+          else if (r && r.code === "no_subscribers") UI.toast("알림을 켜 둔 대상 학생이 없어 알림은 가지 않았어요", "warn");
+        });
+      })
+      .catch((err) => UI.toast(S.votes.errorText(err), "warn"));
+  };
+  A["vote-close"] = (arg) => {
+    const v = S.votes.vote(arg);
+    if (!v) return;
+    if (!S.votes.isManager()) return UI.toast("마감은 학생회 기획부·회장단·선생님만 할 수 있어요", "warn");
+    UI.confirm({
+      title: "투표를 마감할까요?",
+      desc: "마감하면 더 이상 투표할 수 없고, 결과를 바로 볼 수 있어요.",
+      confirmLabel: "마감",
+      onConfirm() {
+        S.votes.close(v.id)
+          .then(() => { S.ui.voteTab = "all"; UI.toast("투표를 마감했어요"); S.app.refresh(); })
+          .catch((err) => UI.toast(S.votes.errorText(err), "warn"));
+      },
+    });
+  };
+  A["vote-reopen"] = (arg) => {
+    const v = S.votes.vote(arg);
+    if (!v) return;
+    if (!S.votes.isManager()) return UI.toast("다시 열기는 학생회 기획부·회장단·선생님만 할 수 있어요", "warn");
+    S.views.voteReopenModal(v);
+  };
+  A["vote-reopen-save"] = (arg) => {
+    const ms = voteWhen("voteReDate", "voteReTime");
+    if (ms <= Date.now()) return UI.toast("마감 일시는 지금보다 뒤로 정해 주세요", "warn");
+    S.votes.reopen(arg, ms)
+      .then(() => { UI.closeModal(); UI.toast("투표를 다시 열었어요"); S.ui.voteTab = "open"; S.app.refresh(); })
+      .catch((err) => UI.toast(S.votes.errorText(err), "warn"));
+  };
+  A["vote-del"] = (arg) => {
+    const v = S.votes.vote(arg);
+    if (!v) return;
+    if (!S.votes.isManager()) return UI.toast("삭제는 학생회 기획부·회장단·선생님만 할 수 있어요", "warn");
+    UI.confirm({
+      title: "투표를 삭제할까요?",
+      desc: "삭제하면 결과표도 함께 사라지고 되돌릴 수 없어요.",
+      body: h`<div class="callout callout-warn">${icon("alert")}<div><b>${v.title}</b> 투표를 지웁니다. 제출된 응답 기록은 통계에서 빠지고 화면에도 남지 않아요.</div></div>`,
+      confirmLabel: "삭제",
+      danger: true,
+      onConfirm() {
+        S.votes.remove(v.id)
+          .then(() => { UI.toast("투표를 삭제했어요"); S.app.refresh(); })
+          .catch((err) => UI.toast(S.votes.errorText(err), "warn"));
+      },
+    });
+  };
+  /* 결과표 — 응답 기록을 먼저 받아 명단·집계를 만든다(인쇄·PDF · CSV). */
+  A["vote-sheet"] = async (arg) => {
+    const v = S.votes.vote(arg);
+    if (!v) return UI.toast("투표를 찾을 수 없어요", "warn");
+    if (!S.votes.isManager()) return UI.toast("결과표는 학생회 기획부·회장단·선생님만 볼 수 있어요", "warn");
+    const ballots = await S.votes.fetchBallots(v.id, { fresh: true });
+    UI.modal({
+      title: `${v.title} 결과표`,
+      desc: "인쇄 창에서 'PDF로 저장'을 고르면 파일로 받을 수 있어요.",
+      size: "modal-lg",
+      className: "doc-print-modal vot-sheet-modal",
+      body: h`<div class="doc-print-sheet">${S.views.voteResultDoc(v, ballots)}</div>`,
+      footer: h`
+        <button class="btn btn-secondary" data-modal-close="1">닫기</button>
+        <button class="btn btn-secondary" data-action="vote-csv" data-arg="${v.id}">${icon("download")} CSV 저장</button>
+        <button class="btn" data-action="doc-print-run">${icon("file")} 인쇄 / PDF</button>`,
+    });
+  };
+  A["vote-csv"] = async (arg) => {
+    const v = S.votes.vote(arg);
+    if (!v) return UI.toast("투표를 찾을 수 없어요", "warn");
+    if (!S.votes.isManager()) return UI.toast("결과표는 학생회 기획부·회장단·선생님만 볼 수 있어요", "warn");
+    const ballots = await S.votes.fetchBallots(v.id, { fresh: true });
+    const t = S.votes.tally(v, ballots);
+    /* 엑셀에서 바로 열리도록 UTF-8 BOM 을 붙인다. */
+    S.downloadFile(S.votes.filename(v, "csv"), "\ufeff" + S.votes.csv(v, t, ballots), "text/csv;charset=utf-8");
+    UI.toast("결과표를 CSV로 내려받았어요");
+  };
+
+  /* ============================================================
      이벤트
      ============================================================ */
   function closestAction(el) {
@@ -24120,6 +25457,8 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
       S.db.start().then(() => {
         document.body.classList.remove("auth-mode");
         render();
+        /* 학교 투표 — 승인된 계정이면 투표 목록·내 응답을 듣는다(학생 홈 배너도 이 값을 쓴다) */
+        if (S.votes) S.votes.start();
         /* 이 기기 푸시 구독을 서버 기록과 맞춘다(이미 켜 둔 사람만 해당) */
         if (S.push) S.push.autosync();
         if (S.neis) {
@@ -24132,7 +25471,11 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
   }
 
   /* Firebase에서 데이터가 바뀌면 화면을 다시 그린다 */
-  if (S.db) S.db.bind(store.state, () => { if (S.app && S.app.refresh) S.app.refresh(); });
+  if (S.db) S.db.bind(store.state, () => {
+    /* 로그인·승인 상태가 바뀌면 투표 구독도 새 계정으로 다시 건다(같은 계정이면 그대로) */
+    if (S.votes) S.votes.start();
+    if (S.app && S.app.refresh) S.app.refresh();
+  });
 
   if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", boot);

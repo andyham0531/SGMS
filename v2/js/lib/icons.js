@@ -12,6 +12,7 @@
     user: '<path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>',
     userPlus: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M19 8v6M22 11h-6"/>',
     check: '<path d="M20 6 9 17l-5-5"/>',
+    vote: '<path d="M4 12.5h16V19a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/><path d="M7.6 12.5V7a1.6 1.6 0 0 1 1.6-1.6h5.6A1.6 1.6 0 0 1 16.4 7v5.5"/><path d="m9.9 9.2 1.7 1.7 3.1-3.3"/>',
     checkCircle: '<circle cx="12" cy="12" r="9"/><path d="m8.4 12.4 2.4 2.4 4.8-5"/>',
     calendar: '<rect x="3" y="5" width="18" height="16" rx="2.5"/><path d="M16 3v4M8 3v4M3 10.5h18"/>',
     wallet: '<path d="M3 7.5A2.5 2.5 0 0 1 5.5 5H18a2 2 0 0 1 2 2v1.2"/><path d="M3 7.5V18a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V9.8a1.8 1.8 0 0 0-1.8-1.8H3"/><path d="M16.5 13.6h.01"/>',
