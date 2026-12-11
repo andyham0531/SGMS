@@ -12493,7 +12493,7 @@
       space = "";
     } else if (pending || rejected) {
       space = h`
-        <a class="me-space" href="#/pending">
+        <a class="me-space" href="${pending ? "#/pending" : "#/login"}">
           <span class="me-ic is-brand">${icon(pending ? "clock" : "lock")}</span>
           <span class="me-row-main">
             <span class="me-row-t">${pending ? "재학생 인증을 확인하고 있어요" : "가입이 승인되지 않았어요"}</span>
