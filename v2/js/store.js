@@ -2867,9 +2867,6 @@
     clearTimetablePick() {
       ttPickSession = null;
     },
-    isPickingOtherClass() {
-      return !!this.timetablePick();
-    },
     isDemoTimetable() {
       const p = this.timetablePref();
       const d = this.timetableDemo();

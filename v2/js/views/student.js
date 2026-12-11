@@ -436,10 +436,6 @@
     /* 지금 자료가 고른 학급 것인지 — 아니면 동기화가 끝날 때까지 기다린다 */
     const loaded = days.length > 0 && store.isDemoTimetable();
     const prefLabel = store.classLabel(pref);
-    /* 본인 학번의 학급 — 친구 반을 보고 있으면 ‘내 반으로’를 띄운다 */
-    const mine = store.timetableMine();
-    const mineLabel = mine ? store.classLabel(mine) : "";
-    const pickingOther = !!mine && (pref.grade !== mine.grade || pref.cls !== mine.cls);
     /* 이 학급 시간표를 한 번 확인한 결과 — 자료가 비었는지, 못 가져왔는지에 따라
        화면을 끝낸다(계속 “불러오는 중”에 머물지 않게). */
     const syncInfo = store.state.ttSync || {};
@@ -476,7 +472,6 @@
             <div class="tt-pick-group"><span class="tp-label">반</span><div class="num-pills">${classPills}</div></div>
           </div>
           <div class="tt-actions">
-            ${pickingOther ? h`<button class="tt-mine-btn" data-action="tt-mine" title="내 학번(${mineLabel}) 시간표로 돌아가기">${icon("user")} 내 반으로</button>` : ""}
             <button class="sync-btn" data-action="tt-sync">${icon("refresh")} 새로 고침</button>
           </div>
         </div>

@@ -4013,13 +4013,6 @@
     S.app.refresh();
     if (S.neis) S.neis.syncTimetable(pref.grade, Number(arg), { silent: true });
   };
-  /* 내 반으로 — 친구 반을 보다가 본인 학번의 학급(예: 2학년 3반)으로 돌아온다.
-     임시로 고른 학급을 버리고 그 학급 시간표를 다시 한 번 확인한다. */
-  A["tt-mine"] = () => {
-    store.clearTimetablePick();
-    ttSyncKey = null;
-    S.app.refresh();
-  };
   /* ── 학교 소식 ─────────────────────────────────────────── */
   A["school-news-view"] = (arg) => S.views.schoolNewsModal(arg);
   A["school-info"] = () => {

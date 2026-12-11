@@ -435,18 +435,8 @@
 }
 .sync-btn:hover { background: var(--brand-800); }
 .sync-btn svg { width: 14px; height: 14px; }
-/* 친구 반을 보다가 내 학번의 학급으로 돌아오는 버튼 — 선택기 옆에 조용하게 둔다 */
+/* 친구 반 시간표를 골라 본 뒤의 자리는 ‘새로 고침’ 버튼이 쓴다 */
 .tt-actions { display: flex; align-items: center; gap: 8px; margin-left: auto; }
-.tt-mine-btn {
-  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
-  height: 36px; padding: 0 14px;
-  border-radius: var(--r-pill);
-  border: 1px solid var(--brand-300);
-  background: var(--brand-100); color: var(--brand-700);
-  font-size: 12.5px; font-weight: 700; white-space: nowrap;
-}
-.tt-mine-btn:hover { border-color: var(--brand-500); }
-.tt-mine-btn svg { width: 14px; height: 14px; }
 
 .ttg-card {
   padding: 12px 10px 14px;
@@ -515,7 +505,6 @@
 }
 @media (max-width: 640px) {
   .tt-actions { flex: 1 1 100%; margin-left: 0; }
-  .tt-mine-btn { flex: 0 0 auto; height: 40px; }
   .sync-btn { flex: 1 1 auto; margin-left: 0; height: 40px; }
 }
 @media (max-width: 420px) {

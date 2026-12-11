@@ -6030,9 +6030,6 @@
     clearTimetablePick() {
       ttPickSession = null;
     },
-    isPickingOtherClass() {
-      return !!this.timetablePick();
-    },
     isDemoTimetable() {
       const p = this.timetablePref();
       const d = this.timetableDemo();
@@ -11122,10 +11119,6 @@
     /* 지금 자료가 고른 학급 것인지 — 아니면 동기화가 끝날 때까지 기다린다 */
     const loaded = days.length > 0 && store.isDemoTimetable();
     const prefLabel = store.classLabel(pref);
-    /* 본인 학번의 학급 — 친구 반을 보고 있으면 ‘내 반으로’를 띄운다 */
-    const mine = store.timetableMine();
-    const mineLabel = mine ? store.classLabel(mine) : "";
-    const pickingOther = !!mine && (pref.grade !== mine.grade || pref.cls !== mine.cls);
     /* 이 학급 시간표를 한 번 확인한 결과 — 자료가 비었는지, 못 가져왔는지에 따라
        화면을 끝낸다(계속 “불러오는 중”에 머물지 않게). */
     const syncInfo = store.state.ttSync || {};
@@ -11162,7 +11155,6 @@
             <div class="tt-pick-group"><span class="tp-label">반</span><div class="num-pills">${classPills}</div></div>
           </div>
           <div class="tt-actions">
-            ${pickingOther ? h`<button class="tt-mine-btn" data-action="tt-mine" title="내 학번(${mineLabel}) 시간표로 돌아가기">${icon("user")} 내 반으로</button>` : ""}
             <button class="sync-btn" data-action="tt-sync">${icon("refresh")} 새로 고침</button>
           </div>
         </div>
@@ -15199,7 +15191,7 @@
     const council = store.isCouncilMember() || store.isTeacher();
     const studentRows = [
       ["meal", "급식", "이번 주 점심 메뉴를 요일별로 봅니다. 월요일부터 금요일까지예요."],
-      ["grid", "시간표", "내 학번의 반 시간표가 처음에 뜹니다. 친구 반을 골라 보면 ‘내 반으로’로 돌아오고, 오늘 수업은 색으로 표시해요."],
+      ["grid", "시간표", "내 학번의 반 시간표가 처음에 뜹니다. 다른 반을 골라 보다가 나가도 다시 들어오면 내 반으로 돌아와요. 오늘 수업은 색으로 표시해요."],
       ["calendar", "학사일정", "시험·행사·휴업일을 한 달력으로 봅니다. 다음 달로 넘겨 볼 수 있고, 내 일정도 함께 넣을 수 있어요."],
       ["megaphone", "공지사항", "학생회 공지와 행사 안내를 봅니다. 학교 홈페이지의 가정통신문·수상 소식은 ‘가정통신문 · 수상’에서 따로 볼 수 있어요."],
       ["heart", "인권 Ask", "인권부에 이름 없이 묻고 답변을 받습니다. 재학생 인증을 마친 계정만 쓸 수 있어요."],
@@ -23457,13 +23449,6 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
     store.setTimetablePref(pref.grade, arg);
     S.app.refresh();
     if (S.neis) S.neis.syncTimetable(pref.grade, Number(arg), { silent: true });
-  };
-  /* 내 반으로 — 친구 반을 보다가 본인 학번의 학급(예: 2학년 3반)으로 돌아온다.
-     임시로 고른 학급을 버리고 그 학급 시간표를 다시 한 번 확인한다. */
-  A["tt-mine"] = () => {
-    store.clearTimetablePick();
-    ttSyncKey = null;
-    S.app.refresh();
   };
   /* ── 학교 소식 ─────────────────────────────────────────── */
   A["school-news-view"] = (arg) => S.views.schoolNewsModal(arg);
