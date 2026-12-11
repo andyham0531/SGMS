@@ -12718,8 +12718,9 @@
             `<button type="button" class="btn btn-secondary" data-action="reload-data">새로고침</button>`)}
         </div>`;
     }
-    /* 첨부 대기 목록은 방마다 하나 — 다른 방으로 옮기면 비운다. */
+    /* 첨부 대기 목록·치던 글은 방마다 하나 — 다른 방으로 옮기면 비운다. */
     if (S.chatAttach) S.chatAttach.bind(ch.id);
+    if (S.chatDraft) S.chatDraft.bind(ch.id);
     const messages = store.state.messages[ch.id] || [];
     const members = store.channelMembers(ch);
     const title = store.channelTitle(ch);
@@ -12819,7 +12820,7 @@
           <div class="composer">
             <div class="composer-atts" id="msgAttachList">${S.views.msgAttachChips(ch.id)}</div>
             <div class="composer-box">
-              <textarea id="msgInput" rows="1" placeholder="${title}에 메시지 보내기" aria-label="메시지 입력"></textarea>
+              <textarea id="msgInput" rows="1" placeholder="${title}에 메시지 보내기" aria-label="메시지 입력">${(S.chatDraft && S.chatDraft.value(ch.id)) || ""}</textarea>
               <div class="composer-tools">
                 <button class="icon-btn" data-action="composer-attach" aria-label="사진·파일 첨부" title="사진·파일 첨부">${icon("paperclip")}</button>
                 <button class="composer-send" data-action="msg-send" data-arg="${ch.id}" aria-label="보내기">${icon("send")}</button>
@@ -21795,6 +21796,29 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
     return { list, bind, paint, remove, clear, add, encodedTotal, channelId: () => st.channelId };
   })();
 
+  /* 입력 중이던 글 — 새 메시지가 도착해 화면을 다시 그려도 사라지지 않게 방 단위로 들고 있는다.
+     (첨부 대기 칩과 같은 이유. 보내면 비운다.) */
+  S.chatDraft = (function () {
+    const st = { channelId: "", text: "" };
+    return {
+      bind(channelId) {
+        if (!channelId || st.channelId === channelId) return;
+        st.channelId = channelId;
+        st.text = "";
+      },
+      value(channelId) {
+        return channelId && channelId === st.channelId ? st.text : "";
+      },
+      set(channelId, text) {
+        st.channelId = channelId || st.channelId;
+        st.text = String(text == null ? "" : text);
+      },
+      clear() {
+        st.text = "";
+      },
+    };
+  })();
+
   /* 첨부 찾기 — data-arg = "방|메시지|번호" */
   function findChatAttach(arg) {
     const [chanId, msgId, idx] = String(arg || "").split("|");
@@ -21851,6 +21875,7 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
     const msg = store.sendMessage(channelId, text, atts);
     if (!msg) return;
     S.chatAttach.clear();
+    if (S.chatDraft) S.chatDraft.clear();
     /* 앱을 닫아 둔 수신자에게는 Cloudflare Worker로 푸시를 보낸다(실패해도 저장은 그대로) */
     if (S.push) S.push.notifyChannel(store.channel(channelId), msg);
     if (input) input.value = "";
@@ -23295,6 +23320,15 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
 
   /* 사진·파일 고르기 — 클립 버튼이 연 <input type="file"> 의 결과.
      화면을 다시 그려도 input 이 새로 생기므로 문서에 한 번만 붙인다. */
+  /* 입력 중이던 글을 방 단위로 기억한다 — 다시 그려져도 그대로 남는다. */
+  document.addEventListener("input", (e) => {
+    const el = e.target;
+    if (!el || el.id !== "msgInput" || !S.chatDraft) return;
+    const route = S.router.parse();
+    if (route.name !== "messages") return;
+    S.chatDraft.set(route.param || S.chatAttach.channelId(), el.value);
+  });
+
   document.addEventListener("change", (e) => {
     const el = e.target;
     if (!el || el.id !== "msgFileInput") return;

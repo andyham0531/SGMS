@@ -144,8 +144,9 @@
             `<button type="button" class="btn btn-secondary" data-action="reload-data">새로고침</button>`)}
         </div>`;
     }
-    /* 첨부 대기 목록은 방마다 하나 — 다른 방으로 옮기면 비운다. */
+    /* 첨부 대기 목록·치던 글은 방마다 하나 — 다른 방으로 옮기면 비운다. */
     if (S.chatAttach) S.chatAttach.bind(ch.id);
+    if (S.chatDraft) S.chatDraft.bind(ch.id);
     const messages = store.state.messages[ch.id] || [];
     const members = store.channelMembers(ch);
     const title = store.channelTitle(ch);
@@ -245,7 +246,7 @@
           <div class="composer">
             <div class="composer-atts" id="msgAttachList">${S.views.msgAttachChips(ch.id)}</div>
             <div class="composer-box">
-              <textarea id="msgInput" rows="1" placeholder="${title}에 메시지 보내기" aria-label="메시지 입력"></textarea>
+              <textarea id="msgInput" rows="1" placeholder="${title}에 메시지 보내기" aria-label="메시지 입력">${(S.chatDraft && S.chatDraft.value(ch.id)) || ""}</textarea>
               <div class="composer-tools">
                 <button class="icon-btn" data-action="composer-attach" aria-label="사진·파일 첨부" title="사진·파일 첨부">${icon("paperclip")}</button>
                 <button class="composer-send" data-action="msg-send" data-arg="${ch.id}" aria-label="보내기">${icon("send")}</button>
