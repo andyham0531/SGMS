@@ -3440,7 +3440,11 @@ body.council-mode .tool-tile,
 body.council-mode .cs-up-item,
 body.council-mode .doc-bar,
 body.council-mode .srep-bar,
-body.council-mode .empty {
+body.council-mode .empty,
+body.council-mode .me-hero,
+body.council-mode .me-space,
+body.council-mode .me-list,
+body.council-mode .me-logout {
   --surface: #ffffff;
   --surface-2: #f7f9fc;
   --surface-3: #eff2f8;

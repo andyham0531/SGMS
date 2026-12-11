@@ -20,7 +20,6 @@
   S.ui.communityWriteCat = S.ui.communityWriteCat || "자유";
   S.ui.archiveFilters = S.ui.archiveFilters || { year: "all", dept: "all", type: "all", q: "" };
   S.ui.memberFilter = S.ui.memberFilter || { q: "", dept: "all", role: "all" };
-  S.ui.drawerOpen = false;
 
   const COUNCIL_ROUTES = ["council", "messages", "archive", "dept", "admin", "teacher"];
   /* 승인된 재학생만 쓰는 화면 — 우산 대여 · 인권 Ask · 커뮤니티(목록·상세) · 학교 투표.
@@ -31,7 +30,7 @@
   const TITLES = {
     home: "학생 홈", meals: "오늘의 급식", timetable: "시간표", calendar: "학사일정",
     umbrella: "우산 대여", ask: "인권 Ask", community: "커뮤니티", "my-record": "내 벌점", notices: "공지사항",
-    "school-news": "학교 소식", votes: "학교 투표",
+    "school-news": "학교 소식", votes: "학교 투표", me: "내 정보",
     council: "학생회 워크스페이스", messages: "메시지", archive: "아카이브",
     admin: "관리자 콘솔", teacher: "결재함", guide: "서울미술고등학교+ 안내",
     "teacher-home": "선생님 홈", "teacher-morning": "아침선도 벌점", "teacher-lunch": "급식선도",
@@ -167,6 +166,7 @@
     if (route.name === "umbrella") return S.views.umbrella();
     if (route.name === "ask") return S.views.ask();
     if (route.name === "community") return route.param ? S.views.communityPost(route.param) : S.views.community();
+    if (route.name === "me") return S.views.me();
     if (route.name === "votes") return S.views.votes();
     if (route.name === "pending") return S.views.pendingScreen();
     if (route.name === "my-record") return S.views["my-record"]();
@@ -206,11 +206,6 @@
       S.app.pendingRefresh = true;
       return;
     }
-
-    /* 모바일 드로어(사이드바)에서 다른 메뉴를 골랐으면 드로어를 닫는다.
-       열어 둔 채로 다음 화면을 그리면 어두운 스크림이 화면을 덮고 메뉴가 그대로 보여
-       “눌러도 안 들어가진다”고 느낀다(새로고침해야 들어가던 원인). */
-    if (S.ui.drawerOpen && !sameRoute) S.ui.drawerOpen = false;
 
     /* 화면(라우트)이 바뀌면 열려 있던 모달은 함께 닫는다 — 공지 상세·편집 창을 열어 둔 채
        다른 화면으로 넘어갔을 때 이전 화면의 창이 그대로 덮여 있던 문제. */
@@ -347,9 +342,8 @@
        (메시지·알림처럼 데이터가 자주 들어오는 화면에서 통째로 다시 그리며
         로고·헤더까지 깜박이고 스크롤이 튀는 것을 막는다) */
     const tabScreenNow = isAuthScreen ? false : S.shell.isTabScreen(route);
-    /* h`` 는 String 객체를 돌려주므로 값으로 비교한다. 드로어(사이드바) 열림처럼
-       내용 밖 껍데기 상태가 바뀌는 경우도 함께 본다. */
-    const contentStr = String(content) + (S.ui.drawerOpen ? "|drawer" : "|");
+    /* h`` 는 String 객체를 돌려주므로 값으로 비교한다. */
+    const contentStr = String(content);
     if (sameRoute && contentStr === lastContent && tabScreenNow === lastTabScreen) {
       /* 화면을 그리지 않아도 예약된 후처리(모달 열기 등)는 그대로 실행한다. */
       const pending = S.app.afterFns.splice(0);
@@ -389,7 +383,7 @@
     /* 학생회 공간에서는 워크스페이스 테마(소프트 딥 인디고).
        선생님은 학생회 공간의 화면을 열어도 밝은 선생님 톤을 유지한다
        (선생님 홈 · 아침선도 · 급식선도와 같은 흰 배경). */
-    document.body.classList.toggle("council-mode", COUNCIL_ROUTES.includes(route.name) && !store.isTeacher());
+    document.body.classList.toggle("council-mode", (COUNCIL_ROUTES.includes(route.name) || (route.name === "me" && route.param === "council")) && !store.isTeacher());
 
     /* 학생 홈 — 중요 공지 배너 자동 넘김 (4.5초, 마우스를 올리거나 손가락이 닿으면 멈춤) */
     if (S.ui.heroTimer) {
@@ -726,8 +720,7 @@
     S.app.refresh();
     UI.toast(decision === "approved" ? "보고서를 승인했어요" : "수정 요청을 보냈어요");
   };
-  A["open-drawer"] = () => { S.ui.drawerOpen = true; S.app.refresh(); };
-  A["close-drawer"] = () => { S.ui.drawerOpen = false; S.app.refresh(); };
+  A["goto-login"] = () => { UI.closeMenu(); S.ui.authStep = "signin"; S.router.go("login"); };
   /* 서브 헤더 “← 뒤로가기” — 이전 화면으로, 기록이 없으면 상위 화면으로 */
   A["nav-back"] = () => {
     const route = S.router.parse();
@@ -5302,18 +5295,6 @@
   }
 
   document.addEventListener("click", (e) => {
-    /* 드로어 안 메뉴를 누르면 드로어를 바로 닫는다.
-       이미 그 화면이라 hash가 바뀌지 않는 경우에도 메뉴가 열린 채 남지 않게 다시 그린다. */
-    const drawerLink = e.target.closest?.(".sidebar a[href]");
-    if (drawerLink && S.ui.drawerOpen) {
-      S.ui.drawerOpen = false;
-      const href = drawerLink.getAttribute("href") || "";
-      if (href.charAt(0) === "#" && location.hash === href) {
-        e.preventDefault();
-        S.app.refresh();
-        return;
-      }
-    }
     const actionEl = closestAction(e.target);
     if (actionEl) {
       const name = actionEl.getAttribute("data-action");
@@ -6043,7 +6024,6 @@
     if (e.key === "Escape") {
       if (UI.closeModal()) return;
       if (UI.isMenuOpen()) { UI.closeMenu(); return; }
-      if (S.ui.drawerOpen) { S.ui.drawerOpen = false; S.app.refresh(); }
       return;
     }
     if (e.target.id === "msgInput" && e.key === "Enter" && !e.shiftKey) {

@@ -28,6 +28,9 @@
   /* 선생님은 어느 화면을 열어도 선생님 메뉴를 본다(학생·학생회 메뉴와 따로). */
   const mode = () => {
     if (store.isTeacher()) return "teacher";
+    /* 내 정보는 공간마다 주소가 다르다 — 학생 #/me, 학생회 #/me/council.
+       같은 화면이지만 사이드바·하단 탭은 그 공간의 메뉴를 그린다. */
+    if (S.router.current().name === "me" && S.router.current().param === "council") return "council";
     return COUNCIL_ROUTES.includes(S.router.current().name) ? "council" : "student";
   };
 
@@ -49,6 +52,7 @@
     community: "커뮤니티", "my-record": "내 벌점", archive: "아카이브", teacher: "결재함",
     votes: "학교 투표",
     guide: "서울미술고등학교+ 안내", dept: "부서", admin: "관리자", council: "학생회", messages: "메시지",
+    me: "내 정보",
     meals: "오늘의 급식", "teacher-home": "선생님 홈", "teacher-morning": "아침선도 벌점", "teacher-lunch": "급식선도",
   };
   const ADMIN_TITLES = { approvals: "가입 · 인증 승인", members: "구성원 관리", years: "학년도 · 명렬표", roster: "명렬표" };
@@ -59,6 +63,8 @@
     if (r.name === "home") return true;
     if (r.name === "teacher-home") return true;
     if (r.name === "council" && !r.param) return true;
+    /* 내 정보는 하단 탭으로 바로 들어오는 화면이라 「← 뒤로가기」를 두지 않는다. */
+    if (r.name === "me") return true;
     return false;
   }
 
@@ -101,6 +107,11 @@
     }
     if (r.name === "community" && r.param) return "community";
     if (r.name === "admin") return "council";
+    /* 내 정보의 한 단계 위 — 그 공간의 홈 */
+    if (r.name === "me") {
+      if (store.isTeacher()) return "teacher-home";
+      return mode() === "council" ? "council" : "home";
+    }
     if (r.name === "council" && r.param) return "council";
     return mode() === "council" ? "council" : "home";
   }
@@ -305,6 +316,7 @@
       votes: "학교 투표",
       council: "학생회 워크스페이스", messages: "메시지", archive: "아카이브", admin: "관리자 콘솔", dept: "부서",
       teacher: "결재함", guide: "서울미술고등학교+ 안내", login: "로그인 · 회원가입", pending: store.me()?.signupRole === "teacher" ? "선생님 가입 승인" : "재학생 인증", welcome: "로그인 · 회원가입",
+      me: "내 정보",
       "teacher-home": "선생님 홈", "teacher-morning": "아침선도 벌점", "teacher-lunch": "급식선도",
     };
     const isCouncil = mode() === "council";
@@ -331,9 +343,6 @@
     return h`
       <header class="topbar">
         <div class="topbar-left">
-          <button type="button" class="icon-btn menu-btn" data-action="open-drawer" aria-label="메뉴 열기" style="display:none">
-            ${icon("menu")}
-          </button>
           <a class="mobile-brand" href="${mode() === "teacher" ? "#/teacher-home" : mode() === "council" ? "#/council" : "#/home"}" aria-label="${mode() === "teacher" ? "선생님 홈" : mode() === "council" ? "학생회 워크스페이스 홈" : "서울미술고등학교+ 홈"}">
             ${UI.emblem()}<span>${mode() === "teacher" ? "선생님" : mode() === "council" ? "학생회" : "서미고+"}</span>
           </a>
@@ -432,7 +441,7 @@
   function bottomNav() {
     const m = mode();
     const myDept = store.dept(store.me()?.deptId);
-    /* 선생님 탭: 선생님 홈 · 승인/결재 · 아침 벌점 · 급식선도 (학생 메뉴 없음) */
+    /* 선생님 탭: 선생님 홈 · 메시지 · 승인/결재 · 아침 벌점 · 급식선도 · 내 정보 */
     if (m === "teacher") {
       const dueRows = store.morningPendingRecords().length;
       const pendingUsers = store.reviewQueueCount();
@@ -445,6 +454,7 @@
         { id: "teacher", label: "승인·결재", icon: "checkCircle", href: "#/teacher", count: pendingUsers + docWait },
         { id: "teacher-morning", label: "아침 벌점", icon: "sun", href: "#/teacher-morning", count: dueRows },
         { id: "teacher-lunch", label: "급식선도", icon: "meal", href: "#/teacher-lunch", count: lunchDue },
+        { id: "me", label: "내 정보", icon: "user", href: "#/me" },
       ];
       const activeId = route.name;
       return h`
@@ -452,14 +462,12 @@
           <div class="bottom-nav-inner">
             ${items.map((i) => h`<a class="bnav-item ${activeId === i.id ? "is-active" : ""}" href="${i.href}" aria-current="${activeId === i.id ? "page" : "false"}">
               ${icon(i.icon)}<span>${i.label}</span>${i.count ? h`<span class="bnav-badge">${i.count > 99 ? "99+" : i.count}</span>` : ""}</a>`)}
-            <button type="button" class="bnav-item" data-action="open-drawer">
-              ${icon("menu")}<span>전체</span>
-            </button>
           </div>
         </nav>`;
     }
-    /* 학생회 탭: 홈 · 메시지 · 내 부서(가운데) · 승인(권한자만) · 전체.
-       아카이브는 전체 메뉴(사이드바·드로어)의 공유 도구로 옮겼다. */
+    /* 학생회 탭: 홈 · 메시지 · 내 부서(가운데) · 승인(권한자만) · 내 정보.
+       좁은 화면에서는 사이드바(드로어)를 쓰지 않으므로 아카이브·구성원 관리·
+       학년도·명렬표·결재함처럼 사이드바에만 있던 것은 「내 정보」에서 연다. */
     const councilItems = [
       { id: "council", label: "홈", icon: "layers", href: "#/council" },
       { id: "messages", label: "메시지", icon: "chat", href: "#/messages" },
@@ -470,16 +478,18 @@
     if (store.canApprove()) {
       councilItems.push({ id: "admin", label: "승인", icon: "userPlus", href: "#/admin/approvals" });
     } else {
-      /* 승인 권한이 없는 차장단은 네 번째 자리를 학생회 일정으로 채워 5칸을 맞춘다. */
+      /* 승인 권한이 없는 차장단은 네 번째 자리를 학생회 일정으로 채운다. */
       councilItems.push({ id: "council-schedule", label: "일정", icon: "calendar", href: "#/council/schedule" });
     }
+    councilItems.push({ id: "me", label: "내 정보", icon: "user", href: "#/me/council" });
+    /* 학생 탭: 홈 · 커뮤니티 · 내 정보 — 급식·시간표·학사일정·우산·투표·내 벌점은
+       모두 홈 타일에서 들어간다. 하단 탭은 매일 쓰는 세 칸만 둔다. */
     const items = m === "council"
       ? councilItems
       : [
           { id: "home", label: "홈", icon: "home", href: "#/home" },
-          { id: "meals", label: "급식", icon: "meal", href: "#/meals" },
-          { id: "timetable", label: "시간표", icon: "grid", href: "#/timetable" },
-          { id: "calendar", label: "일정", icon: "calendar", href: "#/calendar" },
+          { id: "community", label: "커뮤니티", icon: "chat", href: "#/community" },
+          { id: "me", label: "내 정보", icon: "user", href: "#/me" },
         ];
     /* 학생회 일정 화면에서는 4번째 탭(일정)이 켜지고 홈은 꺼진다. */
     const onSchedule = S.router.current().name === "council" && S.router.current().param === "schedule";
@@ -492,9 +502,6 @@
             return h`<a class="bnav-item ${activeId === i.id ? "is-active" : ""}" href="${i.href}" aria-current="${activeId === i.id ? "page" : "false"}">
             ${icon(i.icon)}<span>${i.label}</span>${n ? h`<span class="bnav-badge">${n > 99 ? "99+" : n}</span>` : ""}</a>`;
           })}
-          <button type="button" class="bnav-item" data-action="open-drawer">
-            ${icon("menu")}<span>전체</span>
-          </button>
         </div>
       </nav>`;
   }
@@ -576,7 +583,9 @@
     render(content, opts = {}) {
       S.shell.active = opts.active || "home";
       const app = U.byId("app");
-      app.className = "app-shell" + (S.ui.drawerOpen ? " drawer-open" : "") + (isDocFocus(S.router.current()) ? " is-doc-focus" : "");
+      /* 좁은 화면(하단 탭바가 뜨는 폭)에서는 사이드바를 열지 않는다 —
+         홈 타일·하단 탭과 같은 메뉴가 세 번째로 겹치지 않게. */
+      app.className = "app-shell" + (isDocFocus(S.router.current()) ? " is-doc-focus" : "");
       const tabScreen = opts.tabScreen !== false;
       /* 같은 화면을 데이터 변화로 다시 그릴 때는 입장 애니메이션을 다시 돌리지 않는다
          (매번 화면이 위로 올라오며 깜박이는 원인) */
@@ -590,7 +599,6 @@
             ${footer()}
           </main>
         </div>
-        ${S.ui.drawerOpen ? h`<button class="scrim" data-action="close-drawer" aria-label="메뉴 닫기"></button>` : ""}
         ${bottomNav()}`;
       if (!tabScreen) S.shell.decorateSubbar();
     },

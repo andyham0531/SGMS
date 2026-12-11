@@ -488,17 +488,12 @@
 }
 
 @media (max-width: 1024px) {
-  .sidebar {
-    transform: translateX(-100%);
-    transition: transform .3s cubic-bezier(.32, .72, 0, 1);
-    box-shadow: var(--shadow-lg);
-    border-right: 0;
-    width: 288px;
-  }
-  .app-shell.drawer-open .sidebar { transform: translateX(0); }
+  /* 하단 탭바가 뜨는 폭에서는 왼쪽 사이드바(드로어)를 아예 쓰지 않는다.
+     홈 타일 · 하단 탭과 같은 메뉴가 세 번째로 겹쳐 보이던 문제(카톡 인앱 · 아이패드 분할 화면). */
+  .sidebar { display: none; }
   .app-shell > .main { margin-left: 0; }
   .mobile-brand { display: flex; }
-  .menu-btn { display: flex !important; }
+  .menu-btn { display: none !important; }
   .topbar { padding: 0 16px; }
   .content { padding: 20px 20px 0; }
   .bottom-nav { display: block; }

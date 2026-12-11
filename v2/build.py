@@ -45,6 +45,7 @@ JS_FILES = [
     "js/shell.js",
     "js/views/auth.js",
     "js/views/student.js",
+    "js/views/me.js",
     "js/views/votes.js",
     "js/views/community.js",
     "js/views/council.js",

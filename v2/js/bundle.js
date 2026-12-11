@@ -9816,6 +9816,9 @@
   /* 선생님은 어느 화면을 열어도 선생님 메뉴를 본다(학생·학생회 메뉴와 따로). */
   const mode = () => {
     if (store.isTeacher()) return "teacher";
+    /* 내 정보는 공간마다 주소가 다르다 — 학생 #/me, 학생회 #/me/council.
+       같은 화면이지만 사이드바·하단 탭은 그 공간의 메뉴를 그린다. */
+    if (S.router.current().name === "me" && S.router.current().param === "council") return "council";
     return COUNCIL_ROUTES.includes(S.router.current().name) ? "council" : "student";
   };
 
@@ -9837,6 +9840,7 @@
     community: "커뮤니티", "my-record": "내 벌점", archive: "아카이브", teacher: "결재함",
     votes: "학교 투표",
     guide: "서울미술고등학교+ 안내", dept: "부서", admin: "관리자", council: "학생회", messages: "메시지",
+    me: "내 정보",
     meals: "오늘의 급식", "teacher-home": "선생님 홈", "teacher-morning": "아침선도 벌점", "teacher-lunch": "급식선도",
   };
   const ADMIN_TITLES = { approvals: "가입 · 인증 승인", members: "구성원 관리", years: "학년도 · 명렬표", roster: "명렬표" };
@@ -9847,6 +9851,8 @@
     if (r.name === "home") return true;
     if (r.name === "teacher-home") return true;
     if (r.name === "council" && !r.param) return true;
+    /* 내 정보는 하단 탭으로 바로 들어오는 화면이라 「← 뒤로가기」를 두지 않는다. */
+    if (r.name === "me") return true;
     return false;
   }
 
@@ -9889,6 +9895,11 @@
     }
     if (r.name === "community" && r.param) return "community";
     if (r.name === "admin") return "council";
+    /* 내 정보의 한 단계 위 — 그 공간의 홈 */
+    if (r.name === "me") {
+      if (store.isTeacher()) return "teacher-home";
+      return mode() === "council" ? "council" : "home";
+    }
     if (r.name === "council" && r.param) return "council";
     return mode() === "council" ? "council" : "home";
   }
@@ -10093,6 +10104,7 @@
       votes: "학교 투표",
       council: "학생회 워크스페이스", messages: "메시지", archive: "아카이브", admin: "관리자 콘솔", dept: "부서",
       teacher: "결재함", guide: "서울미술고등학교+ 안내", login: "로그인 · 회원가입", pending: store.me()?.signupRole === "teacher" ? "선생님 가입 승인" : "재학생 인증", welcome: "로그인 · 회원가입",
+      me: "내 정보",
       "teacher-home": "선생님 홈", "teacher-morning": "아침선도 벌점", "teacher-lunch": "급식선도",
     };
     const isCouncil = mode() === "council";
@@ -10119,9 +10131,6 @@
     return h`
       <header class="topbar">
         <div class="topbar-left">
-          <button type="button" class="icon-btn menu-btn" data-action="open-drawer" aria-label="메뉴 열기" style="display:none">
-            ${icon("menu")}
-          </button>
           <a class="mobile-brand" href="${mode() === "teacher" ? "#/teacher-home" : mode() === "council" ? "#/council" : "#/home"}" aria-label="${mode() === "teacher" ? "선생님 홈" : mode() === "council" ? "학생회 워크스페이스 홈" : "서울미술고등학교+ 홈"}">
             ${UI.emblem()}<span>${mode() === "teacher" ? "선생님" : mode() === "council" ? "학생회" : "서미고+"}</span>
           </a>
@@ -10220,7 +10229,7 @@
   function bottomNav() {
     const m = mode();
     const myDept = store.dept(store.me()?.deptId);
-    /* 선생님 탭: 선생님 홈 · 승인/결재 · 아침 벌점 · 급식선도 (학생 메뉴 없음) */
+    /* 선생님 탭: 선생님 홈 · 메시지 · 승인/결재 · 아침 벌점 · 급식선도 · 내 정보 */
     if (m === "teacher") {
       const dueRows = store.morningPendingRecords().length;
       const pendingUsers = store.reviewQueueCount();
@@ -10233,6 +10242,7 @@
         { id: "teacher", label: "승인·결재", icon: "checkCircle", href: "#/teacher", count: pendingUsers + docWait },
         { id: "teacher-morning", label: "아침 벌점", icon: "sun", href: "#/teacher-morning", count: dueRows },
         { id: "teacher-lunch", label: "급식선도", icon: "meal", href: "#/teacher-lunch", count: lunchDue },
+        { id: "me", label: "내 정보", icon: "user", href: "#/me" },
       ];
       const activeId = route.name;
       return h`
@@ -10240,14 +10250,12 @@
           <div class="bottom-nav-inner">
             ${items.map((i) => h`<a class="bnav-item ${activeId === i.id ? "is-active" : ""}" href="${i.href}" aria-current="${activeId === i.id ? "page" : "false"}">
               ${icon(i.icon)}<span>${i.label}</span>${i.count ? h`<span class="bnav-badge">${i.count > 99 ? "99+" : i.count}</span>` : ""}</a>`)}
-            <button type="button" class="bnav-item" data-action="open-drawer">
-              ${icon("menu")}<span>전체</span>
-            </button>
           </div>
         </nav>`;
     }
-    /* 학생회 탭: 홈 · 메시지 · 내 부서(가운데) · 승인(권한자만) · 전체.
-       아카이브는 전체 메뉴(사이드바·드로어)의 공유 도구로 옮겼다. */
+    /* 학생회 탭: 홈 · 메시지 · 내 부서(가운데) · 승인(권한자만) · 내 정보.
+       좁은 화면에서는 사이드바(드로어)를 쓰지 않으므로 아카이브·구성원 관리·
+       학년도·명렬표·결재함처럼 사이드바에만 있던 것은 「내 정보」에서 연다. */
     const councilItems = [
       { id: "council", label: "홈", icon: "layers", href: "#/council" },
       { id: "messages", label: "메시지", icon: "chat", href: "#/messages" },
@@ -10258,16 +10266,18 @@
     if (store.canApprove()) {
       councilItems.push({ id: "admin", label: "승인", icon: "userPlus", href: "#/admin/approvals" });
     } else {
-      /* 승인 권한이 없는 차장단은 네 번째 자리를 학생회 일정으로 채워 5칸을 맞춘다. */
+      /* 승인 권한이 없는 차장단은 네 번째 자리를 학생회 일정으로 채운다. */
       councilItems.push({ id: "council-schedule", label: "일정", icon: "calendar", href: "#/council/schedule" });
     }
+    councilItems.push({ id: "me", label: "내 정보", icon: "user", href: "#/me/council" });
+    /* 학생 탭: 홈 · 커뮤니티 · 내 정보 — 급식·시간표·학사일정·우산·투표·내 벌점은
+       모두 홈 타일에서 들어간다. 하단 탭은 매일 쓰는 세 칸만 둔다. */
     const items = m === "council"
       ? councilItems
       : [
           { id: "home", label: "홈", icon: "home", href: "#/home" },
-          { id: "meals", label: "급식", icon: "meal", href: "#/meals" },
-          { id: "timetable", label: "시간표", icon: "grid", href: "#/timetable" },
-          { id: "calendar", label: "일정", icon: "calendar", href: "#/calendar" },
+          { id: "community", label: "커뮤니티", icon: "chat", href: "#/community" },
+          { id: "me", label: "내 정보", icon: "user", href: "#/me" },
         ];
     /* 학생회 일정 화면에서는 4번째 탭(일정)이 켜지고 홈은 꺼진다. */
     const onSchedule = S.router.current().name === "council" && S.router.current().param === "schedule";
@@ -10280,9 +10290,6 @@
             return h`<a class="bnav-item ${activeId === i.id ? "is-active" : ""}" href="${i.href}" aria-current="${activeId === i.id ? "page" : "false"}">
             ${icon(i.icon)}<span>${i.label}</span>${n ? h`<span class="bnav-badge">${n > 99 ? "99+" : n}</span>` : ""}</a>`;
           })}
-          <button type="button" class="bnav-item" data-action="open-drawer">
-            ${icon("menu")}<span>전체</span>
-          </button>
         </div>
       </nav>`;
   }
@@ -10364,7 +10371,9 @@
     render(content, opts = {}) {
       S.shell.active = opts.active || "home";
       const app = U.byId("app");
-      app.className = "app-shell" + (S.ui.drawerOpen ? " drawer-open" : "") + (isDocFocus(S.router.current()) ? " is-doc-focus" : "");
+      /* 좁은 화면(하단 탭바가 뜨는 폭)에서는 사이드바를 열지 않는다 —
+         홈 타일·하단 탭과 같은 메뉴가 세 번째로 겹치지 않게. */
+      app.className = "app-shell" + (isDocFocus(S.router.current()) ? " is-doc-focus" : "");
       const tabScreen = opts.tabScreen !== false;
       /* 같은 화면을 데이터 변화로 다시 그릴 때는 입장 애니메이션을 다시 돌리지 않는다
          (매번 화면이 위로 올라오며 깜박이는 원인) */
@@ -10378,7 +10387,6 @@
             ${footer()}
           </main>
         </div>
-        ${S.ui.drawerOpen ? h`<button class="scrim" data-action="close-drawer" aria-label="메뉴 닫기"></button>` : ""}
         ${bottomNav()}`;
       if (!tabScreen) S.shell.decorateSubbar();
     },
@@ -12377,6 +12385,237 @@
         <button class="btn btn-secondary" data-modal-close="1">닫기</button>
         ${board ? h`<a class="btn" href="${board.url}" target="_blank" rel="noopener">${icon("external")} 원문 보기</a>` : ""}`,
     });
+  };
+})();
+;
+/* ===== js/views/me.js ===== */
+/* ============================================================
+   SGMS v2 — 내 정보 (프로필 · 설정 · 공간 전환 · 로그아웃)
+   ============================================================
+   좁은 화면(하단 탭바가 뜨는 폭)에서는 왼쪽 사이드바(드로어)를 쓰지 않는다.
+   그래서 사이드바에만 있던 것들 — 프로필 · 알림 설정 · 학생회 모드 전환 ·
+   로그아웃 — 을 하단 탭 「내 정보」에서 모두 열 수 있게 한 화면이다.
+
+   주소
+     #/me           학생 공간의 내 정보
+     #/me/council   학생회 공간의 내 정보(사이드바·하단 탭이 학생회 메뉴로 그려진다)
+   선생님 계정은 어느 주소로 들어와도 선생님 메뉴로 그린다.
+   ============================================================ */
+(function () {
+  const S = (window.SGMS = window.SGMS || {});
+  const U = S.util;
+  const UI = S.ui;
+  const store = S.store;
+  const h = U.html;
+  const icon = S.icon;
+
+  /* 이 기기의 푸시 구독 기록 — 계정 메뉴와 같은 기준(동기로 읽는 localStorage). */
+  function pushOn() {
+    try {
+      return !!localStorage.getItem("sgms.push.sub");
+    } catch (e) {
+      return false;
+    }
+  }
+
+  /* 설정 한 줄 — 아이콘 · 제목 · 설명 · 오른쪽(스위치 또는 화살표)
+     깜박임(스위치)은 줄 전체가 하나의 스위치 역할을 한다 — 줄을 누르면 켜지고 꺼진다. */
+  function row({ ic, title, sub, href, action, arg, end, on, cls = "" }) {
+    const isSwitch = on !== undefined;
+    const inner = h`
+      <span class="me-ic">${icon(ic)}</span>
+      <span class="me-row-main">
+        <span class="me-row-t">${title}</span>
+        ${sub ? h`<span class="me-row-s">${sub}</span>` : ""}
+      </span>
+      <span class="me-row-end">${isSwitch
+        ? h`<span class="switch" aria-hidden="true" aria-checked="${on ? "true" : "false"}"></span>`
+        : end || (href || action ? icon("chevronRight") : "")}</span>`;
+    if (href) return h`<a class="me-row ${cls}" href="${href}">${inner}</a>`;
+    return h`<button type="button" class="me-row ${cls}" data-action="${action}" ${arg ? h`data-arg="${arg}"` : ""}
+      ${isSwitch ? h`role="switch" aria-checked="${on ? "true" : "false"}"` : ""}>${inner}</button>`;
+  }
+  function sectionLabel(text) {
+    return h`<h2 class="me-sec">${text}</h2>`;
+  }
+
+  S.views.me = function () {
+    const me = store.me();
+    const guest = !me;
+    const councilSpace = S.router.current().param === "council";
+    const teacher = store.isTeacher();
+    const council = store.isCouncilMember() && !teacher;
+    const approved = !!me && me.status === "approved";
+    const pending = !!me && me.status === "pending";
+    const rejected = !!me && me.status === "rejected";
+    const dept = me ? store.deptOf(me) : null;
+    const myClass = guest ? "" : store.myClassLabel();
+    const kind = me ? store.roleKind(me) : "";
+    const canInstall = !(S.install && S.install.isStandalone && S.install.isStandalone());
+    const alertsOn = store.messageAlerts();
+    const unread = me ? store.totalUnread() : 0;
+
+    /* ── 프로필 ─────────────────────────────────────────── */
+    const hero = guest
+      ? h`
+        <section class="me-hero is-guest">
+          <span class="me-ava">${icon("user")}</span>
+          <div class="me-hero-main">
+            <div class="me-name">게스트</div>
+            <div class="me-sub">로그인하면 학번·부서·내 기록이 함께 열려요</div>
+          </div>
+          <a class="btn btn-sm" href="#/welcome">로그인</a>
+        </section>`
+      : h`
+        <section class="me-hero">
+          <span class="me-ava">${UI.avatar(me, "avatar-xl")}</span>
+          <div class="me-hero-main">
+            <div class="me-name">
+              ${me.name}
+              ${me.verified && !pending ? U.raw('<span class="verified-mark" title="재학생 인증">✓</span>') : ""}
+            </div>
+            <div class="me-sub">${[
+              myClass,
+              pending ? "재학생 인증 심사 중" : rejected ? "가입 승인되지 않음" : store.roleDisplay(me),
+              dept && !pending && kind !== "student" ? dept.name : "",
+            ].filter(Boolean).join(" · ")}</div>
+            <div class="me-chips">
+              ${approved ? "" : UI.badge(me.status)}
+              ${dept && kind !== "student" ? UI.deptChip(dept) : ""}
+              ${me.studentId ? h`<span class="me-chip">${me.studentId}</span>` : ""}
+            </div>
+          </div>
+        </section>`;
+
+    /* ── 공간 전환 · 심사 안내 ───────────────────────────── */
+    let space = "";
+    if (teacher) {
+      space = "";
+    } else if (pending || rejected) {
+      space = h`
+        <a class="me-space" href="#/pending">
+          <span class="me-ic is-brand">${icon(pending ? "clock" : "lock")}</span>
+          <span class="me-row-main">
+            <span class="me-row-t">${pending ? "재학생 인증을 확인하고 있어요" : "가입이 승인되지 않았어요"}</span>
+            <span class="me-row-s">${pending ? "승인되면 우산 대여·인권 Ask·커뮤니티가 열려요" : "사유를 확인하고 다시 신청할 수 있어요"}</span>
+          </span>
+          <span class="me-row-end">${icon("chevronRight")}</span>
+        </a>`;
+    } else if (council) {
+      space = councilSpace
+        ? h`
+          <a class="me-space" href="#/home">
+            <span class="me-ic is-brand">${icon("arrowLeft")}</span>
+            <span class="me-row-main">
+              <span class="me-row-t">학생 화면으로 돌아가기</span>
+              <span class="me-row-s">급식·시간표·공지처럼 학생 화면을 봐요</span>
+            </span>
+            <span class="me-row-end">${icon("chevronRight")}</span>
+          </a>`
+        : h`
+          <a class="me-space" href="#/council">
+            <span class="me-ic is-brand">${icon("layers")}</span>
+            <span class="me-row-main">
+              <span class="me-row-t">학생회 워크스페이스로 전환</span>
+              <span class="me-row-s">부서 운영·결재·메시지는 학생회 공간에서 열려요</span>
+            </span>
+            <span class="me-row-end">${icon("chevronRight")}</span>
+          </a>`;
+    }
+
+    /* ── 설정 ───────────────────────────────────────────── */
+    const settings = [];
+    if (guest) {
+      settings.push(row({ ic: "key", title: "로그인 · 회원가입", sub: "학번으로 가입하고 재학생 인증을 받아요", href: "#/welcome" }));
+      settings.push(row({ ic: "user", title: "학생 정보 변경", sub: "이 기기에 적어 둔 이름·학번", action: "student-profile" }));
+    } else {
+      settings.push(row({
+        ic: "user", title: "프로필 보기",
+        sub: kind === "student" ? "이름 · 학번 · 권한 확인" : [me.studentId, me.position].filter(Boolean).join(" · "),
+        action: "profile",
+      }));
+      settings.push(row({
+        ic: "bell", title: "앱 안에서 메시지 알림",
+        sub: alertsOn ? "새 메시지가 오면 화면 안에서 알려 줘요" : "화면 안 알림을 꺼 두었어요",
+        action: "toggle-message-alerts",
+        on: alertsOn,
+      }));
+      settings.push(row({
+        ic: "send", title: "실시간 푸시 알림",
+        sub: pushOn() ? "이 기기에서 알림을 받고 있어요" : "공지·답변·벌점 알림을 기기로 받아요",
+        action: "push-settings",
+      }));
+    }
+    if (canInstall) {
+      settings.push(row({ ic: "download", title: "홈 화면에 추가", sub: "앱처럼 열고 알림도 받아요", action: "install-guide" }));
+    }
+    settings.push(row({ ic: "info", title: "서울미술고등학교+ 안내", sub: "화면과 메뉴 사용법", href: "#/guide" }));
+
+    /* ── 학생회 · 선생님 도구 (사이드바에만 있던 것들) ───── */
+    const tools = [];
+    if (council && approved) {
+      const pendingCount = store.reviewQueueCount();
+      if (councilSpace) {
+        tools.push(row({ ic: "archive", title: "아카이브", sub: "지난 문서·기록 모아 보기", href: "#/archive" }));
+        if (store.canApprove()) {
+          tools.push(row({
+            ic: "userPlus", title: "가입 · 인증 승인",
+            sub: pendingCount ? `기다리는 신청 ${pendingCount}건` : "신규·재신청 건 확인",
+            href: "#/admin/approvals",
+            end: pendingCount ? h`<span class="me-count">${pendingCount}</span>` : "",
+          }));
+        }
+        if (store.canViewAll()) {
+          tools.push(row({ ic: "users", title: "구성원 관리", sub: "부서·직책·권한 바꾸기", href: "#/admin/members" }));
+        }
+        tools.push(row({ ic: "checkCircle", title: "결재함", sub: "부서가 올린 문서 확인", href: "#/teacher" }));
+        if (store.canApprove()) {
+          tools.push(row({ ic: "refresh", title: "학년도 · 명렬표", sub: "새 학년도로 넘기기", href: "#/admin/years" }));
+        }
+        const depts = store.canViewAll()
+          ? store.state.departments
+          : [store.dept(me.deptId)].filter(Boolean);
+        depts.forEach((d) => tools.push(row({ ic: d.icon, title: d.name, sub: "부서 화면 열기", href: "#/dept/" + d.id })));
+      } else {
+        tools.push(row({ ic: "layers", title: "학생회 워크스페이스", sub: "부서 운영·결재·메시지", href: "#/council" }));
+      }
+    }
+    if (teacher && approved) {
+      const pendingCount = store.reviewQueueCount();
+      tools.push(row({
+        ic: "userPlus", title: "가입 승인",
+        sub: pendingCount ? `기다리는 신청 ${pendingCount}건` : "신규·재신청 건 확인",
+        href: "#/admin/approvals",
+        end: pendingCount ? h`<span class="me-count">${pendingCount}</span>` : "",
+      }));
+      tools.push(row({ ic: "users", title: "명렬표", sub: "학생 명단 확인", href: "#/admin/roster" }));
+      tools.push(row({ ic: "megaphone", title: "공지사항", sub: "학생회 공지 보기", href: "#/notices" }));
+      tools.push(row({ ic: "vote", title: "학교 투표", sub: "진행 중인 투표", href: "#/votes" }));
+      tools.push(row({ ic: "archive", title: "아카이브", sub: "지난 문서·기록 모아 보기", href: "#/archive" }));
+    }
+
+    return h`
+      <div class="app-screen me-screen">
+        <div class="app-bar">
+          <div class="app-bar-main">
+            <h1 class="app-bar-title">내 정보</h1>
+            <span class="app-bar-sub">${teacher ? "선생님 계정" : councilSpace ? "학생회 계정" : "내 계정과 알림 설정"}</span>
+          </div>
+          ${unread ? h`<a class="pill-ghost" href="#/messages">${icon("chat")} 메시지 ${unread > 99 ? "99+" : unread}</a>` : ""}
+        </div>
+
+        ${hero}
+        ${space}
+
+        ${sectionLabel("설정")}
+        <div class="me-list">${settings}</div>
+
+        ${tools.length ? h`${sectionLabel(teacher ? "선생님 도구" : council ? "학생회 운영" : "바로가기")}<div class="me-list">${tools}</div>` : ""}
+
+        ${guest ? "" : h`
+          <button type="button" class="me-logout" data-action="logout">${icon("logout")} 로그아웃</button>`}
+        <p class="app-foot-note">${icon("info")}<span>서울미술고등학교+ v2 · 알림은 홈 화면에 추가한 앱에서 받을 수 있어요.</span></p>
+      </div>`;
   };
 })();
 ;
@@ -15618,6 +15857,7 @@
       ["chat", "커뮤니티", "이름을 숨기거나 밝혀서 글과 댓글을 남깁니다. 신고하면 인권부가 확인해요. 재학생 인증 후에 열려요."],
       ["umbrella", "우산 대여", "학생회실 앞에서 우산을 빌리고, 반납할 때는 우산꽂이에 꽂은 사진으로 인증합니다. 재학생 인증 후 본인 학번으로만 가능해요."],
       ["file", "내 벌점", "내 선도 기록과 확정된 벌점을 봅니다. 다른 사람 기록은 보이지 않아요."],
+      ["user", "내 정보", "하단 탭 「내 정보」에서 프로필·알림 설정·학생회 모드 전환·로그아웃을 해요."],
     ];
     const teacherRows = [
       ["checkCircle", "결재함", "부서가 올린 기획안·예산안·보고서를 확인하고 승인합니다."],
@@ -19878,7 +20118,6 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
   S.ui.communityWriteCat = S.ui.communityWriteCat || "자유";
   S.ui.archiveFilters = S.ui.archiveFilters || { year: "all", dept: "all", type: "all", q: "" };
   S.ui.memberFilter = S.ui.memberFilter || { q: "", dept: "all", role: "all" };
-  S.ui.drawerOpen = false;
 
   const COUNCIL_ROUTES = ["council", "messages", "archive", "dept", "admin", "teacher"];
   /* 승인된 재학생만 쓰는 화면 — 우산 대여 · 인권 Ask · 커뮤니티(목록·상세) · 학교 투표.
@@ -19889,7 +20128,7 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
   const TITLES = {
     home: "학생 홈", meals: "오늘의 급식", timetable: "시간표", calendar: "학사일정",
     umbrella: "우산 대여", ask: "인권 Ask", community: "커뮤니티", "my-record": "내 벌점", notices: "공지사항",
-    "school-news": "학교 소식", votes: "학교 투표",
+    "school-news": "학교 소식", votes: "학교 투표", me: "내 정보",
     council: "학생회 워크스페이스", messages: "메시지", archive: "아카이브",
     admin: "관리자 콘솔", teacher: "결재함", guide: "서울미술고등학교+ 안내",
     "teacher-home": "선생님 홈", "teacher-morning": "아침선도 벌점", "teacher-lunch": "급식선도",
@@ -20025,6 +20264,7 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
     if (route.name === "umbrella") return S.views.umbrella();
     if (route.name === "ask") return S.views.ask();
     if (route.name === "community") return route.param ? S.views.communityPost(route.param) : S.views.community();
+    if (route.name === "me") return S.views.me();
     if (route.name === "votes") return S.views.votes();
     if (route.name === "pending") return S.views.pendingScreen();
     if (route.name === "my-record") return S.views["my-record"]();
@@ -20064,11 +20304,6 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
       S.app.pendingRefresh = true;
       return;
     }
-
-    /* 모바일 드로어(사이드바)에서 다른 메뉴를 골랐으면 드로어를 닫는다.
-       열어 둔 채로 다음 화면을 그리면 어두운 스크림이 화면을 덮고 메뉴가 그대로 보여
-       “눌러도 안 들어가진다”고 느낀다(새로고침해야 들어가던 원인). */
-    if (S.ui.drawerOpen && !sameRoute) S.ui.drawerOpen = false;
 
     /* 화면(라우트)이 바뀌면 열려 있던 모달은 함께 닫는다 — 공지 상세·편집 창을 열어 둔 채
        다른 화면으로 넘어갔을 때 이전 화면의 창이 그대로 덮여 있던 문제. */
@@ -20205,9 +20440,8 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
        (메시지·알림처럼 데이터가 자주 들어오는 화면에서 통째로 다시 그리며
         로고·헤더까지 깜박이고 스크롤이 튀는 것을 막는다) */
     const tabScreenNow = isAuthScreen ? false : S.shell.isTabScreen(route);
-    /* h`` 는 String 객체를 돌려주므로 값으로 비교한다. 드로어(사이드바) 열림처럼
-       내용 밖 껍데기 상태가 바뀌는 경우도 함께 본다. */
-    const contentStr = String(content) + (S.ui.drawerOpen ? "|drawer" : "|");
+    /* h`` 는 String 객체를 돌려주므로 값으로 비교한다. */
+    const contentStr = String(content);
     if (sameRoute && contentStr === lastContent && tabScreenNow === lastTabScreen) {
       /* 화면을 그리지 않아도 예약된 후처리(모달 열기 등)는 그대로 실행한다. */
       const pending = S.app.afterFns.splice(0);
@@ -20247,7 +20481,7 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
     /* 학생회 공간에서는 워크스페이스 테마(소프트 딥 인디고).
        선생님은 학생회 공간의 화면을 열어도 밝은 선생님 톤을 유지한다
        (선생님 홈 · 아침선도 · 급식선도와 같은 흰 배경). */
-    document.body.classList.toggle("council-mode", COUNCIL_ROUTES.includes(route.name) && !store.isTeacher());
+    document.body.classList.toggle("council-mode", (COUNCIL_ROUTES.includes(route.name) || (route.name === "me" && route.param === "council")) && !store.isTeacher());
 
     /* 학생 홈 — 중요 공지 배너 자동 넘김 (4.5초, 마우스를 올리거나 손가락이 닿으면 멈춤) */
     if (S.ui.heroTimer) {
@@ -20584,8 +20818,7 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
     S.app.refresh();
     UI.toast(decision === "approved" ? "보고서를 승인했어요" : "수정 요청을 보냈어요");
   };
-  A["open-drawer"] = () => { S.ui.drawerOpen = true; S.app.refresh(); };
-  A["close-drawer"] = () => { S.ui.drawerOpen = false; S.app.refresh(); };
+  A["goto-login"] = () => { UI.closeMenu(); S.ui.authStep = "signin"; S.router.go("login"); };
   /* 서브 헤더 “← 뒤로가기” — 이전 화면으로, 기록이 없으면 상위 화면으로 */
   A["nav-back"] = () => {
     const route = S.router.parse();
@@ -25160,18 +25393,6 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
   }
 
   document.addEventListener("click", (e) => {
-    /* 드로어 안 메뉴를 누르면 드로어를 바로 닫는다.
-       이미 그 화면이라 hash가 바뀌지 않는 경우에도 메뉴가 열린 채 남지 않게 다시 그린다. */
-    const drawerLink = e.target.closest?.(".sidebar a[href]");
-    if (drawerLink && S.ui.drawerOpen) {
-      S.ui.drawerOpen = false;
-      const href = drawerLink.getAttribute("href") || "";
-      if (href.charAt(0) === "#" && location.hash === href) {
-        e.preventDefault();
-        S.app.refresh();
-        return;
-      }
-    }
     const actionEl = closestAction(e.target);
     if (actionEl) {
       const name = actionEl.getAttribute("data-action");
@@ -25901,7 +26122,6 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
     if (e.key === "Escape") {
       if (UI.closeModal()) return;
       if (UI.isMenuOpen()) { UI.closeMenu(); return; }
-      if (S.ui.drawerOpen) { S.ui.drawerOpen = false; S.app.refresh(); }
       return;
     }
     if (e.target.id === "msgInput" && e.key === "Enter" && !e.shiftKey) {
