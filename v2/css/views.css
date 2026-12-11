@@ -5291,23 +5291,150 @@ body.council-mode .rec-score.is-pen { color: #ffa8a0; }
 
 .ig-fig { margin-top: 9px; }
 .ig-fig-share { display: flex; align-items: center; gap: 9px; }
+
+/* 예시 그림 — 눌러도 아무 일이 없는 설명용 그림 (2026-12-12)
+   인앱 안내의 도해를 진짜 메뉴로 보고 누르는 일이 있어, 점선 테두리·회색 톤·「예시 그림」 표찰로
+   "그림"임을 한눈에 보이게 했다. 안쪽 그림은 점선 테두리로만 강조하고 채워진 버튼처럼 보이지 않게 한다. */
+.ig-ill {
+  display: block; width: 100%; margin: 0; padding: 8px;
+  border: 1.5px dashed var(--line-strong);
+  border-radius: var(--r-lg);
+  background: var(--surface-2);
+  caret-color: transparent;
+  -webkit-tap-highlight-color: transparent;
+}
+.ig-ill-cap {
+  display: flex; align-items: center; gap: 6px;
+  margin: 0 0 7px;
+  font-size: 10.5px; font-weight: 600; color: var(--gray-40);
+  line-height: 1.4; letter-spacing: -0.01em; word-break: keep-all;
+}
+.ig-ill-tag {
+  flex: none;
+  padding: 1px 7px 2px;
+  border: 1px dashed var(--line-strong);
+  border-radius: var(--r-pill);
+  background: var(--surface);
+  font-size: 9.5px; font-weight: 700; color: var(--gray-40);
+  letter-spacing: 0.01em;
+}
+.ig-ill-foot {
+  margin-top: 7px;
+  font-size: 10.5px; line-height: 1.55; color: var(--gray-40);
+  word-break: keep-all;
+}
+.ig-ill-foot b { color: var(--ink-2); }
+.ig-illwrap { display: flex; flex-direction: column; gap: 9px; }
+.ig-illwrap .ig-fig-list,
+.ig-illwrap .ig-fig-menu,
+.ig-illwrap .ig-fig-dialog { border-style: dashed; background: var(--surface-2); }
+.ig-illwrap .ig-row.is-hi,
+.ig-illwrap .ig-fig-dialog .is-hi { background: var(--brand-50); }
+
+/* 카톡 인앱 브라우저 한 장 — 위 ⋯ 와 아래 □↑ 를 점선으로 표시한다. */
+.ig-kk {
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: var(--surface);
+}
+.ig-kk-top {
+  display: flex; align-items: center; gap: 8px;
+  padding: 7px 9px;
+  border-bottom: 1px solid var(--line-soft);
+  background: var(--surface-3);
+}
+.ig-kk-dots {
+  flex: none;
+  min-width: 24px; height: 20px;
+  display: grid; place-items: center;
+  border-radius: 6px;
+  font-size: 14px; font-weight: 700; line-height: 1;
+  color: var(--gray-40);
+}
+.ig-kk-page { display: flex; flex-direction: column; gap: 5px; padding: 9px 10px; background: var(--surface-2); }
+.ig-kk-page i { display: block; height: 7px; border-radius: 4px; background: var(--line); }
+.ig-kk-page i:nth-child(1) { width: 62%; background: var(--brand-200); }
+.ig-kk-page i:nth-child(2) { width: 84%; }
+.ig-kk-page i:nth-child(3) { width: 45%; }
+.ig-kk-bar {
+  display: flex; align-items: center; justify-content: space-between; gap: 6px;
+  padding: 6px 10px;
+  border-top: 1px solid var(--line-soft);
+  background: var(--surface-3);
+}
+.ig-kk-ic {
+  flex: none; width: 22px; height: 20px;
+  display: grid; place-items: center;
+  font-size: 12px; line-height: 1; color: var(--gray-35);
+}
+.ig-kk-share {
+  flex: none; width: 30px; height: 22px;
+  display: grid; place-items: center;
+  border-radius: 6px;
+  color: var(--gray-40);
+}
+.ig-kk-share svg { width: 15px; height: 15px; }
+.ig-kk-text {
+  flex: none;
+  min-width: 20px; height: 20px;
+  display: grid; place-items: center;
+  font-size: 11px; font-weight: 700; color: var(--gray-40);
+}
+.ig-kk-slot { display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.ig-kk-tag {
+  font-size: 8.5px; font-weight: 700; line-height: 1.2;
+  color: var(--brand-700); letter-spacing: -0.01em;
+}
+.ig-kk-dots.is-hit, .ig-kk-share.is-hit {
+  border: 1px dashed var(--brand-400);
+  background: var(--brand-50);
+  color: var(--brand-700);
+}
+
+/* 인앱 → Safari로 나가는 길 — 기기별로 한 줄씩 */
+.ig-ways { display: flex; flex-direction: column; gap: 7px; }
+.ig-way {
+  padding: 9px 11px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--surface);
+}
+.ig-way-tag {
+  display: inline-block;
+  margin-bottom: 4px;
+  padding: 2px 8px;
+  border-radius: var(--r-pill);
+  background: var(--brand-100); color: var(--brand-700);
+  font-size: 10px; font-weight: 700; letter-spacing: -0.01em;
+}
+.ig-way-b {
+  display: block;
+  font-size: 11.8px; line-height: 1.62; color: var(--gray-70);
+  word-break: keep-all;
+}
+.ig-way-b b { color: var(--ink-2); font-weight: 700; }
+/* 누를 버튼 글자를 그대로 보여 주는 칱 — 키캁 모양 */
+.ig-key {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-width: 19px; height: 18px; padding: 0 5px;
+  border: 1px solid var(--line-strong); border-radius: 5px;
+  background: var(--surface-3); color: var(--ink) !important;
+  font-size: 11.5px; line-height: 1; vertical-align: -2px;
+}
+
 .ig-share-hi {
   width: 38px; height: 38px; flex: none;
   display: grid; place-items: center;
-  border: 1.5px solid var(--brand-400);
+  border: 1.5px dashed var(--brand-400);
   border-radius: 11px;
   background: var(--surface); color: var(--brand-700);
-  box-shadow: 0 0 0 3px var(--brand-100);
-  animation: ig-pulse 2.4s ease-in-out infinite;
 }
 .ig-share-hi svg { width: 19px; height: 19px; }
 .ig-share-cap {
-  font-size: 10.5px; font-weight: 700; color: var(--brand-700);
-  padding: 3px 9px; border-radius: var(--r-pill); background: var(--brand-100);
-}
-@keyframes ig-pulse {
-  0%, 100% { box-shadow: 0 0 0 3px var(--brand-100); }
-  50% { box-shadow: 0 0 0 7px rgba(50, 56, 122, 0.07); }
+  font-size: 10.5px; font-weight: 600; color: var(--gray-70);
+  padding: 2px 9px; border-radius: var(--r-pill);
+  border: 1px dashed var(--line-strong); background: var(--surface);
 }
 
 .ig-fig-list, .ig-fig-menu {
@@ -5367,14 +5494,14 @@ body.council-mode .rec-score.is-pen { color: #ffa8a0; }
 .ig-note { font-size: 11px; color: var(--gray-40); line-height: 1.6; word-break: keep-all; }
 .ig-note b { color: var(--ink-2); }
 .ig-cta .btn { min-height: 46px; font-size: 13.5px; }
+/* 안내를 열면 첫 버튼으로 포커스가 가므로, 기본 포커스 링 대신 한 줄짜리 링으로 둔다. */
+.ig-cta .btn:focus-visible { outline: 2px solid var(--brand-400); outline-offset: 2px; }
 
-@media (prefers-reduced-motion: reduce) {
-  .ig-share-hi { animation: none; }
-}
 @media (max-width: 420px) {
   .ig-lead { padding: 12px; }
   .ig-steps > li { padding: 11px 12px 12px; }
   .ig-step-t { font-size: 12px; }
+  .ig-ill { padding: 7px; }
 }
 
 /* 회원가입 약관 카드 안의 「푸시 알림 받기」 행 — 약관 행과 같은 틀을 그대로 쓴다. */

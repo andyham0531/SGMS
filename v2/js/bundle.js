@@ -8757,7 +8757,10 @@
    · 브라우저로 처음 들어온 기기에는 안내 모달을 한 번 띄우되, [웹으로 먼저 둘러보기]로
      언제든 닫고 급식·시간표를 그대로 쓸 수 있다(강제 차단 없음 · 다시 띄우지 않음).
    · 환경별 분기
-       ① 카톡·인스타·네이버·페이스북·라인 인앱 브라우저 → ⋯ → Safari(기본 브라우저)로 열기
+       ① 카톡·인스타·네이버·페이스북·라인 인앱 브라우저 → 아래 ⋯ 또는 □↑ → Safari로 열기
+          · 아이폰 카톡: 맨 아래 오른쪽 ⋯ → 다른 브라우저로 열기 / Safari로 열기
+          · 아이패드 카톡: 맨 아래 오른쪽 두 번째 □↑ → Safari로 열기
+          · 못 찾겠으면 [📋 앱 주소 복사하기] → Safari 주소창에 붙여넣기
        ② iOS Safari → 공유(□↑) → 홈 화면에 추가 → 추가 3단계 도해
        ③ Android·PC 크롬·엣지(beforeinstallprompt) → [바로 앱 설치하기] 원클릭
           (설치 프롬프트가 없는 브라우저는 메뉴 한 줄 안내)
@@ -8851,17 +8854,30 @@
     }
   }
 
-  /* ── 도해 ─────────────────────────────────────────────── */
+  /* ── 도해 ───────────────────────────────────────────────
+     예시 그림은 눌러도 아무 일이 없는 설명용 그림이다(2026-12-12 제보: 인앱 안내 도해를
+     진짜 메뉴로 보고 눌렀는데 아무것도 안 열려 "버튼이 하나도 안 눌린다"고 느꼈다).
+     그래서 ①점선 테두리 + 회색 톤 + 「예시 그림」 표찰 ②누르면 설명 토스트를 둔다. */
+  function illWrap(inner, foot) {
+    return `<div class="ig-ill" data-action="install-ill-tap">
+      <div class="ig-ill-cap"><span class="ig-ill-tag">예시 그림</span>눌러도 열리지 않아요</div>
+      ${inner}
+      ${foot ? `<div class="ig-ill-foot">${foot}</div>` : ""}
+    </div>`;
+  }
+
   function iosStepsHtml() {
-    return `<ol class="ig-steps">
+    return `<div class="ig-illwrap">
+      <div class="ig-ill-cap"><span class="ig-ill-tag">예시 그림</span>아래 그림은 실제 화면을 그린 예시예요 · 눌러도 반응하지 않아요</div>
+      <ol class="ig-steps">
       <li>
         <span class="ig-n">1</span>
         <div class="ig-step">
           <div class="ig-step-t">화면 아래(또는 위)의 <b>공유 버튼</b>을 눌러요</div>
-          <div class="ig-step-s">네모 위로 화살표가 뚫린 모양이에요.</div>
+          <div class="ig-step-s">네모 위로 화살표가 뚫린 모양(<b>□↑</b>)이에요.</div>
           <div class="ig-fig ig-fig-share">
             <span class="ig-share-hi">${ic("upload")}</span>
-            <span class="ig-share-cap">공유</span>
+            <span class="ig-share-cap">공유 버튼</span>
           </div>
         </div>
       </li>
@@ -8885,7 +8901,52 @@
           <div class="ig-fig ig-fig-dialog"><span>취소</span><b class="is-hi">추가</b></div>
         </div>
       </li>
-    </ol>`;
+      </ol>
+    </div>`;
+  }
+
+  /* 카톡 인앱 브라우저 한 장 — 맨 아래 오른쪽 ⋯(아이폰)와 오른쪽 두 번째 □↑(아이패드)를 함께 그린다. */
+  function inappMockHtml() {
+    return `<div class="ig-kk" aria-hidden="true">
+      <div class="ig-kk-top">
+        <span class="ig-url">andyham0531.github.io/SGMS/v2</span>
+        <span class="ig-kk-text">가</span>
+      </div>
+      <div class="ig-kk-page"><i></i><i></i><i></i></div>
+      <div class="ig-kk-bar">
+        <span class="ig-kk-ic">‹</span>
+        <span class="ig-kk-ic">›</span>
+        <span class="ig-kk-ic">↻</span>
+        <span class="ig-kk-slot">
+          <span class="ig-kk-share is-hit">${ic("upload")}</span>
+          <span class="ig-kk-tag">아이패드</span>
+        </span>
+        <span class="ig-kk-slot">
+          <span class="ig-kk-dots is-hit">⋯</span>
+          <span class="ig-kk-tag">아이폰</span>
+        </span>
+      </div>
+    </div>`;
+  }
+
+  /* 인앱 브라우저에서 Safari로 나가는 세 가지 길 — 기기마다 버튼 자리가 달라서
+     "오른쪽 위(또는 아래) ⋯" 처럼 둘 다 되는 것처럼 쓰면 아무도 못 찾는다(2026-12-12 제보).
+     기기 이름을 붙여 한 줄씩, 누를 버튼 이름까지 그대로 적는다. */
+  function waysHtml() {
+    return `<div class="ig-ways">
+      <div class="ig-way">
+        <span class="ig-way-tag">아이폰 카톡</span>
+        <span class="ig-way-b">화면 <b>맨 아래 오른쪽</b>의 <b class="ig-key">⋯</b>(점 세 개)를 눌러요 → <b>다른 브라우저로 열기</b> 또는 <b>Safari로 열기</b></span>
+      </div>
+      <div class="ig-way">
+        <span class="ig-way-tag">아이패드 카톡</span>
+        <span class="ig-way-b">화면 <b>맨 아래 오른쪽 두 번째</b>의 <b class="ig-key">□↑</b>(공유 버튼)를 눌러요 → <b>Safari로 열기</b></span>
+      </div>
+      <div class="ig-way">
+        <span class="ig-way-tag">못 찾겠으면</span>
+        <span class="ig-way-b">아래 <b>[📋 앱 주소 복사하기]</b>를 누르고 <b>Safari 앱</b>을 직접 열어 주소창에 붙여넣어요. 그다음 Safari에서 <b class="ig-key">□↑</b> → <b>홈 화면에 추가</b>를 고르면 끝이에요.</span>
+      </div>
+    </div>`;
   }
 
   function menuMockHtml(items) {
@@ -8925,15 +8986,17 @@
       const name = inApp() || "카톡·인스타";
       return `<div class="ig-body">
         ${leadHtml("alert", name + " 안에서는 홈 화면 추가가 안 돼요",
-          `오른쪽 위(또는 아래) <b>⋯</b> → <b>Safari</b>(또는 기본 브라우저)로 열기를 먼저 눌러 주세요!`)}
-        ${menuMockHtml([
-          ["external", "Safari로 열기", true],
-          ["copy", "링크 복사", false],
-          ["refresh", "새로고침", false],
-        ])}
+          `카톡에는 <b>홈 화면에 추가</b>가 없어요. <b>Safari로 옮긴 뒤</b> 추가해야 해요.`)}
+        ${illWrap(inappMockHtml(),
+          `맨 아래 오른쪽 <b>⋯</b>(아이폰)나 오른쪽 두 번째 <b>□↑</b>(아이패드)를 누르면 <b>Safari로 열기</b>가 나와요. 카톡 버전에 따라 오른쪽 끝이 <b>⋯</b> 대신 <b>□↑</b>일 수 있어요.`)}
+        ${waysHtml()}
+        <div class="ig-cta">
+          <button type="button" class="btn btn-block btn-lg" data-action="install-copy-url">📋 앱 주소 복사하기</button>
+        </div>
+        <p class="ig-note">복사한 주소를 <b>Safari 주소창</b>에 붙여넣으면 바로 열려요.</p>
         ${isIos()
-          ? `<p class="ig-note">Safari로 옮긴 뒤 아래 순서대로 하면 10초면 끝나요.</p>${iosStepsHtml()}`
-          : `<p class="ig-note">브라우저로 옮긴 뒤 오른쪽 위 메뉴에서 <b>앱 설치</b>(또는 <b>홈 화면에 추가</b>)를 골라 주세요.</p>`}
+          ? `<p class="ig-note">Safari로 옮긴 뒤에는 아래 3단계만 하면 돼요.</p>${iosStepsHtml()}`
+          : `<p class="ig-note">안드로이드 카톡은 오른쪽 위 <b>⋮</b> → <b>다른 브라우저로 열기</b>예요. 브라우저로 옮긴 뒤 메뉴에서 <b>앱 설치</b>(또는 <b>홈 화면에 추가</b>)를 골라 주세요.</p>`}
       </div>`;
     }
 
@@ -8963,11 +9026,11 @@
         isAndroid()
           ? "오른쪽 위 <b>⋮</b> → <b>앱 설치</b> 또는 <b>홈 화면에 추가</b>를 누르면 끝나요."
           : "오른쪽 위 <b>⋮</b>(또는 <b>⋯</b>) → <b>앱 설치</b> 또는 <b>홈 화면에 추가</b>를 누르면 끝나요.")}
-      ${menuMockHtml([
+      ${illWrap(menuMockHtml([
         ["star", "즐겨찾기", false],
         ["download", "앱 설치 · 홈 화면에 추가", true],
         ["refresh", "새로고침", false],
-      ])}
+      ]), "실제 브라우저 메뉴에서 <b>앱 설치 · 홈 화면에 추가</b>를 누르면 돼요.")}
       <p class="ig-note">메뉴에 <b>앱 설치</b>가 보이지 않으면 크롬·엣지 최신 버전에서 열어 주세요.</p>
     </div>`;
   }
@@ -8980,7 +9043,9 @@
   }
 
   function descOf(reason) {
-    if (platform() === "installed") return "이미 앱으로 열고 있어요.";
+    const p = platform();
+    if (p === "installed") return "이미 앱으로 열고 있어요.";
+    if (p === "inapp") return "카톡 안에서는 바로 안 돼요 · Safari로 옮기면 10초면 끝나요.";
     if (reason === "push") return "1분이면 끝나요 · 추가한 앱에서 알림을 켤 수 있어요.";
     return "10초면 끝나요 · 주소창 없이 열리고 알림도 받아요.";
   }
@@ -8988,8 +9053,12 @@
   function renderPanel() {
     if (!entry || !entry.wrap || !document.body.contains(entry.wrap)) return;
     const box = entry.wrap.querySelector(".ig-body");
-    if (!box) return;
-    box.outerHTML = bodyHtml();   /* .ig-body 가 최상위라 통째로 바꾼다 */
+    if (box) box.outerHTML = bodyHtml();   /* .ig-body 가 최상위라 통째로 바꾼다 */
+    /* 제목·설명도 환경에 맞춰 다시 적는다(처음엔 인앱이었는데 설치 프롬프트가 늦게 오는 경우 등). */
+    const t = entry.wrap.querySelector(".modal-title");
+    if (t) t.textContent = titleOf(entry.reason);
+    const d = entry.wrap.querySelector(".modal-desc");
+    if (d) d.textContent = descOf(entry.reason);
   }
 
   function openGuide(opts = {}) {
@@ -9007,7 +9076,14 @@
       footer: `<button type="button" class="btn btn-secondary btn-block" data-modal-close="1">${
         first ? "웹으로 먼저 둘러보기" : "닫기"
       }</button>`,
+      /* 본문 첫 버튼(앱 주소 복사)으로 포커스가 가면 브라우저가 그 자리까지 스크롤해
+         안내가 중간부터 열린다 — 처음에 보여 줄 것은 제목·안내 첫 줄이므로 위로 돌린다. */
+      onMount(wrap) {
+        const body = wrap.querySelector(".modal-body");
+        if (body) body.scrollTop = 0;
+      },
     });
+    entry.reason = reason;
     /* 어떤 방식으로 닫아도(스크림·X·버튼) '봤음'으로 남겨 다시 띄우지 않는다. */
     entry.onClose = () => {
       markDismissed();
@@ -9018,6 +9094,54 @@
 
   function closeGuide() {
     if (entry && entry.close) entry.close();
+  }
+
+  /* ── 주소 복사 ─────────────────────────────────────────
+     공유 버튼을 못 찾아 막힌 사람의 마지막 길 — 복사한 주소를 Safari 주소창에 붙여넣으면 된다.
+     카톡 웹뷰처럼 navigator.clipboard 가 없는 곳을 위해 textarea + execCommand 로 한 번 더 시도한다. */
+  function appUrl() {
+    const href = String((window.location && window.location.href) || "").split("#")[0];
+    return href || "https://andyham0531.github.io/SGMS/v2/";
+  }
+
+  function legacyCopy(text) {
+    return new Promise((resolve, reject) => {
+      try {
+        const ta = document.createElement("textarea");
+        ta.value = text;
+        ta.setAttribute("readonly", "");
+        ta.style.position = "fixed";
+        ta.style.top = "-1000px";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.select();
+        ta.setSelectionRange(0, text.length);
+        const ok = document.execCommand("copy");
+        ta.remove();
+        ok ? resolve() : reject(new Error("copy-failed"));
+      } catch (e) {
+        reject(e);
+      }
+    });
+  }
+
+  function writeClipboard(text) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      return navigator.clipboard.writeText(text).catch(() => legacyCopy(text));
+    }
+    return legacyCopy(text);
+  }
+
+  async function copyUrl() {
+    const url = appUrl();
+    try {
+      await writeClipboard(url);
+      UI.toast("주소를 복사했어요! Safari 주소창에 붙여넣어 주세요");
+      return { ok: true, url };
+    } catch (e) {
+      UI.toast("주소를 복사하지 못했어요 · 주소창에 " + url.replace(/^https?:\/\//, "") + " 를 입력해 주세요", "warn");
+      return { ok: false, url };
+    }
   }
 
   /* ── 원클릭 설치 ───────────────────────────────────────── */
@@ -9089,6 +9213,8 @@
     openGuide,
     closeGuide,
     run,
+    copyUrl,
+    appUrl,
     maybeFirstVisit,
     dismissed,
     markDismissed,
@@ -21727,6 +21853,14 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
   };
   A["install-run"] = () => {
     if (S.install) S.install.run();
+  };
+  /* 공유 버튼을 못 찾는 사람을 위한 실제 동작 — 주소를 복사해 Safari 주소창에 붙여넣게 한다. */
+  A["install-copy-url"] = () => {
+    if (S.install && S.install.copyUrl) S.install.copyUrl();
+  };
+  /* 안내 도해(예시 그림)를 눌렀을 때 — 아무 반응이 없으면 "버튼이 고장 났다"로 읽히므로 설명을 준다. */
+  A["install-ill-tap"] = () => {
+    UI.toast("이건 예시 그림이에요 · 실제 화면의 공유(□↑) 버튼을 눌러 주세요", "warn");
   };
   A["verify-view"] = (arg) => S.views.verificationModal(arg);
   A["verify-approve"] = (arg) => {

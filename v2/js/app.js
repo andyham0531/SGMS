@@ -1630,6 +1630,14 @@
   A["install-run"] = () => {
     if (S.install) S.install.run();
   };
+  /* 공유 버튼을 못 찾는 사람을 위한 실제 동작 — 주소를 복사해 Safari 주소창에 붙여넣게 한다. */
+  A["install-copy-url"] = () => {
+    if (S.install && S.install.copyUrl) S.install.copyUrl();
+  };
+  /* 안내 도해(예시 그림)를 눌렀을 때 — 아무 반응이 없으면 "버튼이 고장 났다"로 읽히므로 설명을 준다. */
+  A["install-ill-tap"] = () => {
+    UI.toast("이건 예시 그림이에요 · 실제 화면의 공유(□↑) 버튼을 눌러 주세요", "warn");
+  };
   A["verify-view"] = (arg) => S.views.verificationModal(arg);
   A["verify-approve"] = (arg) => {
     const target = store.user(arg);
