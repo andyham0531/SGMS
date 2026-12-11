@@ -3208,6 +3208,10 @@
 
   /* ── 시간표 학급 선택 (이 기기에만 저장) ───────────────── */
   const TT_KEY = "smhs-plus.tt-class";
+  /* 학생이 친구 반 시간표를 볼 때만 쓰는 임시 선택 — 저장하지 않는다.
+     화면을 나갔다 다시 들어오거나 새로고침하면 지워져 본인 학번의 학급으로 돌아온다.
+     (비로그인·선생님처럼 학번이 없는 계정은 예전처럼 TT_KEY에 남긴다.) */
+  let ttPickSession = null;
   /* 우리 학교는 학년마다 1~5반까지다 — 저장된 선택값도 이 범위만 받는다. */
   const CLASS_LIMITS = { grades: [1, 2, 3], classes: [1, 2, 3, 4, 5] };
 
@@ -5999,17 +6003,35 @@
       const mine = U.parseStudentId(me.studentId);
       return mine ? { grade: mine.grade, cls: mine.cls } : null;
     },
-    /* 시간표에 보여 줄 학급 — ① 내가(같은 학번으로) 고른 학급 ② 내 학번의 학급 ③ 1학년 1반.
-       학번이 바뀌었거나 다른 학생이 로그인했으면 ①은 버린다(이전 학년으로 고정되던 문제). */
+    /* 시간표에 보여 줄 학급 — ① 이 화면에서 잠깐 고른 학급 ② 내 학번의 학급 ③ 1학년 1반.
+       학생에게 ①은 저장되지 않는다. 시간표 화면은 들어올 때마다 본인 학번의 학급
+       (20328 → 2학년 3반)으로 열리고, 친구 반을 골라 본 것은 그 화면에서만 유효하다.
+       학번이 없는 계정(비로그인·선생님)은 예전처럼 이 기기에 남긴 선택을 쓴다. */
     timetablePref() {
       const mine = this.timetableMine();
+      if (mine) return this.timetablePick() || mine;
       const saved = readTtPref();
-      if (saved) {
-        const guest = !mine;
-        const owner = String(saved.studentId || "");
-        if (guest || owner === this.myStudentId()) return { grade: saved.grade, cls: saved.cls };
+      if (saved) return { grade: saved.grade, cls: saved.cls };
+      return { grade: 1, cls: 1 };
+    },
+    /* 이 화면에서 잠깐 고른 학급(친구 반 조회) — 없으면 null.
+       학번이 바뀌었거나 다른 학생이 로그인했으면 버린다. */
+    timetablePick() {
+      const mine = this.timetableMine();
+      if (!mine || !ttPickSession) return null;
+      if (ttPickSession.studentId !== this.myStudentId()) {
+        ttPickSession = null;
+        return null;
       }
-      return mine || { grade: 1, cls: 1 };
+      if (ttPickSession.grade === mine.grade && ttPickSession.cls === mine.cls) return null;
+      return { grade: ttPickSession.grade, cls: ttPickSession.cls };
+    },
+    /* 내 반으로 — 잠깐 고른 학급을 버리고 본인 학번의 학급으로 돌아간다 */
+    clearTimetablePick() {
+      ttPickSession = null;
+    },
+    isPickingOtherClass() {
+      return !!this.timetablePick();
     },
     isDemoTimetable() {
       const p = this.timetablePref();
@@ -6020,6 +6042,14 @@
       const g = Number(grade);
       const c = Number(cls);
       if (!CLASS_LIMITS.grades.includes(g) || !CLASS_LIMITS.classes.includes(c)) return null;
+      /* 학생 — 저장하지 않고 이 화면에서만 바뀐다(나갔다 들어오면 다시 내 반). */
+      const mine = this.timetableMine();
+      if (mine) {
+        ttPickSession = g === mine.grade && c === mine.cls
+          ? null
+          : { grade: g, cls: c, studentId: this.myStudentId() };
+        return { grade: g, cls: c };
+      }
       try {
         localStorage.setItem(TT_KEY, JSON.stringify({ grade: g, cls: c, studentId: this.myStudentId() }));
       } catch (e) {
@@ -11092,6 +11122,10 @@
     /* 지금 자료가 고른 학급 것인지 — 아니면 동기화가 끝날 때까지 기다린다 */
     const loaded = days.length > 0 && store.isDemoTimetable();
     const prefLabel = store.classLabel(pref);
+    /* 본인 학번의 학급 — 친구 반을 보고 있으면 ‘내 반으로’를 띄운다 */
+    const mine = store.timetableMine();
+    const mineLabel = mine ? store.classLabel(mine) : "";
+    const pickingOther = !!mine && (pref.grade !== mine.grade || pref.cls !== mine.cls);
     /* 이 학급 시간표를 한 번 확인한 결과 — 자료가 비었는지, 못 가져왔는지에 따라
        화면을 끝낸다(계속 “불러오는 중”에 머물지 않게). */
     const syncInfo = store.state.ttSync || {};
@@ -11127,7 +11161,10 @@
             <div class="tt-pick-group"><span class="tp-label">학년</span><div class="num-pills">${gradePills}</div></div>
             <div class="tt-pick-group"><span class="tp-label">반</span><div class="num-pills">${classPills}</div></div>
           </div>
-          <button class="sync-btn" data-action="tt-sync">${icon("refresh")} 새로 고침</button>
+          <div class="tt-actions">
+            ${pickingOther ? h`<button class="tt-mine-btn" data-action="tt-mine" title="내 학번(${mineLabel}) 시간표로 돌아가기">${icon("user")} 내 반으로</button>` : ""}
+            <button class="sync-btn" data-action="tt-sync">${icon("refresh")} 새로 고침</button>
+          </div>
         </div>
 
         ${loaded ? h`
@@ -19669,6 +19706,9 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
     if (!sameRoute && route.name === "calendar") {
       S.ui.calCategory = "전체";
     }
+    /* 시간표는 들어올 때마다 본인 학번의 학급(20328 → 2학년 3반)으로 연다.
+       친구 반을 골라 본 것은 그 화면에서만 유효한 임시 조회다(저장하지 않는다). */
+    if (!sameRoute && route.name === "timetable") store.clearTimetablePick();
     /* 투표도 들어올 때마다 기본 탭(학생 진행 중 · 관리자 전체)으로 연다 */
     if (!sameRoute && route.name === "votes") S.ui.voteTab = "";
 
@@ -23417,6 +23457,13 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
     store.setTimetablePref(pref.grade, arg);
     S.app.refresh();
     if (S.neis) S.neis.syncTimetable(pref.grade, Number(arg), { silent: true });
+  };
+  /* 내 반으로 — 친구 반을 보다가 본인 학번의 학급(예: 2학년 3반)으로 돌아온다.
+     임시로 고른 학급을 버리고 그 학급 시간표를 다시 한 번 확인한다. */
+  A["tt-mine"] = () => {
+    store.clearTimetablePick();
+    ttSyncKey = null;
+    S.app.refresh();
   };
   /* ── 학교 소식 ─────────────────────────────────────────── */
   A["school-news-view"] = (arg) => S.views.schoolNewsModal(arg);

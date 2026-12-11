@@ -45,6 +45,10 @@
 
   /* ── 시간표 학급 선택 (이 기기에만 저장) ───────────────── */
   const TT_KEY = "smhs-plus.tt-class";
+  /* 학생이 친구 반 시간표를 볼 때만 쓰는 임시 선택 — 저장하지 않는다.
+     화면을 나갔다 다시 들어오거나 새로고침하면 지워져 본인 학번의 학급으로 돌아온다.
+     (비로그인·선생님처럼 학번이 없는 계정은 예전처럼 TT_KEY에 남긴다.) */
+  let ttPickSession = null;
   /* 우리 학교는 학년마다 1~5반까지다 — 저장된 선택값도 이 범위만 받는다. */
   const CLASS_LIMITS = { grades: [1, 2, 3], classes: [1, 2, 3, 4, 5] };
 
@@ -2836,17 +2840,35 @@
       const mine = U.parseStudentId(me.studentId);
       return mine ? { grade: mine.grade, cls: mine.cls } : null;
     },
-    /* 시간표에 보여 줄 학급 — ① 내가(같은 학번으로) 고른 학급 ② 내 학번의 학급 ③ 1학년 1반.
-       학번이 바뀌었거나 다른 학생이 로그인했으면 ①은 버린다(이전 학년으로 고정되던 문제). */
+    /* 시간표에 보여 줄 학급 — ① 이 화면에서 잠깐 고른 학급 ② 내 학번의 학급 ③ 1학년 1반.
+       학생에게 ①은 저장되지 않는다. 시간표 화면은 들어올 때마다 본인 학번의 학급
+       (20328 → 2학년 3반)으로 열리고, 친구 반을 골라 본 것은 그 화면에서만 유효하다.
+       학번이 없는 계정(비로그인·선생님)은 예전처럼 이 기기에 남긴 선택을 쓴다. */
     timetablePref() {
       const mine = this.timetableMine();
+      if (mine) return this.timetablePick() || mine;
       const saved = readTtPref();
-      if (saved) {
-        const guest = !mine;
-        const owner = String(saved.studentId || "");
-        if (guest || owner === this.myStudentId()) return { grade: saved.grade, cls: saved.cls };
+      if (saved) return { grade: saved.grade, cls: saved.cls };
+      return { grade: 1, cls: 1 };
+    },
+    /* 이 화면에서 잠깐 고른 학급(친구 반 조회) — 없으면 null.
+       학번이 바뀌었거나 다른 학생이 로그인했으면 버린다. */
+    timetablePick() {
+      const mine = this.timetableMine();
+      if (!mine || !ttPickSession) return null;
+      if (ttPickSession.studentId !== this.myStudentId()) {
+        ttPickSession = null;
+        return null;
       }
-      return mine || { grade: 1, cls: 1 };
+      if (ttPickSession.grade === mine.grade && ttPickSession.cls === mine.cls) return null;
+      return { grade: ttPickSession.grade, cls: ttPickSession.cls };
+    },
+    /* 내 반으로 — 잠깐 고른 학급을 버리고 본인 학번의 학급으로 돌아간다 */
+    clearTimetablePick() {
+      ttPickSession = null;
+    },
+    isPickingOtherClass() {
+      return !!this.timetablePick();
     },
     isDemoTimetable() {
       const p = this.timetablePref();
@@ -2857,6 +2879,14 @@
       const g = Number(grade);
       const c = Number(cls);
       if (!CLASS_LIMITS.grades.includes(g) || !CLASS_LIMITS.classes.includes(c)) return null;
+      /* 학생 — 저장하지 않고 이 화면에서만 바뀐다(나갔다 들어오면 다시 내 반). */
+      const mine = this.timetableMine();
+      if (mine) {
+        ttPickSession = g === mine.grade && c === mine.cls
+          ? null
+          : { grade: g, cls: c, studentId: this.myStudentId() };
+        return { grade: g, cls: c };
+      }
       try {
         localStorage.setItem(TT_KEY, JSON.stringify({ grade: g, cls: c, studentId: this.myStudentId() }));
       } catch (e) {

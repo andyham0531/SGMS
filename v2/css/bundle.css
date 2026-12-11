@@ -7460,6 +7460,18 @@ body.council-mode .rec-score.is-pen { color: #ffa8a0; }
 }
 .sync-btn:hover { background: var(--brand-800); }
 .sync-btn svg { width: 14px; height: 14px; }
+/* 친구 반을 보다가 내 학번의 학급으로 돌아오는 버튼 — 선택기 옆에 조용하게 둔다 */
+.tt-actions { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+.tt-mine-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  height: 36px; padding: 0 14px;
+  border-radius: var(--r-pill);
+  border: 1px solid var(--brand-300);
+  background: var(--brand-100); color: var(--brand-700);
+  font-size: 12.5px; font-weight: 700; white-space: nowrap;
+}
+.tt-mine-btn:hover { border-color: var(--brand-500); }
+.tt-mine-btn svg { width: 14px; height: 14px; }
 
 .ttg-card {
   padding: 12px 10px 14px;
@@ -7527,7 +7539,9 @@ body.council-mode .rec-score.is-pen { color: #ffa8a0; }
   box-shadow: inset 0 0 0 1px var(--brand-700);
 }
 @media (max-width: 640px) {
-  .sync-btn { flex: 1 1 100%; margin-left: 0; height: 40px; }
+  .tt-actions { flex: 1 1 100%; margin-left: 0; }
+  .tt-mine-btn { flex: 0 0 auto; height: 40px; }
+  .sync-btn { flex: 1 1 auto; margin-left: 0; height: 40px; }
 }
 @media (max-width: 420px) {
   .ttg-head, .ttg-row { grid-template-columns: 24px repeat(5, minmax(0, 1fr)); gap: 4px; }
