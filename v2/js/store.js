@@ -922,8 +922,19 @@
     event(id) {
       return (state.events || []).find((e) => e.id === id) || null;
     },
-    /* 학사일정 — 학교가 정한 기본 일정(읽기 전용). 학생회 일정의 바탕 레이어. */
+    /* 학사일정 — 학교가 정한 기본 일정(읽기 전용). 학생회 일정의 바탕 레이어.
+       나이스가 하루마다 내려 주는 「토요휴업일」「방학중」은 일정이 아니라
+       “오늘은 쉬는 날”이라는 반복 표시라 화면에 울리지 않는다(일반 요일로 보인다).
+       화면을 그리는 모든 곳이 이 함수를 거치므로, 나이스에서만이 아니라 예전에
+       Firestore·기기에 들어가 있던 같은 이름도 함께 걸러진다.
+       (급식선도처럼 “쉬는 날” 정보가 필요한 곳은 schoolScheduleRaw를 쓴다.) */
     schoolSchedule() {
+      const all = Array.isArray(state.schoolSchedule) ? state.schoolSchedule : [];
+      const noisy = S.neis && S.neis.isNoiseEventName;
+      return noisy ? all.filter((e) => !noisy(e && e.title)) : all;
+    },
+    /* 걸러 내기 전 원본 — 학사일정 동기화·급식선도 판정용 */
+    schoolScheduleRaw() {
       return Array.isArray(state.schoolSchedule) ? state.schoolSchedule : [];
     },
     schoolEventsOn(dateKey) {

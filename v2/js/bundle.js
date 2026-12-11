@@ -4085,8 +4085,19 @@
     event(id) {
       return (state.events || []).find((e) => e.id === id) || null;
     },
-    /* 학사일정 — 학교가 정한 기본 일정(읽기 전용). 학생회 일정의 바탕 레이어. */
+    /* 학사일정 — 학교가 정한 기본 일정(읽기 전용). 학생회 일정의 바탕 레이어.
+       나이스가 하루마다 내려 주는 「토요휴업일」「방학중」은 일정이 아니라
+       “오늘은 쉬는 날”이라는 반복 표시라 화면에 울리지 않는다(일반 요일로 보인다).
+       화면을 그리는 모든 곳이 이 함수를 거치므로, 나이스에서만이 아니라 예전에
+       Firestore·기기에 들어가 있던 같은 이름도 함께 걸러진다.
+       (급식선도처럼 “쉬는 날” 정보가 필요한 곳은 schoolScheduleRaw를 쓴다.) */
     schoolSchedule() {
+      const all = Array.isArray(state.schoolSchedule) ? state.schoolSchedule : [];
+      const noisy = S.neis && S.neis.isNoiseEventName;
+      return noisy ? all.filter((e) => !noisy(e && e.title)) : all;
+    },
+    /* 걸러 내기 전 원본 — 학사일정 동기화·급식선도 판정용 */
+    schoolScheduleRaw() {
       return Array.isArray(state.schoolSchedule) ? state.schoolSchedule : [];
     },
     schoolEventsOn(dateKey) {
@@ -6368,9 +6379,10 @@
     homepage: "https://seoul-art.sen.hs.kr/",
   };
 
-  /* v5 — v4는 교시에 과목 하나만 담는 모양이라, 분반 두 과목을 함께 담는
-     지금 모양으로 바꾸면서 올렸다. (v4는 인증키 적용 전 5교시짜리 캐시를 버린 것.) */
-  const CACHE_PREFIX = "sgms.neis.v5.";
+  /* v6 — 학사일정에서 「토요휴업일」·「방학중」을 빼면서 올렸다. v5 캐시에는
+     그 두 이름이 하루마다 남아 있어서, 그대로 두면 화면에 다시 올라온다.
+     (v5는 교시에 분반 두 과목을 함께 담는 지금 모양으로 바꾸며 올린 것.) */
+  const CACHE_PREFIX = "sgms.neis.v6.";
   const TTL = { meal: 6 * 3600 * 1000, schedule: 12 * 3600 * 1000, timetable: 12 * 3600 * 1000 };
 
   const pad = (n) => String(n).padStart(2, "0");
@@ -6492,9 +6504,28 @@
     return "학사";
   }
 
+  /* ── 달력에 올리지 않는 나이스 학사일정 이름 ──────────────────
+     나이스 학사일정은 “쉬는 날”도 하루마다 한 줄씩 내려 준다.
+       · 토요휴업일 — 쉬는 토요일마다 (2026-11~2027-02 실측 17건)
+       · 방학중   — 방학 기간 내내 하루씩 (같은 기간 실측 55건)
+     그대로 두면 한 달 달력이 같은 이름으로 덮이고, “토요일은 원래 쉬는 날”·
+     “방학이면 학교를 안 간다”는 당연한 사실만 반복된다. 그래서 이 두 이름은
+     일정으로 만들지 않고 아무 표시 없는 일반 요일(주말 토요일)로 둔다.
+     반대로 방학식·개학식·겨울방학·여름방학·재량휴업일처럼 하루를 짚어 주는
+     일정은 그대로 남긴다. 그래서 이름을 느슬하게(“토요휴업으로 시작하면”) 잡지 않고,
+     공백·괄호만 없앤 뒤 정확히 그 이름일 때만 뺀다 — 「토요휴업일 보강수업」처럼
+     그날 실제로 하는 일이 이름에 붙은 일정을 지워 버리지 않으려는 것이다. */
+  function isNoiseEventName(name) {
+    const t = String(name || "").replace(/[\s\u00a0\u3000]+/g, "").replace(/[\[\]()【】〈〉<>]/g, "");
+    if (!t) return false;
+    if (t === "토요휴업일" || t === "토요휴업") return true;   /* 토요 휴업일·[토요휴업일] 포함 */
+    return t === "방학중";                                        /* 정확히 방학중 — 방학식·겨울방학은 남긴다 */
+  }
+
   /* 같은 이름 일정이 붙어 있으면 시작~종료로 묶는다 (예: 기말고사 12/8~12/11) */
   function groupSchedule(rows) {
     const sorted = rows
+      .filter((r) => !isNoiseEventName(r && r.EVENT_NM))
       .map((r) => ({ date: expand(r.AA_YMD), title: String(r.EVENT_NM || "").trim(), desc: String(r.EVENT_CNTNT || "").trim() }))
       .filter((r) => r.date && r.title)
       .sort((a, b) => a.date.localeCompare(b.date));
@@ -6805,7 +6836,12 @@
     async schedule(fromYmd, toYmd) {
       const key = { from: compact(fromYmd), to: compact(toYmd) };
       const cached = readCache("schedule", key);
-      if (cached) return cached;
+      if (cached) {
+        /* 예전 판(캐시)에 남은 토요휴업일·방학중도 읽을 때 걸러 낸다 */
+        const clean = Array.isArray(cached) ? cached.filter((e) => !isNoiseEventName(e && e.title)) : cached;
+        if (Array.isArray(clean) && clean.length !== (cached || []).length) writeCache("schedule", key, clean);
+        return clean;
+      }
       const from = new Date(String(fromYmd).slice(0, 10) + "T00:00:00");
       const to = new Date(String(toYmd).slice(0, 10) + "T00:00:00");
       const rows = [];
@@ -6936,7 +6972,7 @@
         const endOf = (x) => String(x.end || x.start || "").slice(0, 10);
         if (endOf(e) > endOf(prev)) byKey.set(k, e);
       });
-      st.state.schoolSchedule = Array.from(byKey.values());
+      st.state.schoolSchedule = Array.from(byKey.values()).filter((e) => !isNoiseEventName(e && e.title));
       st.save();
       api.lastSync = new Date().toISOString();
       api.lastError = null;
@@ -6990,7 +7026,7 @@
       const schedTo = ymdOf(new Date(now.getFullYear(), now.getMonth() + 3, 0));
       const cachedSchedule = readCache("schedule", { from: compact(schedFrom), to: compact(schedTo) });
       if (cachedSchedule && cachedSchedule.length && !(st.state.schoolSchedule || []).length) {
-        st.state.schoolSchedule = cachedSchedule;
+        st.state.schoolSchedule = cachedSchedule.filter((e) => !isNoiseEventName(e && e.title));
       }
     } catch (e) { /* 무시 */ }
     api.ready = true;
@@ -7012,6 +7048,7 @@
     syncTimetable,
     boot,
     groupSchedule,
+    isNoiseEventName,
     mealFromRows,
     timetableDays,
     ymdOf,
@@ -7067,6 +7104,8 @@
      · NEIS 월간 급식을 먼저 믿는다(neis.hasLunch → true/false).
      · 아직 안 받은 달(로딩 중·먼 달)은 학사일정으로 걸러 낸다 —
        고사·시험·방학·휴업·공휴일·재량휴업일이 있는 날은 급식이 없다고 본다.
+       이 판정은 schoolScheduleRaw(원본)를 본다. 화면 달력에서는 「방학중」·
+       「토요휴업일」을 빼지만, “그날 급식이 없다”는 판단에는 여전히 써야 하기 때문이다.
      · NEIS 응답이 도착하면 neis.ensureLunchMonth가 화면을 다시 그려 준다. */
   const CLOSED_DAY = /고사|시험|평가|방학|휴업|공휴일|재량|개교기념|성탄|신정|설날|추석|어린이날|현충일|광복절|개천절|한글날|삼일절|석가탄신일|근로자의날/;
 
@@ -7078,8 +7117,9 @@
     const neis = S.neis;
     if (neis && neis.ensureLunchMonth) neis.ensureLunchMonth(ymd);
     const known = neis && neis.hasLunch ? neis.hasLunch(ymd) : null;
-    const events = S.store && S.store.schoolEventsOn ? S.store.schoolEventsOn(ymd) : [];
-    const blocking = events.find((e) => CLOSED_DAY.test(String(e.title || "")));
+    const events = S.store && S.store.schoolScheduleRaw ? S.store.schoolScheduleRaw() : [];
+    const onDay = events.filter((e) => ymd >= String(e.start).slice(0, 10) && ymd <= String(e.end).slice(0, 10));
+    const blocking = onDay.find((e) => CLOSED_DAY.test(String(e.title || "")));
     if (known === true) return { lunch: true, known: true, note: "" };
     /* NEIS가 없음으로 확인된 날도 왜 없는지(기말고사 등)는 학사일정에서 가져온다 */
     if (known === false) return { lunch: false, known: true, note: blocking ? blocking.title : "" };
@@ -7496,13 +7536,13 @@
     weekEvents() {
       const start = U.startOfDay(new Date());
       const end = U.addDays(start, 7);
-      return store.state.schoolSchedule.filter((e) => {
+      return store.schoolSchedule().filter((e) => {
         const s = new Date(e.start);
         return s >= start && s < end;
       });
     },
     nextEvent() {
-      return [...store.state.schoolSchedule]
+      return [...store.schoolSchedule()]
         .filter((e) => new Date(e.end) >= U.startOfDay(new Date()))
         .sort((a, b) => new Date(a.start) - new Date(b.start))[0];
     },
@@ -10655,7 +10695,7 @@
   }
 
   function upcomingEvents(limit = 4) {
-    const list = [...store.state.schoolSchedule]
+    const list = [...store.schoolSchedule()]
       .filter((e) => new Date(e.end) >= U.startOfDay(new Date()))
       .sort((a, b) => new Date(a.start) - new Date(b.start));
     return list.slice(0, limit);
@@ -10666,7 +10706,7 @@
   }
 
   function examEvent() {
-    return store.state.schoolSchedule.find((e) => e.category === "시험") || null;
+    return store.schoolSchedule().find((e) => e.category === "시험") || null;
   }
 
   /* ── 학교 공식 홈페이지 소식 (가정통신문 · 수상) ─────── */
@@ -11127,13 +11167,14 @@
   };
 
   /* ============================================================
-     학사일정
+     학사일정 — 월간(달력) 한 가지로만 본다
+     목록 보기는 달력과 같은 자료를 다시 늘어놓은 것이라, 보기 전환을 없애고
+     달력 안에 학사일정 칩을 모두 보이게 했다(칸을 누르면 그날 전체가 열린다).
      ============================================================ */
   S.views.calendar = function () {
     const base = S.ui.calMonth || { year: new Date().getFullYear(), month: new Date().getMonth() };
     const cells = U.monthMatrix(base.year, base.month);
     const cat = S.ui.calCategory || "전체";
-    const view = S.ui.calView === "list" ? "list" : "month";
     const cats = ["전체", "학사", "시험", "행사", "학생회", "내 일정"];
     const personal = store.state.personalEvents || [];
     const showPersonal = cat === "전체" || cat === "내 일정";
@@ -11142,17 +11183,6 @@
     const schoolOn = (ymd) => schoolAll.filter((e) => ymd >= String(e.start).slice(0, 10) && ymd <= String(e.end).slice(0, 10));
     const personalOn = (ymd) => (showPersonal ? personal.filter((e) => e.date === ymd) : []);
     const todayKey = U.ymd(new Date());
-    const monthPrefix = `${base.year}-${String(base.month + 1).padStart(2, "0")}`;
-
-    /* 이번 달 목록 — 달력과 같은 자료를 날짜 순으로 */
-    const agenda = [];
-    cells.filter((c) => c.inMonth).forEach(({ date }) => {
-      const key = U.ymd(date);
-      schoolOn(key).forEach((e) => agenda.push({ kind: "school", key, e }));
-      personalOn(key).forEach((e) => agenda.push({ kind: "personal", key, e }));
-    });
-    const agendaByDate = {};
-    agenda.forEach((item) => { (agendaByDate[item.key] = agendaByDate[item.key] || []).push(item); });
 
     /* ‘내 일정’ 필터에서는 아래 ‘다가오는 일정’도 내 D-Day만 보여 준다.
        (달력은 내 일정만인데 옆 목록에는 학사일정이 그대로 남아 서로 어긋나던 문제) */
@@ -11185,58 +11215,40 @@
               <button class="icon-btn" data-action="cal-month" data-arg="1" aria-label="다음 달">${icon("chevronRight")}</button>
             </div>
             <div class="row gap-8">
-              <div class="seg seg-sm">
-                <button class="${view === "month" ? "is-active" : ""}" data-action="cal-view" data-arg="month">월간</button>
-                <button class="${view === "list" ? "is-active" : ""}" data-action="cal-view" data-arg="list">목록</button>
-              </div>
               <button class="btn btn-ghost btn-sm" data-action="cal-today">오늘</button>
               <button class="btn btn-ghost btn-sm" data-action="schedule-sync">${icon("refresh")} 나이스에서 가져오기</button>
             </div>
           </div>
 
-          ${view === "month" ? h`
-            <div class="cal">
-              <div class="cal-head">
-                ${DOW.map((d, i) => h`<div class="cal-dow ${i === 0 ? "sun" : ""}">${d}</div>`)}
-              </div>
-              <div class="cal-grid is-titled">
-                ${cells.map(({ date, inMonth }) => {
-                  const ymd = U.ymd(date);
-                  const sch = schoolOn(ymd);
-                  const per = personalOn(ymd);
-                  const chips = [
-                    ...sch.map((e) => ({ kind: "school", title: e.title })),
-                    ...per.map((e) => ({ kind: "personal", title: e.title })),
-                  ];
-                  return h`<button class="cal-cell ${inMonth ? "" : "out"} ${ymd === todayKey ? "today" : ""} ${sch.length ? "has-school" : ""}"
-                    data-action="cal-day" data-arg="${ymd}" aria-label="${date.getMonth() + 1}월 ${date.getDate()}일 · 일정 ${chips.length}건">
-                    <div class="cal-n"><span>${date.getDate()}</span></div>
-                    <div class="cal-items">
-                      ${chips.slice(0, 2).map((c) => h`<span class="cal-chip ${c.kind}">${c.title}</span>`)}
-                      ${chips.length > 2 ? h`<span class="cal-more">+${chips.length - 2}</span>` : ""}
-                    </div>
-                  </button>`;
-                })}
-              </div>
-              <div class="cal-legend is-inline">
-                <span><i class="lg-dot is-school"></i>학사일정</span>
-                <span><i class="lg-dot is-personal"></i>내 일정</span>
-              </div>
-            </div>`
-          : h`
-            <div class="cal-agenda">
-              ${Object.keys(agendaByDate).sort().length ? Object.keys(agendaByDate).sort().map((key) => h`
-                <div class="ag-day">
-                  <div class="ag-date"><b>${Number(key.slice(5, 7))}/${Number(key.slice(8, 10))}</b><span>${DOW[new Date(key + "T00:00:00").getDay()]}</span></div>
-                  <div class="ag-items">
-                    ${agendaByDate[key].map((it) => h`
-                      <button class="ag-item" data-action="cal-day" data-arg="${key}">
-                        <span class="cal-chip ${it.kind}">${it.e.title}</span>
-                        <span class="ag-meta">${it.kind === "school" ? it.e.category || "학사" : "내 일정"}</span>
-                      </button>`)}
+          <div class="cal">
+            <div class="cal-head">
+              ${DOW.map((d, i) => h`<div class="cal-dow ${i === 0 ? "sun" : i === 6 ? "sat" : ""}">${d}</div>`)}
+            </div>
+            <div class="cal-grid is-titled">
+              ${cells.map(({ date, inMonth }) => {
+                const ymd = U.ymd(date);
+                const sch = schoolOn(ymd);
+                const per = personalOn(ymd);
+                const chips = [
+                  ...sch.map((e) => ({ kind: "school", title: e.title })),
+                  ...per.map((e) => ({ kind: "personal", title: e.title })),
+                ];
+                const wd = date.getDay();
+                return h`<button class="cal-cell ${inMonth ? "" : "out"} ${ymd === todayKey ? "today" : ""} ${sch.length ? "has-school" : ""}"
+                  data-action="cal-day" data-arg="${ymd}" aria-label="${date.getMonth() + 1}월 ${date.getDate()}일 · 일정 ${chips.length}건">
+                  <div class="cal-n"><span class="${wd === 0 ? "is-sun" : wd === 6 ? "is-sat" : ""}">${date.getDate()}</span></div>
+                  <div class="cal-items">
+                    ${chips.slice(0, 2).map((c) => h`<span class="cal-chip ${c.kind}">${c.title}</span>`)}
+                    ${chips.length > 2 ? h`<span class="cal-more">+${chips.length - 2}</span>` : ""}
                   </div>
-                </div>`) : h`<p class="faint" style="padding:22px;text-align:center;font-size:12px">이번 달에는 일정이 없어요.</p>`}
-            </div>`}
+                </button>`;
+              })}
+            </div>
+            <div class="cal-legend is-inline">
+              <span><i class="lg-dot is-school"></i>학사일정</span>
+              <span><i class="lg-dot is-personal"></i>내 일정</span>
+            </div>
+          </div>
         </section>
 
         <div class="stack-16">
@@ -15151,7 +15163,7 @@
     const studentRows = [
       ["meal", "급식", "이번 주 점심 메뉴를 요일별로 봅니다. 월요일부터 금요일까지예요."],
       ["grid", "시간표", "학년과 반을 골라 이번 주 수업을 봅니다. 오늘 수업은 색으로 표시해요."],
-      ["calendar", "학사일정", "시험·행사·휴업일을 달력과 목록으로 봅니다. 내 일정도 함께 넣을 수 있어요."],
+      ["calendar", "학사일정", "시험·행사·휴업일을 한 달력으로 봅니다. 다음 달로 넘겨 볼 수 있고, 내 일정도 함께 넣을 수 있어요."],
       ["megaphone", "공지사항", "학생회 공지와 행사 안내를 봅니다. 학교 홈페이지의 가정통신문·수상 소식은 ‘가정통신문 · 수상’에서 따로 볼 수 있어요."],
       ["heart", "인권 Ask", "인권부에 이름 없이 묻고 답변을 받습니다. 재학생 인증을 마친 계정만 쓸 수 있어요."],
       ["chat", "커뮤니티", "이름을 숨기거나 밝혀서 글과 댓글을 남깁니다. 신고하면 인권부가 확인해요. 재학생 인증 후에 열려요."],
@@ -19648,7 +19660,7 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
 
     /* 학생 홈에 새로 들어오면 배너는 늘 1번(인사 · 시험 D-Day)부터 시작한다. */
     if (!sameRoute && route.name === "home") S.ui.heroIndex = 0;
-    /* 급식은 들어올 때마다 오늘(이번 주)로, 학사일정은 필터를 전체·월간으로 연다.
+    /* 급식은 들어올 때마다 오늘(이번 주)로, 학사일정은 필터를 전체로 연다.
        지난번에 고른 주/요일·필터가 남아 엉뚱한 날이나 빈 달력이 열리던 문제. */
     if (!sameRoute && route.name === "meals") {
       S.ui.mealWeek = 0;
@@ -19656,7 +19668,6 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
     }
     if (!sameRoute && route.name === "calendar") {
       S.ui.calCategory = "전체";
-      S.ui.calView = "month";
     }
     /* 투표도 들어올 때마다 기본 탭(학생 진행 중 · 관리자 전체)으로 연다 */
     if (!sameRoute && route.name === "votes") S.ui.voteTab = "";
@@ -20336,7 +20347,6 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
     S.ui.mealSel = String(arg || "");
     S.app.refresh();
   };
-  A["cal-view"] = (arg) => { S.ui.calView = arg; S.app.refresh(); };
   A["cal-day"] = (arg) => {
     S.ui.schedEdit = null;
     S.ui.schedDraft = null;
@@ -21640,7 +21650,7 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
   };
 
   A["event-view"] = (arg) => {
-    const e = store.state.schoolSchedule.find((x) => x.id === arg);
+    const e = store.schoolSchedule().find((x) => x.id === arg);
     if (!e) return;
     UI.modal({
       title: e.title,

@@ -6385,7 +6385,8 @@ body.council-mode .rec-score.is-pen { color: #ffa8a0; }
 }
 
 /* ============================================================
-   일정 — 칸 안 제목 글씨 · 학사일정 빨강 · 목록 보기 · 통합 날짜 창
+   일정 — 칸 안 제목 글씨 · 학사일정 빨강 · 통합 날짜 창
+   (목록 보기는 2026-12-12에 없앴다 — 달력 한 가지로만 본다)
    ============================================================ */
 .cal-grid.is-titled .cal-cell { min-height: 92px; }
 .cal-grid.is-titled .cal-cell.has-school { background: #fdf3f3; border-color: #f3d9d9; }
@@ -6398,20 +6399,12 @@ body.council-mode .rec-score.is-pen { color: #ffa8a0; }
 .cal-chip.is-school { background: #fbe6e6; color: #b03a3a; border: 1px solid #f0cccc; }
 .lg-dot.is-personal { background: #d9a441; }
 .cal-legend.is-inline { border-top: 0; margin-top: 8px; padding-top: 0; justify-content: flex-start; gap: 12px; }
-.seg-sm { height: 30px; }
-.seg-sm button { padding: 0 11px; font-size: 11.5px; }
-
-/* 목록 보기 */
-.cal-agenda { display: flex; flex-direction: column; }
-.ag-day { display: flex; gap: 12px; padding: 10px 2px; border-bottom: 1px solid var(--line-soft); }
-.ag-day:last-child { border-bottom: 0; }
-.ag-date { width: 44px; flex: none; display: flex; flex-direction: column; align-items: center; gap: 1px; }
-.ag-date b { font-size: 13px; font-weight: 800; color: var(--ink); font-variant-numeric: tabular-nums; }
-.ag-date span { font-size: 10px; color: var(--gray-40); }
-.ag-items { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
-.ag-item { display: flex; align-items: center; gap: 8px; text-align: left; }
-.ag-item .cal-chip { max-width: 70%; }
-.ag-meta { font-size: 10.5px; color: var(--gray-40); }
+/* 주말 색 — 토요일도 일요일처럼 주말임이 보이게(요일 머리 · 날짜 숫자)
+   오늘 칸(today)은 동그라미 속 숫자가 흰색이어야 해서 주말 색에서 뺐다. */
+.cal-head .cal-dow.sat { color: #3b4a8c; }
+.cal-cell:not(.out):not(.today) .cal-n span.is-sun { color: #9c4a4a; }
+.cal-cell:not(.out):not(.today) .cal-n span.is-sat { color: #3b4a8c; }
+.cal-cell.today .cal-n span { color: #fff; }
 
 /* 날짜 창 — 학사 · 급식 · 학생회 */
 .sch-list { display: flex; flex-direction: column; gap: 8px; margin-bottom: 18px; }
@@ -6470,8 +6463,6 @@ body.council-mode .rec-score.is-pen { color: #ffa8a0; }
 @media (max-width: 720px) {
   .cal-toolbar { flex-wrap: wrap; gap: 8px; }
   .cal-toolbar > .row:last-child { margin-left: auto; }
-  .seg-sm { height: 28px; }
-  .seg-sm button { padding: 0 9px; font-size: 11px; white-space: nowrap; }
   .cal-title { font-size: 15px; }
   .cal-chip {
     display: -webkit-box;

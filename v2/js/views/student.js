@@ -39,7 +39,7 @@
   }
 
   function upcomingEvents(limit = 4) {
-    const list = [...store.state.schoolSchedule]
+    const list = [...store.schoolSchedule()]
       .filter((e) => new Date(e.end) >= U.startOfDay(new Date()))
       .sort((a, b) => new Date(a.start) - new Date(b.start));
     return list.slice(0, limit);
@@ -50,7 +50,7 @@
   }
 
   function examEvent() {
-    return store.state.schoolSchedule.find((e) => e.category === "시험") || null;
+    return store.schoolSchedule().find((e) => e.category === "시험") || null;
   }
 
   /* ── 학교 공식 홈페이지 소식 (가정통신문 · 수상) ─────── */
@@ -511,13 +511,14 @@
   };
 
   /* ============================================================
-     학사일정
+     학사일정 — 월간(달력) 한 가지로만 본다
+     목록 보기는 달력과 같은 자료를 다시 늘어놓은 것이라, 보기 전환을 없애고
+     달력 안에 학사일정 칩을 모두 보이게 했다(칸을 누르면 그날 전체가 열린다).
      ============================================================ */
   S.views.calendar = function () {
     const base = S.ui.calMonth || { year: new Date().getFullYear(), month: new Date().getMonth() };
     const cells = U.monthMatrix(base.year, base.month);
     const cat = S.ui.calCategory || "전체";
-    const view = S.ui.calView === "list" ? "list" : "month";
     const cats = ["전체", "학사", "시험", "행사", "학생회", "내 일정"];
     const personal = store.state.personalEvents || [];
     const showPersonal = cat === "전체" || cat === "내 일정";
@@ -526,17 +527,6 @@
     const schoolOn = (ymd) => schoolAll.filter((e) => ymd >= String(e.start).slice(0, 10) && ymd <= String(e.end).slice(0, 10));
     const personalOn = (ymd) => (showPersonal ? personal.filter((e) => e.date === ymd) : []);
     const todayKey = U.ymd(new Date());
-    const monthPrefix = `${base.year}-${String(base.month + 1).padStart(2, "0")}`;
-
-    /* 이번 달 목록 — 달력과 같은 자료를 날짜 순으로 */
-    const agenda = [];
-    cells.filter((c) => c.inMonth).forEach(({ date }) => {
-      const key = U.ymd(date);
-      schoolOn(key).forEach((e) => agenda.push({ kind: "school", key, e }));
-      personalOn(key).forEach((e) => agenda.push({ kind: "personal", key, e }));
-    });
-    const agendaByDate = {};
-    agenda.forEach((item) => { (agendaByDate[item.key] = agendaByDate[item.key] || []).push(item); });
 
     /* ‘내 일정’ 필터에서는 아래 ‘다가오는 일정’도 내 D-Day만 보여 준다.
        (달력은 내 일정만인데 옆 목록에는 학사일정이 그대로 남아 서로 어긋나던 문제) */
@@ -569,58 +559,40 @@
               <button class="icon-btn" data-action="cal-month" data-arg="1" aria-label="다음 달">${icon("chevronRight")}</button>
             </div>
             <div class="row gap-8">
-              <div class="seg seg-sm">
-                <button class="${view === "month" ? "is-active" : ""}" data-action="cal-view" data-arg="month">월간</button>
-                <button class="${view === "list" ? "is-active" : ""}" data-action="cal-view" data-arg="list">목록</button>
-              </div>
               <button class="btn btn-ghost btn-sm" data-action="cal-today">오늘</button>
               <button class="btn btn-ghost btn-sm" data-action="schedule-sync">${icon("refresh")} 나이스에서 가져오기</button>
             </div>
           </div>
 
-          ${view === "month" ? h`
-            <div class="cal">
-              <div class="cal-head">
-                ${DOW.map((d, i) => h`<div class="cal-dow ${i === 0 ? "sun" : ""}">${d}</div>`)}
-              </div>
-              <div class="cal-grid is-titled">
-                ${cells.map(({ date, inMonth }) => {
-                  const ymd = U.ymd(date);
-                  const sch = schoolOn(ymd);
-                  const per = personalOn(ymd);
-                  const chips = [
-                    ...sch.map((e) => ({ kind: "school", title: e.title })),
-                    ...per.map((e) => ({ kind: "personal", title: e.title })),
-                  ];
-                  return h`<button class="cal-cell ${inMonth ? "" : "out"} ${ymd === todayKey ? "today" : ""} ${sch.length ? "has-school" : ""}"
-                    data-action="cal-day" data-arg="${ymd}" aria-label="${date.getMonth() + 1}월 ${date.getDate()}일 · 일정 ${chips.length}건">
-                    <div class="cal-n"><span>${date.getDate()}</span></div>
-                    <div class="cal-items">
-                      ${chips.slice(0, 2).map((c) => h`<span class="cal-chip ${c.kind}">${c.title}</span>`)}
-                      ${chips.length > 2 ? h`<span class="cal-more">+${chips.length - 2}</span>` : ""}
-                    </div>
-                  </button>`;
-                })}
-              </div>
-              <div class="cal-legend is-inline">
-                <span><i class="lg-dot is-school"></i>학사일정</span>
-                <span><i class="lg-dot is-personal"></i>내 일정</span>
-              </div>
-            </div>`
-          : h`
-            <div class="cal-agenda">
-              ${Object.keys(agendaByDate).sort().length ? Object.keys(agendaByDate).sort().map((key) => h`
-                <div class="ag-day">
-                  <div class="ag-date"><b>${Number(key.slice(5, 7))}/${Number(key.slice(8, 10))}</b><span>${DOW[new Date(key + "T00:00:00").getDay()]}</span></div>
-                  <div class="ag-items">
-                    ${agendaByDate[key].map((it) => h`
-                      <button class="ag-item" data-action="cal-day" data-arg="${key}">
-                        <span class="cal-chip ${it.kind}">${it.e.title}</span>
-                        <span class="ag-meta">${it.kind === "school" ? it.e.category || "학사" : "내 일정"}</span>
-                      </button>`)}
+          <div class="cal">
+            <div class="cal-head">
+              ${DOW.map((d, i) => h`<div class="cal-dow ${i === 0 ? "sun" : i === 6 ? "sat" : ""}">${d}</div>`)}
+            </div>
+            <div class="cal-grid is-titled">
+              ${cells.map(({ date, inMonth }) => {
+                const ymd = U.ymd(date);
+                const sch = schoolOn(ymd);
+                const per = personalOn(ymd);
+                const chips = [
+                  ...sch.map((e) => ({ kind: "school", title: e.title })),
+                  ...per.map((e) => ({ kind: "personal", title: e.title })),
+                ];
+                const wd = date.getDay();
+                return h`<button class="cal-cell ${inMonth ? "" : "out"} ${ymd === todayKey ? "today" : ""} ${sch.length ? "has-school" : ""}"
+                  data-action="cal-day" data-arg="${ymd}" aria-label="${date.getMonth() + 1}월 ${date.getDate()}일 · 일정 ${chips.length}건">
+                  <div class="cal-n"><span class="${wd === 0 ? "is-sun" : wd === 6 ? "is-sat" : ""}">${date.getDate()}</span></div>
+                  <div class="cal-items">
+                    ${chips.slice(0, 2).map((c) => h`<span class="cal-chip ${c.kind}">${c.title}</span>`)}
+                    ${chips.length > 2 ? h`<span class="cal-more">+${chips.length - 2}</span>` : ""}
                   </div>
-                </div>`) : h`<p class="faint" style="padding:22px;text-align:center;font-size:12px">이번 달에는 일정이 없어요.</p>`}
-            </div>`}
+                </button>`;
+              })}
+            </div>
+            <div class="cal-legend is-inline">
+              <span><i class="lg-dot is-school"></i>학사일정</span>
+              <span><i class="lg-dot is-personal"></i>내 일정</span>
+            </div>
+          </div>
         </section>
 
         <div class="stack-16">

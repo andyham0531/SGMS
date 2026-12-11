@@ -45,6 +45,8 @@
      · NEIS 월간 급식을 먼저 믿는다(neis.hasLunch → true/false).
      · 아직 안 받은 달(로딩 중·먼 달)은 학사일정으로 걸러 낸다 —
        고사·시험·방학·휴업·공휴일·재량휴업일이 있는 날은 급식이 없다고 본다.
+       이 판정은 schoolScheduleRaw(원본)를 본다. 화면 달력에서는 「방학중」·
+       「토요휴업일」을 빼지만, “그날 급식이 없다”는 판단에는 여전히 써야 하기 때문이다.
      · NEIS 응답이 도착하면 neis.ensureLunchMonth가 화면을 다시 그려 준다. */
   const CLOSED_DAY = /고사|시험|평가|방학|휴업|공휴일|재량|개교기념|성탄|신정|설날|추석|어린이날|현충일|광복절|개천절|한글날|삼일절|석가탄신일|근로자의날/;
 
@@ -56,8 +58,9 @@
     const neis = S.neis;
     if (neis && neis.ensureLunchMonth) neis.ensureLunchMonth(ymd);
     const known = neis && neis.hasLunch ? neis.hasLunch(ymd) : null;
-    const events = S.store && S.store.schoolEventsOn ? S.store.schoolEventsOn(ymd) : [];
-    const blocking = events.find((e) => CLOSED_DAY.test(String(e.title || "")));
+    const events = S.store && S.store.schoolScheduleRaw ? S.store.schoolScheduleRaw() : [];
+    const onDay = events.filter((e) => ymd >= String(e.start).slice(0, 10) && ymd <= String(e.end).slice(0, 10));
+    const blocking = onDay.find((e) => CLOSED_DAY.test(String(e.title || "")));
     if (known === true) return { lunch: true, known: true, note: "" };
     /* NEIS가 없음으로 확인된 날도 왜 없는지(기말고사 등)는 학사일정에서 가져온다 */
     if (known === false) return { lunch: false, known: true, note: blocking ? blocking.title : "" };

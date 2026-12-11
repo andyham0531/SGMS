@@ -252,7 +252,7 @@
 
     /* 학생 홈에 새로 들어오면 배너는 늘 1번(인사 · 시험 D-Day)부터 시작한다. */
     if (!sameRoute && route.name === "home") S.ui.heroIndex = 0;
-    /* 급식은 들어올 때마다 오늘(이번 주)로, 학사일정은 필터를 전체·월간으로 연다.
+    /* 급식은 들어올 때마다 오늘(이번 주)로, 학사일정은 필터를 전체로 연다.
        지난번에 고른 주/요일·필터가 남아 엉뚱한 날이나 빈 달력이 열리던 문제. */
     if (!sameRoute && route.name === "meals") {
       S.ui.mealWeek = 0;
@@ -260,7 +260,6 @@
     }
     if (!sameRoute && route.name === "calendar") {
       S.ui.calCategory = "전체";
-      S.ui.calView = "month";
     }
     /* 투표도 들어올 때마다 기본 탭(학생 진행 중 · 관리자 전체)으로 연다 */
     if (!sameRoute && route.name === "votes") S.ui.voteTab = "";
@@ -940,7 +939,6 @@
     S.ui.mealSel = String(arg || "");
     S.app.refresh();
   };
-  A["cal-view"] = (arg) => { S.ui.calView = arg; S.app.refresh(); };
   A["cal-day"] = (arg) => {
     S.ui.schedEdit = null;
     S.ui.schedDraft = null;
@@ -2244,7 +2242,7 @@
   };
 
   A["event-view"] = (arg) => {
-    const e = store.state.schoolSchedule.find((x) => x.id === arg);
+    const e = store.schoolSchedule().find((x) => x.id === arg);
     if (!e) return;
     UI.modal({
       title: e.title,

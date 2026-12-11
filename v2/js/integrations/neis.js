@@ -25,9 +25,10 @@
     homepage: "https://seoul-art.sen.hs.kr/",
   };
 
-  /* v5 — v4는 교시에 과목 하나만 담는 모양이라, 분반 두 과목을 함께 담는
-     지금 모양으로 바꾸면서 올렸다. (v4는 인증키 적용 전 5교시짜리 캐시를 버린 것.) */
-  const CACHE_PREFIX = "sgms.neis.v5.";
+  /* v6 — 학사일정에서 「토요휴업일」·「방학중」을 빼면서 올렸다. v5 캐시에는
+     그 두 이름이 하루마다 남아 있어서, 그대로 두면 화면에 다시 올라온다.
+     (v5는 교시에 분반 두 과목을 함께 담는 지금 모양으로 바꾸며 올린 것.) */
+  const CACHE_PREFIX = "sgms.neis.v6.";
   const TTL = { meal: 6 * 3600 * 1000, schedule: 12 * 3600 * 1000, timetable: 12 * 3600 * 1000 };
 
   const pad = (n) => String(n).padStart(2, "0");
@@ -149,9 +150,28 @@
     return "학사";
   }
 
+  /* ── 달력에 올리지 않는 나이스 학사일정 이름 ──────────────────
+     나이스 학사일정은 “쉬는 날”도 하루마다 한 줄씩 내려 준다.
+       · 토요휴업일 — 쉬는 토요일마다 (2026-11~2027-02 실측 17건)
+       · 방학중   — 방학 기간 내내 하루씩 (같은 기간 실측 55건)
+     그대로 두면 한 달 달력이 같은 이름으로 덮이고, “토요일은 원래 쉬는 날”·
+     “방학이면 학교를 안 간다”는 당연한 사실만 반복된다. 그래서 이 두 이름은
+     일정으로 만들지 않고 아무 표시 없는 일반 요일(주말 토요일)로 둔다.
+     반대로 방학식·개학식·겨울방학·여름방학·재량휴업일처럼 하루를 짚어 주는
+     일정은 그대로 남긴다. 그래서 이름을 느슬하게(“토요휴업으로 시작하면”) 잡지 않고,
+     공백·괄호만 없앤 뒤 정확히 그 이름일 때만 뺀다 — 「토요휴업일 보강수업」처럼
+     그날 실제로 하는 일이 이름에 붙은 일정을 지워 버리지 않으려는 것이다. */
+  function isNoiseEventName(name) {
+    const t = String(name || "").replace(/[\s\u00a0\u3000]+/g, "").replace(/[\[\]()【】〈〉<>]/g, "");
+    if (!t) return false;
+    if (t === "토요휴업일" || t === "토요휴업") return true;   /* 토요 휴업일·[토요휴업일] 포함 */
+    return t === "방학중";                                        /* 정확히 방학중 — 방학식·겨울방학은 남긴다 */
+  }
+
   /* 같은 이름 일정이 붙어 있으면 시작~종료로 묶는다 (예: 기말고사 12/8~12/11) */
   function groupSchedule(rows) {
     const sorted = rows
+      .filter((r) => !isNoiseEventName(r && r.EVENT_NM))
       .map((r) => ({ date: expand(r.AA_YMD), title: String(r.EVENT_NM || "").trim(), desc: String(r.EVENT_CNTNT || "").trim() }))
       .filter((r) => r.date && r.title)
       .sort((a, b) => a.date.localeCompare(b.date));
@@ -462,7 +482,12 @@
     async schedule(fromYmd, toYmd) {
       const key = { from: compact(fromYmd), to: compact(toYmd) };
       const cached = readCache("schedule", key);
-      if (cached) return cached;
+      if (cached) {
+        /* 예전 판(캐시)에 남은 토요휴업일·방학중도 읽을 때 걸러 낸다 */
+        const clean = Array.isArray(cached) ? cached.filter((e) => !isNoiseEventName(e && e.title)) : cached;
+        if (Array.isArray(clean) && clean.length !== (cached || []).length) writeCache("schedule", key, clean);
+        return clean;
+      }
       const from = new Date(String(fromYmd).slice(0, 10) + "T00:00:00");
       const to = new Date(String(toYmd).slice(0, 10) + "T00:00:00");
       const rows = [];
@@ -593,7 +618,7 @@
         const endOf = (x) => String(x.end || x.start || "").slice(0, 10);
         if (endOf(e) > endOf(prev)) byKey.set(k, e);
       });
-      st.state.schoolSchedule = Array.from(byKey.values());
+      st.state.schoolSchedule = Array.from(byKey.values()).filter((e) => !isNoiseEventName(e && e.title));
       st.save();
       api.lastSync = new Date().toISOString();
       api.lastError = null;
@@ -647,7 +672,7 @@
       const schedTo = ymdOf(new Date(now.getFullYear(), now.getMonth() + 3, 0));
       const cachedSchedule = readCache("schedule", { from: compact(schedFrom), to: compact(schedTo) });
       if (cachedSchedule && cachedSchedule.length && !(st.state.schoolSchedule || []).length) {
-        st.state.schoolSchedule = cachedSchedule;
+        st.state.schoolSchedule = cachedSchedule.filter((e) => !isNoiseEventName(e && e.title));
       }
     } catch (e) { /* 무시 */ }
     api.ready = true;
@@ -669,6 +694,7 @@
     syncTimetable,
     boot,
     groupSchedule,
+    isNoiseEventName,
     mealFromRows,
     timetableDays,
     ymdOf,

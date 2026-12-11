@@ -60,13 +60,13 @@
     weekEvents() {
       const start = U.startOfDay(new Date());
       const end = U.addDays(start, 7);
-      return store.state.schoolSchedule.filter((e) => {
+      return store.schoolSchedule().filter((e) => {
         const s = new Date(e.start);
         return s >= start && s < end;
       });
     },
     nextEvent() {
-      return [...store.state.schoolSchedule]
+      return [...store.schoolSchedule()]
         .filter((e) => new Date(e.end) >= U.startOfDay(new Date()))
         .sort((a, b) => new Date(a.start) - new Date(b.start))[0];
     },
