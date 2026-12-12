@@ -8,6 +8,9 @@
      한 번에 5건까지만 내려와서 6·7교시가 잘린다. 2026-12-11에 학교 운영계정
      인증키를 발급받아 CONFIG.key 에 넣었고, 이제 한 번에 1,000건(한 주·한 달치)을
      받는다 — 시간표는 7교시까지, 급식·학사일정은 기간을 한 번에 조회한다.
+   · 학사일정은 **한국 학년도 전체(3월 1일 ~ 다음 해 2월 말)**를 받는다. 달력에서
+     지난 3월·5월·10월로 넘겨 봐도 그 달 자료가 이미 기기에 있다는 뜻이다
+     (인증키 적용 전의 “지난달 ~ 두 달 뒤”만 받던 판은 학년도 전체 요청 한 번으로 바뀌었다).
    · 응답은 localStorage에 캐시(급식 6시간 · 학사일정 12시간 · 시간표 12시간)해
      오프라인·재방문에서도 화면이 비지 않게 한다.
    ============================================================ */
@@ -25,10 +28,12 @@
     homepage: "https://seoul-art.sen.hs.kr/",
   };
 
-  /* v6 — 학사일정에서 「토요휴업일」·「방학중」을 빼면서 올렸다. v5 캐시에는
-     그 두 이름이 하루마다 남아 있어서, 그대로 두면 화면에 다시 올라온다.
-     (v5는 교시에 분반 두 과목을 함께 담는 지금 모양으로 바꾸며 올린 것.) */
-  const CACHE_PREFIX = "sgms.neis.v6.";
+  /* v7 — 학사일정 조회 범위를 「지난달 ~ 두 달 뒤」에서 **학년도 전체(3월~2월)**로
+     넓히면서 올렸다. v6 캐시에는 11~1월분만 들어 있어서, 그대로 두면 3월·5월·10월
+     달력이 빈 채로 남는다. (v6은 학사일정에서 「토요휴업일」·「방학중」을 빼며,
+     v5는 교시에 분반 두 과목을 함께 담는 지금 모양으로 바꾸며 올린 것.)
+     같은 접두어를 쓰는 급식·시간표 캐시도 이때 한 번 다시 받는다. */
+  const CACHE_PREFIX = "sgms.neis.v7.";
   const TTL = { meal: 6 * 3600 * 1000, schedule: 12 * 3600 * 1000, timetable: 12 * 3600 * 1000 };
 
   const pad = (n) => String(n).padStart(2, "0");
@@ -41,6 +46,22 @@
     const s = String(ymd || "");
     return s.length === 8 ? `${s.slice(0, 4)}-${s.slice(4, 6)}-${s.slice(6, 8)}` : s;
   };
+
+  /* ── 한국 학년도 경계 ────────────────────────────────────
+     3월 1일 ~ 다음 해 2월 말(윤년이면 29일). 1~2월은 해가 바뀌었어도 아직
+     지난해 3월에 시작한 학년도 안이므로 시작 연도를 하나 앞으로 잡는다.
+     달력·학사일정이 이 범위를 한 번에 받아 두면, 학기 중 어느 달로 넘겨 봐도
+     다시 나이스를 부르지 않고 그 달 일정이 그대로 나온다. */
+  function academicYearRange(date) {
+    const d = date instanceof Date ? date : new Date(date || Date.now());
+    const startYear = d.getMonth() + 1 >= 3 ? d.getFullYear() : d.getFullYear() - 1;
+    return {
+      startYear,
+      label: `${startYear}학년도`,
+      from: `${startYear}-03-01`,
+      to: ymdOf(new Date(startYear + 1, 2, 0)),   /* 2월 말일 — new Date(2028, 2, 0) = 2028-02-29 */
+    };
+  }
 
   function readCache(name, params) {
     try {
@@ -478,7 +499,8 @@
       return out;
     },
 
-    /** 학사일정 (기간) — 달 단위로 나눠 받아 100건 제한에 잘리지 않게 한다 */
+    /** 학사일정 (기간) — 인증키가 있으면 기간을 한 번에 받고(학년도 전체여도
+        한 번), 응답이 잘리면 기간을 반으로 나눠 더 받는다. */
     async schedule(fromYmd, toYmd) {
       const key = { from: compact(fromYmd), to: compact(toYmd) };
       const cached = readCache("schedule", key);
@@ -492,14 +514,19 @@
       const to = new Date(String(toYmd).slice(0, 10) + "T00:00:00");
       const rows = [];
       if (CONFIG.key) {
-        /* 인증키가 있으면 달마다 한 번에 받는다 — 12월 13건처럼 1,000건 안쪽이라 잘리지 않는다. */
-        let cursor = new Date(from.getFullYear(), from.getMonth(), 1);
-        while (cursor <= to) {
-          const monthEnd = new Date(cursor.getFullYear(), cursor.getMonth() + 1, 0);
-          const a = cursor < from ? from : cursor;
-          const b = monthEnd > to ? to : monthEnd;
-          rows.push(...(await scheduleRows(a, b)));
-          cursor = new Date(cursor.getFullYear(), cursor.getMonth() + 1, 1);
+        /* 인증키가 있으면 기간을 한 번에 받는다 — 학년도 전체(2026-03-01~2027-02-28)도
+           254행이라 1,000건 안쪽이다. 잘리면 scheduleRows가 반씩 나눠 더 받는다.
+           기간 조회가 통째로 실패하면(빈 응답) 달 단위로 나눠 다시 시도한다. */
+        rows.push(...(await scheduleRows(from, to)));
+        if (!rows.length) {
+          let cursor = new Date(from.getFullYear(), from.getMonth(), 1);
+          while (cursor <= to) {
+            const monthEnd = new Date(cursor.getFullYear(), cursor.getMonth() + 1, 0);
+            const a = cursor < from ? from : cursor;
+            const b = monthEnd > to ? to : monthEnd;
+            rows.push(...(await scheduleRows(a, b)));
+            cursor = new Date(cursor.getFullYear(), cursor.getMonth() + 1, 1);
+          }
         }
       } else {
         /* 인증키가 없으면 한 번에 5건까지만 오므로 주 단위로 나누어 받는다
@@ -598,14 +625,20 @@
     }
   }
 
-  /** 학사일정(이번 달 ~ 두 달 뒤)을 state.schoolSchedule 에 채운다 (NEIS 항목만 교체) */
-  async function syncSchedule({ months = 3, silent = false } = {}) {
+  /** 학사일정(**이 학년도 전체** 3월 1일 ~ 다음 해 2월 말)을 state.schoolSchedule 에 채운다
+      (NEIS 항목만 교체) */
+  async function syncSchedule({ silent = false } = {}) {
     const st = store();
-    const now = new Date();
-    const from = new Date(now.getFullYear(), now.getMonth() - 1, 1);
-    const to = new Date(now.getFullYear(), now.getMonth() + months, 0);
+    const range = academicYearRange();
     try {
-      const list = await api.schedule(ymdOf(from), ymdOf(to));
+      const list = await api.schedule(range.from, range.to);
+      /* 받아온 것이 하나도 없으면 기존 나이스 일정을 지우지 않는다 —
+         통신 실패·나이스 점검 때 달력이 통째로 비는 것을 막는다. */
+      if (!list.length) {
+        api.lastError = "학사일정을 받아오지 못했어요";
+        if (!silent && S.ui) S.ui.toast("학사일정을 가져오지 못했어요. 잠시 뒤 다시 시도해요", "warn");
+        return [];
+      }
       /* 나이스에서 온 일정은 늘 새로 받은 것으로 갈아 끼우고, 직접 넣은 학교 일정만 남긴다. */
       const kept = (st.state.schoolSchedule || []).filter((e) => !String(e.id || "").startsWith("neis-") && e.source !== "neis");
       const merged = [...list, ...kept];
@@ -622,7 +655,7 @@
       st.save();
       api.lastSync = new Date().toISOString();
       api.lastError = null;
-      if (!silent && S.ui) S.ui.toast(`학사일정 ${list.length}건을 나이스에서 가져왔어요`);
+      if (!silent && S.ui) S.ui.toast(`학사일정 ${list.length}건을 나이스에서 가져왔어요 (${range.label} 전체)`);
       if (S.app) S.app.refresh();
       return list;
     } catch (err) {
@@ -666,11 +699,10 @@
       const cachedMeals = readCache("meal", { from: compact(ymdOf(monday)), to: compact(ymdOf(new Date(monday.getTime() + 4 * 86400000))) });
       if (cachedMeals && cachedMeals.length && !(st.state.meals || []).length) st.state.meals = cachedMeals;
       /* 학사일정도 이 기기에 받아 둔 것이 있으면 먼저 보여 준다.
-         (로그아웃해도 첫 화면의 「다가오는 일정」이 비지 않게) */
-      const now = new Date();
-      const schedFrom = ymdOf(new Date(now.getFullYear(), now.getMonth() - 1, 1));
-      const schedTo = ymdOf(new Date(now.getFullYear(), now.getMonth() + 3, 0));
-      const cachedSchedule = readCache("schedule", { from: compact(schedFrom), to: compact(schedTo) });
+         (로그아웃해도 첫 화면의 「다가오는 일정」이 비지 않게)
+         syncSchedule과 **같은 기간(학년도 전체)** 으로 읽어야 캐시가 맞는다. */
+      const schedRange = academicYearRange();
+      const cachedSchedule = readCache("schedule", { from: compact(schedRange.from), to: compact(schedRange.to) });
       if (cachedSchedule && cachedSchedule.length && !(st.state.schoolSchedule || []).length) {
         st.state.schoolSchedule = cachedSchedule.filter((e) => !isNoiseEventName(e && e.title));
       }
@@ -693,6 +725,7 @@
     syncSchedule,
     syncTimetable,
     boot,
+    academicYearRange,
     groupSchedule,
     isNoiseEventName,
     mealFromRows,
