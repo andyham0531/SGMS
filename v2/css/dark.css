@@ -147,7 +147,8 @@ html[data-theme="dark"] .th-chip,
 html[data-theme="dark"] .ch-mark,
 html[data-theme="dark"] .ch-chip,
 html[data-theme="dark"] .cal-cell,
-html[data-theme="dark"] .dt-fri-step { background: var(--surface); }
+html[data-theme="dark"] .dt-fri-step,
+html[data-theme="dark"] .vo-mark { background: var(--surface); }
 
 html[data-theme="dark"] .cal-cell.has-event { background: #1e2330; }
 html[data-theme="dark"] .cal-cell.has-school,
@@ -298,7 +299,42 @@ html[data-theme="dark"] body.council-mode [data-dept="sports"]   { --dc: #803a36
 
 /* ── ⑥ 종이 문서 · 인쇄 ─────────────────────────────────
    기획안·보고서·예산안·투표 결과표·QR 은 '종이'라서 어두운 화면에서도
-   흰 바탕을 유지한다. 인쇄할 때는 화면 테마와 상관없이 밝은 값으로. */
+   흰 바탕을 유지한다. 종이 안의 표·배지가 어두운 토큰을 물려받지 않도록
+   밝은 화면의 값을 그 안에서 되돌린다(학생회 흰 카드와 같은 방식).
+   인쇄할 때는 화면 테마와 상관없이 밝은 값으로. */
+html[data-theme="dark"] .pform,
+html[data-theme="dark"] .sreport,
+html[data-theme="dark"] .orpt,
+html[data-theme="dark"] .bud-doc,
+html[data-theme="dark"] .vot-doc,
+html[data-theme="dark"] .qr-sheet {
+  --surface: #ffffff;
+  --surface-2: #f4f5f8;
+  --surface-3: #eff1f6;
+  --ink: #191c26;
+  --ink-2: #2f333f;
+  --gray-70: #4b505c;
+  --gray-40: #5f6472;
+  --gray-35: #8d93a1;
+  --line: #dce1ec;
+  --line-soft: #e9edf5;
+  --line-strong: #c9d0e0;
+  --brand-50: #f6f7fc;
+  --brand-100: #eef0fa;
+  --brand-200: #dee2f5;
+  --brand-400: #98a1d4;
+  --brand-600: #4d5798;
+  --brand-700: #32387a;
+  --brand-fill: #32387a;
+  --ok: #0e6f57;
+  --ok-soft: #e6f4ef;
+  --warn: #8a5a0d;
+  --warn-soft: #fbf1df;
+  --danger: #9d2f28;
+  --danger-soft: #fbedea;
+  color: #1a1a1a;
+}
+
 @media print {
   html[data-theme="dark"] {
     color-scheme: light;
