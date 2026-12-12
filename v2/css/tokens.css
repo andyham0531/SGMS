@@ -91,3 +91,111 @@
 [data-dept="arts"]     { --dc: #8d5230; --dc-soft: #f9efe8; }
 [data-dept="planning"] { --dc: #456141; --dc-soft: #ecf4ea; }
 [data-dept="sports"]   { --dc: #803a36; --dc-soft: #f7eceb; }
+
+/* ============================================================
+   화면 테마 — 어두운 테마의 색 토큰 (2026-12-12)
+
+   내 정보 → 화면 테마에서 「항상 어둡게」를 고르거나, 「자동」인 채로
+   기기(iOS·iPadOS·데스크톱)가 다크 모드이면 html[data-theme="dark"] 가 붙고
+   아래 값이 위의 밝은 값을 덮어쓴다. 컴포넌트는 모두 위 변수만 쓰므로
+   카드·입력·표·칩이 한 번에 어두운 톤으로 바뀐다.
+
+   톤의 원칙(사용자 선호: "쨍한 색보다 눈이 편한 색, 시인성")
+   · 바탕은 검정이 아니라 푸른 기가 아주 옅게 도는 딥 차콜(#12151c).
+   · 카드는 바탕보다 한 단계 밝게(#191d26) 두어 경계가 보이게 하고,
+     그림자 대신 1px 테두리(--line)로 층을 나눈다.
+   · 글자는 흰색 대신 살짝 푸른 회색(#e9edf6). 보조 글자는 밝은 화면과
+     비슷한 대비(카드 위 6.5:1 · 8.5:1)를 유지한다.
+   · 브랜드 인디고는 글자용(--brand-700, 밝은 라벤더)과 채움용
+     (--brand-fill, 중간 인디고)을 나눠, 어두운 바탕에서도 글자가 읽힌다.
+   ============================================================ */
+html[data-theme="dark"],
+body.dark-mode {
+  color-scheme: dark;
+
+  /* ── 바탕 · 면 ──────────────────────────────────────── */
+  --bg: #12151c;
+  --bg-deep: #0e1117;
+  --surface: #191d26;
+  --surface-2: #1f2430;
+  --surface-3: #262c39;
+
+  /* ── 글자 ───────────────────────────────────────────── */
+  --ink: #e9edf6;
+  --ink-2: #d3d9e6;
+  --gray-70: #b0b8c9;
+  --gray-40: #98a1b3;
+  --gray-35: #7f8898;
+
+  /* ── 선 ─────────────────────────────────────────────── */
+  --line: #2b3140;
+  --line-soft: #242936;
+  --line-strong: #3a4253;
+
+  /* ── 브랜드 인디고 (글자용 밝은 톤 / 채움용 중간 톤) ── */
+  --brand-50: #1b2035;
+  --brand-100: #232a45;
+  --brand-200: #2e3757;
+  --brand-300: #45507a;
+  --brand-400: #6d79b4;
+  --brand-500: #8f9bd6;
+  --brand-600: #a8b3e4;
+  --brand-700: #c3cbf2;
+  --brand-800: #565fae;
+  --brand-900: #4a5498;
+  --brand-950: #e8ebff;
+  --brand-fill: #4d5798;
+
+  /* ── 상태색 ─────────────────────────────────────────── */
+  --ok: #5dc9a7;
+  --ok-soft: #14322c;
+  --warn: #e0b46a;
+  --warn-soft: #33270f;
+  --danger: #f0a19a;
+  --danger-soft: #351d1c;
+  --info: #b6c0ee;
+  --info-soft: #232a45;
+
+  /* ── 그림자 — 어두운 바탕에서는 검정을 더 깊게, 대신 테두리가 층을 만든다 ── */
+  --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.45);
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.4), 0 3px 8px rgba(0, 0, 0, 0.3);
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.45), 0 10px 24px -18px rgba(0, 0, 0, 0.9);
+  --shadow-md: 0 2px 6px rgba(0, 0, 0, 0.45), 0 16px 30px -20px rgba(0, 0, 0, 0.9);
+  --shadow-lg: 0 20px 48px -24px rgba(0, 0, 0, 0.95), 0 6px 14px rgba(0, 0, 0, 0.45);
+}
+
+/* 부서 식별 색 — 어두운 바탕에서는 글자색을 밝히고 바탕을 그 색의 어두운 톤으로 */
+html[data-theme="dark"] [data-dept="seondo"],
+body.dark-mode [data-dept="seondo"]   { --dc: #9aa6df; --dc-soft: #222a4a; }
+html[data-theme="dark"] [data-dept="rights"],
+body.dark-mode [data-dept="rights"]   { --dc: #b394d0; --dc-soft: #2a2140; }
+html[data-theme="dark"] [data-dept="promo"],
+body.dark-mode [data-dept="promo"]    { --dc: #d894ab; --dc-soft: #33202a; }
+html[data-theme="dark"] [data-dept="budget"],
+body.dark-mode [data-dept="budget"]   { --dc: #7fc3c6; --dc-soft: #162e31; }
+html[data-theme="dark"] [data-dept="arts"],
+body.dark-mode [data-dept="arts"]     { --dc: #d69a70; --dc-soft: #33251a; }
+html[data-theme="dark"] [data-dept="planning"],
+body.dark-mode [data-dept="planning"] { --dc: #94bc8c; --dc-soft: #1f2c1e; }
+html[data-theme="dark"] [data-dept="sports"],
+body.dark-mode [data-dept="sports"]   { --dc: #d5928c; --dc-soft: #33201e; }
+
+/* script가 아직 data-theme을 못 붙인 아주 짧은 순간(자바스크립트 차단 포함)에도
+   기기가 다크 모드면 어두운 바탕으로 그린다. 나머지 값은 위 블록이 맡는다. */
+@media (prefers-color-scheme: dark) {
+  html:not([data-theme]) {
+    color-scheme: dark;
+    --bg: #12151c;
+    --bg-deep: #0e1117;
+    --surface: #191d26;
+    --surface-2: #1f2430;
+    --surface-3: #262c39;
+    --ink: #e9edf6;
+    --ink-2: #d3d9e6;
+    --gray-70: #b0b8c9;
+    --gray-40: #98a1b3;
+    --line: #2b3140;
+    --line-soft: #242936;
+    --line-strong: #3a4253;
+  }
+}

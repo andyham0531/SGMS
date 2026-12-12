@@ -1,0 +1,320 @@
+/* ============================================================
+   서울미술고등학교+ — 화면 테마: 어두운 테마 보정 (2026-12-12)
+
+   tokens.css 의 어두운 색 토큰(html[data-theme="dark"])만으로 대부분의
+   화면이 바뀐다. 이 파일은 변수로 표현되지 않는 것만 손본다.
+
+   ① 그라데이션·반투명처럼 흰색을 직접 박아 둔 바탕
+   ② 흰 카드가 아니라 '흰 종이'로 남겨야 하는 문서(A4 인쇄물 · QR)를 뺀
+      나머지 #fff 고정 배경
+   ③ 파스텔 톤(부서 타일 · 부서 배지 · 따뜻한 강조색)
+   ④ 알림·스크림처럼 어두운 면 위에 다시 얹히는 요소
+   ⑤ 학생회 공간(body.council-mode) 보호 — 학생회는 고유의
+      '어두운 남색 액자 + 흰 카드'를 그대로 유지한다.
+
+   인쇄(@media print)에서는 종이 문서가 그대로 흰 바탕이 되도록 되돌린다.
+   ============================================================ */
+
+/* ── ① 바탕 · 프레임 ──────────────────────────────────── */
+html[data-theme="dark"]:not(:has(body.council-mode)) {
+  background:
+    radial-gradient(1200px 620px at 82% -10%, #1b2131 0%, rgba(27, 33, 49, 0) 62%),
+    var(--bg);
+}
+
+html[data-theme="dark"] ::selection { background: #3a4478; color: #f2f4ff; }
+
+html[data-theme="dark"] * { scrollbar-color: #3a4253 transparent; }
+html[data-theme="dark"] ::-webkit-scrollbar-thumb { background: #3a4253; background-clip: content-box; }
+html[data-theme="dark"] ::-webkit-scrollbar-thumb:hover { background: #48516a; background-clip: content-box; }
+
+/* 상단 바 · 서브 헤더 · 하단 탭 — 어두운 유리 */
+html[data-theme="dark"] .topbar,
+html[data-theme="dark"] .subbar {
+  background: rgba(18, 21, 28, 0.86);
+  border-bottom-color: var(--line);
+}
+html[data-theme="dark"] .bottom-nav {
+  background: rgba(22, 26, 35, 0.97);
+  box-shadow: 0 -6px 18px -14px rgba(0, 0, 0, 0.9);
+}
+html[data-theme="dark"] .icon-btn:hover { background: rgba(255, 255, 255, 0.06); }
+html[data-theme="dark"] .topbar-search:hover { background: var(--surface-3); border-color: var(--line-strong); }
+html[data-theme="dark"] .subbar-back:hover { background: var(--surface-3); border-color: var(--line-strong); }
+html[data-theme="dark"] .crumbs .sep,
+html[data-theme="dark"] .footer-bottom .sep { color: var(--gray-40); }
+
+html[data-theme="dark"] .modal-scrim { background: rgba(5, 7, 12, 0.62); }
+html[data-theme="dark"] .scrim { background: rgba(5, 7, 12, 0.56); }
+
+/* 입력창 안쪽 그림자·자동완성 배경이 흰색으로 남지 않게
+   (background 단축 속성을 쓰면 .select 의 화살표 배경 이미지·위치가 함께 지워진다 — background-color 로만) */
+html[data-theme="dark"] .input,
+html[data-theme="dark"] .select,
+html[data-theme="dark"] .textarea { background-color: var(--surface-2); }
+html[data-theme="dark"] .input:disabled,
+html[data-theme="dark"] .select:disabled { background-color: var(--surface-3); }
+html[data-theme="dark"] input:-webkit-autofill,
+html[data-theme="dark"] input:-webkit-autofill:hover,
+html[data-theme="dark"] input:-webkit-autofill:focus {
+  -webkit-text-fill-color: var(--ink);
+  -webkit-box-shadow: 0 0 0 1000px var(--surface-2) inset;
+  caret-color: var(--ink);
+}
+/* 날짜·시간 선택 아이콘은 어두운 바탕에서 흰색으로 뒤집는다 */
+html[data-theme="dark"] input[type="date"]::-webkit-calendar-picker-indicator,
+html[data-theme="dark"] input[type="time"]::-webkit-calendar-picker-indicator,
+html[data-theme="dark"] input[type="datetime-local"]::-webkit-calendar-picker-indicator,
+html[data-theme="dark"] input[type="month"]::-webkit-calendar-picker-indicator {
+  filter: invert(1) brightness(1.6);
+  opacity: .7;
+}
+/* 선택창 화살표(배경 이미지)도 밝은 선으로 */
+html[data-theme="dark"] .select {
+  background-image: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%23b0b8c9' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 6l4 4 4-4'/%3E%3C/svg%3E");
+}
+
+/* 교표 — 어두운 바탕에서는 흰 실루엣으로 뒤집어 또렷하게 */
+html[data-theme="dark"] .mobile-brand img,
+html[data-theme="dark"] .hh-mark img,
+html[data-theme="dark"] .th-mark img,
+html[data-theme="dark"] .ch-mark img,
+html[data-theme="dark"] .guide-hero-side img,
+html[data-theme="dark"] .brand-mark img { filter: brightness(0) invert(1); opacity: .9; }
+
+/* ── ② 그라데이션 · 흰색 고정 바탕 ────────────────────── */
+html[data-theme="dark"] .today-strip { background: linear-gradient(120deg, var(--surface) 30%, var(--brand-50)); }
+html[data-theme="dark"] .meal-block.main { background: linear-gradient(160deg, var(--surface), var(--brand-50)); }
+html[data-theme="dark"] .notice-card.pinned { background: linear-gradient(160deg, var(--surface) 60%, var(--brand-50)); }
+html[data-theme="dark"] .archive-year.cur,
+html[data-theme="dark"] .year-card.is-cur { background: linear-gradient(160deg, var(--surface), var(--brand-50)); }
+html[data-theme="dark"] .budget-hero { background: linear-gradient(135deg, var(--surface) 40%, var(--brand-50)); }
+html[data-theme="dark"] .umb-hero { background: linear-gradient(120deg, var(--surface) 30%, var(--brand-50)); }
+
+html[data-theme="dark"] .stu-hero {
+  background:
+    radial-gradient(90% 130% at 100% 0%, #232a45 0%, rgba(0, 0, 0, 0) 58%),
+    linear-gradient(135deg, var(--surface) 0%, #1c2130 62%, #1f2540 100%);
+}
+html[data-theme="dark"] .ch-hero {
+  background:
+    radial-gradient(120% 150% at 96% -18%, #232a45 0%, rgba(0, 0, 0, 0) 58%),
+    linear-gradient(135deg, var(--surface) 0%, #1c2231 58%, #1e2440 100%);
+}
+html[data-theme="dark"] .th-hero {
+  background: linear-gradient(152deg, var(--surface) 0%, var(--brand-50) 62%, #202744 100%);
+}
+html[data-theme="dark"] .guide-hero {
+  background: linear-gradient(135deg, var(--surface) 0%, #1c2231 45%, #1f2540 100%);
+}
+html[data-theme="dark"] .auth-brand {
+  background: radial-gradient(120% 90% at 0% 0%, #1d2334 0%, #191f30 42%, #161b2a 100%);
+}
+html[data-theme="dark"] .auth-brand::before { border-color: rgba(163, 176, 235, 0.14); }
+html[data-theme="dark"] .auth-brand::after { border-color: rgba(163, 176, 235, 0.08); }
+html[data-theme="dark"] .auth-feature .ic {
+  background: rgba(255, 255, 255, 0.06);
+  border-color: rgba(255, 255, 255, 0.08);
+  color: var(--brand-700);
+}
+/* 안내 화면 히어로의 교표 패널 — 밝은 반투명 판을 어두운 반투명 판으로 */
+html[data-theme="dark"] .guide-hero-side {
+  background: rgba(255, 255, 255, 0.05);
+  border-color: var(--brand-100);
+}
+html[data-theme="dark"] .google-btn:hover { border-color: var(--line-strong); }
+
+html[data-theme="dark"] .quote-card { background: linear-gradient(150deg, #3a4380, #2b3164); }
+html[data-theme="dark"] .sports-hero { border: 1px solid #3a4478; }
+html[data-theme="dark"] .record-hero { border: 1px solid #3a4478; }
+html[data-theme="dark"] .hero-news {
+  border: 1px solid #3a4478;
+  box-shadow: 0 14px 30px -18px rgba(0, 0, 0, 0.9);
+}
+html[data-theme="dark"] .hero-news:hover { box-shadow: 0 18px 34px -18px rgba(0, 0, 0, 0.95); }
+
+html[data-theme="dark"] .comment-bar {
+  background: linear-gradient(to top, var(--bg) 62%, rgba(18, 21, 28, 0.86) 100%);
+}
+
+/* 흰 카드 위에 얹히던 '한 단계 밝은 흰색' 조각들 */
+html[data-theme="dark"] .stu-hero-dday,
+html[data-theme="dark"] .hv-ic,
+html[data-theme="dark"] .hv-dday,
+html[data-theme="dark"] .hvg-row,
+html[data-theme="dark"] .th-mark,
+html[data-theme="dark"] .th-chip,
+html[data-theme="dark"] .ch-mark,
+html[data-theme="dark"] .ch-chip,
+html[data-theme="dark"] .cal-cell,
+html[data-theme="dark"] .dt-fri-step { background: var(--surface); }
+
+html[data-theme="dark"] .cal-cell.has-event { background: #1e2330; }
+html[data-theme="dark"] .cal-cell.has-school,
+html[data-theme="dark"] .cs-up-item.is-school,
+html[data-theme="dark"] .cs-day-item.is-school { background: #1b1f29; }
+html[data-theme="dark"] .cs-up-date.is-school,
+html[data-theme="dark"] .cs-layer-tag.is-school { background: var(--surface-3); }
+html[data-theme="dark"] .cal-chip.is-school { background: var(--surface-3); border-color: var(--line-strong); }
+html[data-theme="dark"] .lg-dot.is-today { background: var(--bg); }
+html[data-theme="dark"] .lg-dot.is-school { background: var(--line-strong); }
+html[data-theme="dark"] .tt td.is-moving { background: #2a2418; }
+
+/* ── ③ 파스텔 톤 — 부서·학교 소식·따뜻한 강조색 ───────── */
+html[data-theme="dark"] .home-tile[data-tone="rights"] .tile-ic { background: #2a2140; color: #b394d0; }
+html[data-theme="dark"] .home-tile[data-tone="promo"] .tile-ic { background: #33202a; color: #d894ab; }
+html[data-theme="dark"] .home-tile[data-tone="planning"] .tile-ic { background: #1f2c1e; color: #94bc8c; }
+html[data-theme="dark"] .home-tile[data-tone="budget"] .tile-ic { background: #162e31; color: #7fc3c6; }
+html[data-theme="dark"] .home-tile[data-tone="arts"] .tile-ic { background: #33251a; color: #d69a70; }
+html[data-theme="dark"] .home-tile[data-tone="sports"] .tile-ic { background: #33201e; color: #d5928c; }
+html[data-theme="dark"] .home-tile[data-tone="seondo"] .tile-ic { background: #222a4a; color: #9aa6df; }
+
+html[data-theme="dark"] .ni-badge.school { background: #162e31; color: #7fc3c6; }
+html[data-theme="dark"] .ni-badge.award,
+html[data-theme="dark"] .sf-ic.award,
+html[data-theme="dark"] .sf-tag.award,
+html[data-theme="dark"] .file-ic.img { background: #33251a; color: #d69a70; }
+
+html[data-theme="dark"] .cq-btn.is-meal .cq-ic,
+html[data-theme="dark"] .tc-card[data-tone="lunch"] .tc-ic { background: #33251a; color: #d69a70; }
+html[data-theme="dark"] .tc-card[data-tone="morning"] .tc-ic { background: #33270f; color: #e0b46a; }
+
+/* 문예부·체육부의 따뜻한 강조(금요일·부서 색) */
+html[data-theme="dark"] .dw-day.is-fri,
+html[data-theme="dark"] .dt-fri,
+html[data-theme="dark"] .dt-team.is-fri { background: #2a2118; border-color: #3d3226; }
+html[data-theme="dark"] .dt-fri-step,
+html[data-theme="dark"] .sf-major,
+html[data-theme="dark"] .rot-fri { border-color: #3d3226; color: #d69a70; }
+html[data-theme="dark"] .sf-major,
+html[data-theme="dark"] .rot-fri { background: #2a2118; }
+html[data-theme="dark"] .cal-chip.is-duty,
+html[data-theme="dark"] .cs-layer-tag.is-duty { background: #33260f; color: #e0b46a; border-color: #4a3a1c; }
+html[data-theme="dark"] .cs-day-item.is-duty { background: #2a2118; border-color: #4a3a1c; }
+html[data-theme="dark"] .cal-wd.sun,
+html[data-theme="dark"] .cal-d.sun,
+html[data-theme="dark"] .cal-chip.yt,
+html[data-theme="dark"] .cal-head .cal-dow.sun,
+html[data-theme="dark"] .cal-dow.sun,
+html[data-theme="dark"] .cal-cell:not(.out):not(.today) .cal-n span.is-sun { color: #e59a9a; }
+html[data-theme="dark"] .cal-wd.sat,
+html[data-theme="dark"] .cal-d.sat,
+html[data-theme="dark"] .cal-head .cal-dow.sat,
+html[data-theme="dark"] .cal-cell:not(.out):not(.today) .cal-n span.is-sat { color: #a9b6ee; }
+html[data-theme="dark"] .cal-cell.out .cal-n { color: var(--gray-40); }
+/* 학사일정 레이어 — 분홍 종이 대신 어두운 붉은 톤 */
+html[data-theme="dark"] .cal-grid.is-titled .cal-cell.has-school,
+html[data-theme="dark"] .sch-item.is-school { background: #2a1c1e; border-color: #46282a; }
+html[data-theme="dark"] .cal-grid.is-titled .cal-cell.has-council { background: #1e2330; border-color: var(--brand-200); }
+html[data-theme="dark"] .cal-chip.school,
+html[data-theme="dark"] .cal-chip.is-school { background: #3a2222; color: #f0a1a1; border-color: #46282a; }
+html[data-theme="dark"] .sch-item.is-duty { background: #2a2118; border-color: #4a3a1c; }
+html[data-theme="dark"] .rec-score.is-pen { color: #f0a19a; }
+html[data-theme="dark"] .tm-table tr.is-due td,
+html[data-theme="dark"] .tm-row.is-due { background: #2a2418; }
+
+/* 상태 상자의 옅은 테두리 */
+html[data-theme="dark"] .umbrella.rented,
+html[data-theme="dark"] .readonly-bar { border-color: #4a3a1c; }
+html[data-theme="dark"] .umbrella.overdue,
+html[data-theme="dark"] .lg-over,
+html[data-theme="dark"] .lg-yt,
+html[data-theme="dark"] .roster-check.is-bad,
+html[data-theme="dark"] .doc-bar .btn.text-danger { border-color: #4a2a27; }
+html[data-theme="dark"] .lg-rent { background: #4a3a1c; }
+html[data-theme="dark"] .move-dot { border-color: #5a4720; }
+html[data-theme="dark"] .todo-check { border-color: var(--line-strong); }
+html[data-theme="dark"] .skel::after {
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.07), transparent);
+}
+
+/* ── ④ 브랜드 색을 '채움'으로 쓰는 자리 ─────────────────
+   어두운 테마에서 --brand-700 은 글자용 밝은 라벤더라,
+   그 위에 흰 글자를 얹으면 읽히지 않는다. 채움 자리는 --brand-fill 로. */
+html[data-theme="dark"] .th-chip.is-role,
+html[data-theme="dark"] .tc-count,
+html[data-theme="dark"] .tc-btn,
+html[data-theme="dark"] .tm-pen.has,
+html[data-theme="dark"] .mw-day.is-sel,
+html[data-theme="dark"] .np-n,
+html[data-theme="dark"] .ig-n { background: var(--brand-fill); color: #fff; border-color: transparent; }
+html[data-theme="dark"] .mw-day.is-sel:hover { background: var(--brand-800); }
+
+/* 알림 배지 — 밝은 살구색(danger) 위 흰 글자는 읽히지 않는다 */
+html[data-theme="dark"] .bnav-badge,
+html[data-theme="dark"] .bell-count,
+html[data-theme="dark"] .chan-swipe-del { background: #b4443d; color: #fff; }
+html[data-theme="dark"] .chan-swipe-del:hover { background: #c4514a; }
+
+/* 토스트 — 어두운 바탕 위에서도 한 겹 떠 보이게 */
+html[data-theme="dark"] .toast {
+  background: #2b3244;
+  color: #f2f5fc;
+  border-color: rgba(255, 255, 255, 0.14);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.55);
+}
+html[data-theme="dark"] .toast.ok svg { color: #6fe3c4; }
+html[data-theme="dark"] .toast.warn svg { color: #f8c65e; }
+
+html[data-theme="dark"] .chan-item:hover { background: rgba(255, 255, 255, 0.05); }
+html[data-theme="dark"] .chan-swipe > .chan-item:hover {
+  background: var(--surface-2) linear-gradient(rgba(255, 255, 255, 0.05), rgba(255, 255, 255, 0.05));
+}
+html[data-theme="dark"] .chan-swipe > .chan-item.is-active { background: var(--brand-100); }
+/* --brand-800 은 어두운 테마에서 '버튼을 누를 때'의 채움색이라 글자로는 어둡다.
+   글자로 쓰는 자리는 밝은 라벤더(--brand-700)로. */
+html[data-theme="dark"] .vote-opt.is-sel,
+html[data-theme="dark"] .umb-notice b,
+html[data-theme="dark"] .dw-pair,
+html[data-theme="dark"] .dt-name,
+html[data-theme="dark"] .reason-opt.is-on .ro-name,
+html[data-theme="dark"] .vc-a { color: var(--brand-700); }
+
+/* ── ⑤ 학생회 공간 보호 ─────────────────────────────────
+   학생회(body.council-mode)는 '어두운 남색 액자 + 흰 종이 카드'라는
+   고유한 화면이다. 화면 테마가 어둡더라도 그 카드 안의 상태색·그림자는
+   밝은 화면의 값을 그대로 쓴다(토큰을 되돌린다). */
+html[data-theme="dark"] body.council-mode {
+  --ok: #0e6f57;
+  --ok-soft: #e6f4ef;
+  --warn: #8a5a0d;
+  --warn-soft: #fbf1df;
+  --danger: #9d2f28;
+  --danger-soft: #fbedea;
+  --info: #3b4a8c;
+  --shadow-xs: 0 1px 2px rgba(22, 25, 60, 0.06);
+  --shadow-sm: 0 1px 2px rgba(22, 25, 60, 0.05), 0 2px 6px rgba(22, 25, 60, 0.05);
+  --shadow-card: 0 1px 2px rgba(22, 25, 60, 0.05), 0 6px 18px -14px rgba(22, 25, 60, 0.22);
+  --shadow-md: 0 2px 6px rgba(22, 25, 60, 0.06), 0 14px 28px -18px rgba(22, 25, 60, 0.24);
+  --shadow-lg: 0 18px 44px -24px rgba(22, 25, 60, 0.34), 0 6px 14px rgba(22, 25, 60, 0.06);
+}
+html[data-theme="dark"] body.council-mode [data-dept="seondo"]   { --dc: #36427f; --dc-soft: #eaeefb; }
+html[data-theme="dark"] body.council-mode [data-dept="rights"]   { --dc: #62447f; --dc-soft: #f1ecf7; }
+html[data-theme="dark"] body.council-mode [data-dept="promo"]    { --dc: #8b3a54; --dc-soft: #f9edf1; }
+html[data-theme="dark"] body.council-mode [data-dept="budget"]   { --dc: #2a6266; --dc-soft: #e7f3f3; }
+html[data-theme="dark"] body.council-mode [data-dept="arts"]     { --dc: #8d5230; --dc-soft: #f9efe8; }
+html[data-theme="dark"] body.council-mode [data-dept="planning"] { --dc: #456141; --dc-soft: #ecf4ea; }
+html[data-theme="dark"] body.council-mode [data-dept="sports"]   { --dc: #803a36; --dc-soft: #f7eceb; }
+
+/* ── ⑥ 종이 문서 · 인쇄 ─────────────────────────────────
+   기획안·보고서·예산안·투표 결과표·QR 은 '종이'라서 어두운 화면에서도
+   흰 바탕을 유지한다. 인쇄할 때는 화면 테마와 상관없이 밝은 값으로. */
+@media print {
+  html[data-theme="dark"] {
+    color-scheme: light;
+    --bg: #ffffff;
+    --bg-deep: #ffffff;
+    --surface: #ffffff;
+    --surface-2: #ffffff;
+    --surface-3: #f4f5f8;
+    --ink: #191c26;
+    --ink-2: #2f333f;
+    --gray-70: #4b505c;
+    --gray-40: #5f6472;
+    --brand-700: #32387a;
+    --line: #dce1ec;
+    --line-soft: #e9edf5;
+    --line-strong: #c9d0e0;
+  }
+  html[data-theme="dark"] body { background: #fff !important; color: #191c26 !important; }
+}

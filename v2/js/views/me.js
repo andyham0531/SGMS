@@ -137,8 +137,7 @@
     if (guest) {
       settings.push(row({ ic: "key", title: "로그인 · 회원가입", sub: "학번으로 가입하고 재학생 인증을 받아요", href: "#/welcome" }));
       settings.push(row({ ic: "user", title: "학생 정보 변경", sub: "이 기기에 적어 둔 이름·학번", action: "student-profile" }));
-    } else {
-      settings.push(row({
+    } else {      settings.push(row({
         ic: "user", title: "프로필 보기",
         sub: kind === "student" ? "이름 · 학번 · 권한 확인" : [me.studentId, me.position].filter(Boolean).join(" · "),
         action: "profile",
@@ -154,6 +153,17 @@
         sub: pushOn() ? "이 기기에서 알림을 받고 있어요" : "공지·답변·벌점 알림을 기기로 받아요",
         action: "push-settings",
       }));
+    }
+    /* 화면 테마 — 이 기기에만 저장되는 표시 설정. 로그인 전에도 바꿀 수 있다. */
+    if (S.theme) {
+      const mode = S.theme.get();
+      const label = { auto: "자동 (기기 설정)", light: "항상 밝게", dark: "항상 어둡게" }[mode] || "자동 (기기 설정)";
+      const sub = councilSpace
+        ? `${label} · 학생 화면으로 돌아가면 적용돼요`
+        : mode === "auto"
+          ? `${label} · 지금 ${S.theme.systemDark() ? "어둡게" : "밝게"}`
+          : `${label} · 기기 설정과 상관없이`;
+      settings.push(row({ ic: "palette", title: "화면 테마", sub, action: "theme-settings" }));
     }
     if (canInstall) {
       settings.push(row({ ic: "download", title: "홈 화면에 추가", sub: "앱처럼 열고 알림도 받아요", action: "install-guide" }));

@@ -1594,6 +1594,124 @@
   U.ddayClass = (days) => (days <= 2 ? "soon" : days <= 5 ? "mid" : "");
 })();
 ;
+/* ===== js/theme.js ===== */
+/* ============================================================
+   SGMS v2 — 화면 테마 (자동 · 항상 밝게 · 항상 어둡게)
+
+   내 정보 → 화면 테마에서 고른 값을 이 기기에 저장하고(localStorage),
+   실제로 화면에 적용되는 테마를 정한다.
+
+     자동(기본)  기기의 다크 모드를 따라간다 — window.matchMedia
+                 ('(prefers-color-scheme: dark)')를 구독해 두었다가
+                 기기 설정이 바뀌면 새로고침 없이 바로 바뀐다.
+                 아이폰·아이패드는 해가 지면 자동으로, 또는 제어 센터에서
+                 바로 다크 모드를 켜고 끌 수 있다.
+     항상 밝게   기기 설정과 상관없이 밝은 화면
+     항상 어둡게 기기 설정과 상관없이 어두운 화면
+
+   적용은 <html data-theme="dark|light"> + <body class="dark-mode"> 두 곳에
+   표시한다. 첫 화면이 깜빡이지 않도록 같은 판단을 index.html 헤드의
+   인라인 스크립트가 먼저 한 번 한다(이 모듈은 그 상태를 이어받아 맞춘다).
+
+   학생회 공간(body.council-mode)은 고유의 '어두운 남색 액자 + 흰 카드'
+   화면이라 화면 테마를 적용하지 않는다. 저장된 설정은 그대로 두고,
+   학생 공간으로 돌아오면 다시 적용된다.
+   ============================================================ */
+(function () {
+  const S = (window.SGMS = window.SGMS || {});
+
+  const KEY = "sgms.theme";
+  const MODES = ["auto", "light", "dark"];
+  /* iOS 홈 화면 앱 · Safari 상태바 색 — 화면 위쪽 띠의 실제 색 */
+  const THEME_COLOR = { light: "#32387A", dark: "#12151c", council: "#14183a" };
+  const QUERY = "(prefers-color-scheme: dark)";
+
+  function readPref() {
+    try {
+      const v = localStorage.getItem(KEY);
+      return MODES.indexOf(v) >= 0 ? v : "auto";
+    } catch (e) {
+      return "auto";
+    }
+  }
+
+  let pref = readPref();
+
+  const mql = window.matchMedia ? window.matchMedia(QUERY) : null;
+  function systemDark() {
+    return !!(mql && mql.matches);
+  }
+  function councilOn() {
+    return !!(document.body && document.body.classList.contains("council-mode"));
+  }
+  /* 저장값이 실제로 어떤 테마가 되는지 — 자동이면 기기 설정을 따른다 */
+  function resolved(mode) {
+    const p = mode || pref;
+    return p === "auto" ? (systemDark() ? "dark" : "light") : p;
+  }
+
+  let applying = false;
+  function apply() {
+    if (applying) return;
+    applying = true;
+    try {
+      const council = councilOn();
+      const dark = resolved() === "dark" && !council;
+      const root = document.documentElement;
+
+      if (root.getAttribute("data-theme") !== (dark ? "dark" : "light")) {
+        root.setAttribute("data-theme", dark ? "dark" : "light");
+      }
+      if (document.body) document.body.classList.toggle("dark-mode", dark);
+
+      const meta = document.querySelector('meta[name="theme-color"]');
+      if (meta) {
+        const color = council ? THEME_COLOR.council : dark ? THEME_COLOR.dark : THEME_COLOR.light;
+        if (meta.getAttribute("content") !== color) meta.setAttribute("content", color);
+      }
+      return dark;
+    } finally {
+      applying = false;
+    }
+  }
+
+  /* 고르기 — 저장하고 바로 적용. 화면을 다시 그리지 않아도 색은 즉시 바뀐다. */
+  function set(mode) {
+    pref = MODES.indexOf(mode) >= 0 ? mode : "auto";
+    try {
+      if (pref === "auto") localStorage.removeItem(KEY);
+      else localStorage.setItem(KEY, pref);
+    } catch (e) {
+      /* 저장을 못 해도 이번 화면에는 적용한다 */
+    }
+    apply();
+    return pref;
+  }
+
+  /* 기기 다크 모드가 켜지고 꺼질 때 — 자동일 때만 따라간다 */
+  if (mql) {
+    const onSystemChange = () => {
+      if (pref === "auto") apply();
+    };
+    if (mql.addEventListener) mql.addEventListener("change", onSystemChange);
+    else if (mql.addListener) mql.addListener(onSystemChange);
+  }
+
+  S.theme = {
+    KEY,
+    MODES,
+    get: () => pref,
+    resolved,
+    systemDark,
+    isDark: () => document.documentElement.getAttribute("data-theme") === "dark",
+    set,
+    apply,
+  };
+
+  /* 번들을 읽는 순간 이미 body 가 있으므로 첫 적용은 바로 한다. */
+  apply();
+})();
+;
 /* ===== js/lib/icons.js ===== */
 /* ============================================================
    SGMS v2 — inline icon set (stroke)
@@ -1677,6 +1795,8 @@
     key: '<circle cx="8" cy="8" r="4"/><path d="m11 11 8 8M16 16l2-2M18.5 18.5l2-2"/>',
     building: '<path d="M3.5 21h17M5.5 21V4.5A1.5 1.5 0 0 1 7 3h7a1.5 1.5 0 0 1 1.5 1.5V21M15.5 9H19a1.5 1.5 0 0 1 1.5 1.5V21"/><path d="M8.5 7h3M8.5 11h3M8.5 15h3"/>',
     sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.2 5.2l1.4 1.4M17.4 17.4l1.4 1.4M18.8 5.2l-1.4 1.4M6.6 17.4 5.2 18.8"/>',
+    moon: '<path d="M20.5 14.2A8.6 8.6 0 0 1 9.8 3.5 8.6 8.6 0 1 0 20.5 14.2z"/>',
+    device: '<rect x="6.5" y="2.5" width="11" height="19" rx="2.6"/><path d="M10.5 18.2h3"/>',
     smile: '<circle cx="12" cy="12" r="9"/><path d="M8.5 14.5a4.5 4.5 0 0 0 7 0"/><path d="M9 9.5h.01M15 9.5h.01"/>',
     school: '<path d="m12 3 9 4.5-9 4.5-9-4.5z"/><path d="M6 9.5V15c0 2 2.7 3.5 6 3.5s6-1.5 6-3.5V9.5"/><path d="M21 7.5V14"/>',
     phone: '<path d="M20.5 16.9v2.6a1.8 1.8 0 0 1-2 1.8 17.8 17.8 0 0 1-15.5-15.5 1.8 1.8 0 0 1 1.8-2h2.6a1.8 1.8 0 0 1 1.8 1.6c.1.9.3 1.7.6 2.5a1.8 1.8 0 0 1-.4 1.9l-1.1 1.1a14.3 14.3 0 0 0 5.5 5.5l1.1-1.1a1.8 1.8 0 0 1 1.9-.4c.8.3 1.6.5 2.5.6a1.8 1.8 0 0 1 1.6 1.8z"/>',
@@ -12724,8 +12844,7 @@
     if (guest) {
       settings.push(row({ ic: "key", title: "로그인 · 회원가입", sub: "학번으로 가입하고 재학생 인증을 받아요", href: "#/welcome" }));
       settings.push(row({ ic: "user", title: "학생 정보 변경", sub: "이 기기에 적어 둔 이름·학번", action: "student-profile" }));
-    } else {
-      settings.push(row({
+    } else {      settings.push(row({
         ic: "user", title: "프로필 보기",
         sub: kind === "student" ? "이름 · 학번 · 권한 확인" : [me.studentId, me.position].filter(Boolean).join(" · "),
         action: "profile",
@@ -12741,6 +12860,17 @@
         sub: pushOn() ? "이 기기에서 알림을 받고 있어요" : "공지·답변·벌점 알림을 기기로 받아요",
         action: "push-settings",
       }));
+    }
+    /* 화면 테마 — 이 기기에만 저장되는 표시 설정. 로그인 전에도 바꿀 수 있다. */
+    if (S.theme) {
+      const mode = S.theme.get();
+      const label = { auto: "자동 (기기 설정)", light: "항상 밝게", dark: "항상 어둡게" }[mode] || "자동 (기기 설정)";
+      const sub = councilSpace
+        ? `${label} · 학생 화면으로 돌아가면 적용돼요`
+        : mode === "auto"
+          ? `${label} · 지금 ${S.theme.systemDark() ? "어둡게" : "밝게"}`
+          : `${label} · 기기 설정과 상관없이`;
+      settings.push(row({ ic: "palette", title: "화면 테마", sub, action: "theme-settings" }));
     }
     if (canInstall) {
       settings.push(row({ ic: "download", title: "홈 화면에 추가", sub: "앱처럼 열고 알림도 받아요", action: "install-guide" }));
@@ -20678,6 +20808,9 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
        선생님은 학생회 공간의 화면을 열어도 밝은 선생님 톤을 유지한다
        (선생님 홈 · 아침선도 · 급식선도와 같은 흰 배경). */
     document.body.classList.toggle("council-mode", (COUNCIL_ROUTES.includes(route.name) || (route.name === "me" && route.param === "council")) && !store.isTeacher());
+    /* 학생회 공간인지에 따라 화면 테마를 다시 맞춘다(상태바 색 포함) —
+       학생회는 고유의 남색 화면을 쓰고, 학생 공간으로 돌아오면 저장된 테마로. */
+    if (S.theme) S.theme.apply();
 
     /* 학생 홈 — 중요 공지 배너 자동 넘김 (4.5초, 마우스를 올리거나 손가락이 닿으면 멈춤) */
     if (S.ui.heroTimer) {
@@ -24061,6 +24194,51 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
     const on = store.setMessageAlerts(!store.messageAlerts());
     S.app.refresh();
     UI.toast(on ? "메시지 알림을 켰어요" : "메시지 알림을 껐어요");
+  };
+
+  /* ── 화면 테마 (자동 · 항상 밝게 · 항상 어둡게) ─────────────
+     이 기기에만 저장하는 표시 설정이다. 고르면 새로고침 없이 바로 바뀐다
+     (js/theme.js 가 html[data-theme] · 상태바 색을 함께 맞춘다). */
+  const THEME_OPTIONS = [
+    { v: "auto", ic: "device", t: "자동 (기기 설정)", d: "아이폰·아이패드의 다크 모드를 따라가요. 기기에서 켜고 끄면 바로 바뀌어요." },
+    { v: "light", ic: "sun", t: "항상 밝게", d: "기기 설정과 상관없이 항상 밝은 화면으로 봐요." },
+    { v: "dark", ic: "moon", t: "항상 어둡게", d: "기기 설정과 상관없이 항상 어두운 화면으로 봐요." },
+  ];
+  function themeOptionsHtml() {
+    const cur = S.theme ? S.theme.get() : "auto";
+    return THEME_OPTIONS.map((o) => h`
+      <button type="button" class="theme-opt ${cur === o.v ? "is-on" : ""}" data-action="theme-set" data-arg="${o.v}"
+        role="radio" aria-checked="${cur === o.v ? "true" : "false"}">
+        <span class="to-ic">${icon(o.ic)}</span>
+        <span class="to-main"><b>${o.t}</b><span>${o.d}</span></span>
+        <span class="to-radio" aria-hidden="true"></span>
+      </button>`).join("");
+  }
+  A["theme-settings"] = () => {
+    if (!S.theme) return;
+    UI.modal({
+      title: "화면 테마",
+      desc: "이 기기에서만 바뀌어요.",
+      body: h`
+        <div class="theme-opts" role="radiogroup" aria-label="화면 테마">${U.raw(themeOptionsHtml())}</div>
+        <p class="theme-note">${icon("info")}<span>「자동」은 기기 설정의 다크 모드(아이폰은 설정 › 화면 및 밝기, 제어 센터)를 따라가요. 학생회 공간은 고유의 남색 화면을 그대로 써요.</span></p>`,
+      footer: h`<button type="button" class="btn btn-secondary" data-modal-close="1">닫기</button>`,
+    });
+  };
+  A["theme-set"] = (arg) => {
+    if (!S.theme) return;
+    S.theme.set(arg);
+    /* 열려 있는 시트의 선택 표시를 그 자리에서 바꾼다(시트는 닫지 않는다) */
+    document.querySelectorAll(".theme-opt").forEach((el) => {
+      const on = el.getAttribute("data-arg") === arg;
+      el.classList.toggle("is-on", on);
+      el.setAttribute("aria-checked", on ? "true" : "false");
+    });
+    /* 시트 뒤의 「내 정보」 줄도 지금 값을 바로 보여 주게 다시 그린다(모달은 그대로) */
+    S.app.refresh();
+    UI.toast(arg === "dark" ? "어두운 화면으로 바꿨어요"
+      : arg === "light" ? "밝은 화면으로 바꿨어요"
+      : "이제 기기 화면 모드를 따라가요");
   };
 
   /* ── 실시간 푸시 알림(Web Push) ───────────────────────────

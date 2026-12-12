@@ -384,6 +384,9 @@
        선생님은 학생회 공간의 화면을 열어도 밝은 선생님 톤을 유지한다
        (선생님 홈 · 아침선도 · 급식선도와 같은 흰 배경). */
     document.body.classList.toggle("council-mode", (COUNCIL_ROUTES.includes(route.name) || (route.name === "me" && route.param === "council")) && !store.isTeacher());
+    /* 학생회 공간인지에 따라 화면 테마를 다시 맞춘다(상태바 색 포함) —
+       학생회는 고유의 남색 화면을 쓰고, 학생 공간으로 돌아오면 저장된 테마로. */
+    if (S.theme) S.theme.apply();
 
     /* 학생 홈 — 중요 공지 배너 자동 넘김 (4.5초, 마우스를 올리거나 손가락이 닿으면 멈춤) */
     if (S.ui.heroTimer) {
@@ -3767,6 +3770,51 @@
     const on = store.setMessageAlerts(!store.messageAlerts());
     S.app.refresh();
     UI.toast(on ? "메시지 알림을 켰어요" : "메시지 알림을 껐어요");
+  };
+
+  /* ── 화면 테마 (자동 · 항상 밝게 · 항상 어둡게) ─────────────
+     이 기기에만 저장하는 표시 설정이다. 고르면 새로고침 없이 바로 바뀐다
+     (js/theme.js 가 html[data-theme] · 상태바 색을 함께 맞춘다). */
+  const THEME_OPTIONS = [
+    { v: "auto", ic: "device", t: "자동 (기기 설정)", d: "아이폰·아이패드의 다크 모드를 따라가요. 기기에서 켜고 끄면 바로 바뀌어요." },
+    { v: "light", ic: "sun", t: "항상 밝게", d: "기기 설정과 상관없이 항상 밝은 화면으로 봐요." },
+    { v: "dark", ic: "moon", t: "항상 어둡게", d: "기기 설정과 상관없이 항상 어두운 화면으로 봐요." },
+  ];
+  function themeOptionsHtml() {
+    const cur = S.theme ? S.theme.get() : "auto";
+    return THEME_OPTIONS.map((o) => h`
+      <button type="button" class="theme-opt ${cur === o.v ? "is-on" : ""}" data-action="theme-set" data-arg="${o.v}"
+        role="radio" aria-checked="${cur === o.v ? "true" : "false"}">
+        <span class="to-ic">${icon(o.ic)}</span>
+        <span class="to-main"><b>${o.t}</b><span>${o.d}</span></span>
+        <span class="to-radio" aria-hidden="true"></span>
+      </button>`).join("");
+  }
+  A["theme-settings"] = () => {
+    if (!S.theme) return;
+    UI.modal({
+      title: "화면 테마",
+      desc: "이 기기에서만 바뀌어요.",
+      body: h`
+        <div class="theme-opts" role="radiogroup" aria-label="화면 테마">${U.raw(themeOptionsHtml())}</div>
+        <p class="theme-note">${icon("info")}<span>「자동」은 기기 설정의 다크 모드(아이폰은 설정 › 화면 및 밝기, 제어 센터)를 따라가요. 학생회 공간은 고유의 남색 화면을 그대로 써요.</span></p>`,
+      footer: h`<button type="button" class="btn btn-secondary" data-modal-close="1">닫기</button>`,
+    });
+  };
+  A["theme-set"] = (arg) => {
+    if (!S.theme) return;
+    S.theme.set(arg);
+    /* 열려 있는 시트의 선택 표시를 그 자리에서 바꾼다(시트는 닫지 않는다) */
+    document.querySelectorAll(".theme-opt").forEach((el) => {
+      const on = el.getAttribute("data-arg") === arg;
+      el.classList.toggle("is-on", on);
+      el.setAttribute("aria-checked", on ? "true" : "false");
+    });
+    /* 시트 뒤의 「내 정보」 줄도 지금 값을 바로 보여 주게 다시 그린다(모달은 그대로) */
+    S.app.refresh();
+    UI.toast(arg === "dark" ? "어두운 화면으로 바꿨어요"
+      : arg === "light" ? "밝은 화면으로 바꿨어요"
+      : "이제 기기 화면 모드를 따라가요");
   };
 
   /* ── 실시간 푸시 알림(Web Push) ───────────────────────────

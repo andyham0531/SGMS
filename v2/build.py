@@ -23,11 +23,13 @@ CSS_FILES = [
     "css/layout.css",
     "css/views.css",
     "css/app-screens.css",
+    "css/dark.css",
 ]
 
 JS_FILES = [
     "js/db.js",
     "js/lib/util.js",
+    "js/theme.js",
     "js/lib/icons.js",
     "js/lib/qr.js",
     "js/lib/ui.js",
