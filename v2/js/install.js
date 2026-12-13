@@ -4,6 +4,11 @@
    · 이미 홈 화면 앱(standalone · minimal-ui · 전체화면)으로 열었으면 아무것도 띄우지 않는다.
    · 브라우저로 처음 들어온 기기에는 안내 모달을 한 번 띄우되, [웹으로 먼저 둘러보기]로
      언제든 닫고 급식·시간표를 그대로 쓸 수 있다(강제 차단 없음 · 다시 띄우지 않음).
+   · 카톡 등 인앱 브라우저로 들어오면 «매 방문 한 번» 바로 띄운다(2026-12-14).
+     인앱에서는 홈 화면 추가 자체가 안 되므로, 웹에서 예전에 닫아 둔 기록이 있어도 보여 준다.
+     로그인 전(welcome · login) 화면에서도 띄우고, 승인 대기(pending)만 비켜 준다.
+     인앱에서 닫은 것은 이번 방문에만 유효하다(기기에 닫음 기록을 남기지 않는다) —
+     그 기록이 남으면 Safari·Chrome으로 옮겨 간 첫 방문에서 안내가 사라지기 때문("웹으로 옮겨가도 그럼").
    · 맨 위에는 늘 「왜 설치해야 하나요?」 — 웹 50% / 앱 100% 비교 한 장(2026-12-13).
      "왜 해야 하는지 모르겠다"는 말에 답하도록, 환경별 안내보다 먼저 이유를 보여 준다.
    · 그 아래는 아이폰과 안드로이드를 완전히 갈라 놓는다(2026-12-13).
@@ -547,7 +552,9 @@
     entry.reason = reason;
     /* 어떤 방식으로 닫아도(스크림·X·버튼) '봤음'으로 남겨 다시 띄우지 않는다. */
     entry.onClose = () => {
-      markDismissed();
+      /* 닫음 기록은 브라우저용이다. 인앱에서 닫은 것은 «이번 방문»(asked)에만 유효하게 두어,
+         카톡에서 닫고 Safari·Chrome으로 옮겨 간 첫 방문에서는 다시 안내가 뜨게 한다. */
+      if (!inApp()) markDismissed();
       entry = null;
     };
     return entry;
@@ -640,13 +647,20 @@
     }
   }
 
-  /* ── 첫 방문 안내 ───────────────────────────────────────── */
+  /* ── 첫 방문 안내 ─────────────────────────────────────────
+     2026-12-14 제보: "홈화면 설치하는거 카톡에서 들어가면 바로 뜨게 하는거 작동 안 해 · 그냥 쓸 수 있어".
+     원인 둘 — ①로그인 전(welcome·login) 화면은 무조건 건너뛰었다 ②카톡에서도 닫음 기록이 있으면
+     건너뛰었다. 인앱에서는 설치가 아예 안 되므로 둘 다 인앱에는 적용하지 않는다.
+       인앱  : 매 방문 1회(asked) · 닫음 기록 무시 · welcome·login 포함 · pending 만 제외
+       브라우저: 예전처럼 첫 방문 1회(닫음 기록이 없을 때) · 이제 welcome·login 에서도 띄운다
+       둘 다  : 홈 화면 앱(standalone)이면 절대 안 띄우고, 다른 모달이 떠 있으면 비켜 준다. */
   function maybeFirstVisit() {
     if (asked) return false;
     if (isStandalone()) return false;       /* 설치한 앱으로 열었으면 절대 띄우지 않는다 */
-    if (dismissed()) return false;
+    const app = !!inApp();
+    if (!app && dismissed()) return false;  /* 브라우저는 닫았으면 다시 띄우지 않는다 */
     const route = S.router && S.router.parse ? S.router.parse() : null;
-    if (route && ["login", "welcome", "pending"].includes(route.name)) return false;
+    if (route && route.name === "pending") return false;
     if (UI.isModalOpen && UI.isModalOpen()) return false;
     asked = true;
     openGuide({ firstVisit: true });
