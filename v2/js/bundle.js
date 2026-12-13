@@ -11968,7 +11968,7 @@
           <span class="hh-mark"><img src="assets/sahs-emblem.png" alt="" aria-hidden="true"></span>
           <div class="hh-text">
             <div class="hh-name">서울미술고등학교+</div>
-            <div class="hh-sub">${guest ? "로그인하면 내 기록까지 볼 수 있어요" : [me.name, myClass].filter(Boolean).join(" · ")}</div>
+            <div class="hh-sub">${guest ? "로그인하면 내 기록도 볼 수 있어요" : [me.name, myClass].filter(Boolean).join(" · ")}</div>
           </div>
           ${guest
             ? h`<a class="hh-login" href="#/welcome">로그인 ${icon("logout")}</a>`
