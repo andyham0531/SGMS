@@ -37,7 +37,6 @@
     ] },
     { id: "talk", label: "소통", icon: "chat", href: "#/community", tabs: [
       { id: "community", label: "커뮤니티", route: "community" },
-      { id: "messages", label: "메시지", route: "messages" },
       { id: "ask", label: "인권 Ask", route: "ask" },
     ] },
     { id: "news", label: "학교소식", icon: "megaphone", href: "#/notices", tabs: [
@@ -53,10 +52,12 @@
   STUDENT_GROUPS.forEach((g) => (g.tabs || []).forEach((t) => { GROUP_OF[t.route] = { group: g.id, tab: t.id }; }));
   GROUP_OF["school-news"] = { group: "news", tab: null };
   GROUP_OF["my-record"] = { group: "me", tab: null };
+  /* 메시지는 소통 묶음의 칸이 아니다(2026-12-13 — 일반 학생·학생회 모두 두 칸으로 통일).
+     화면 자체는 그대로 살아 있다: 학생회 워크스페이스의 메시지, 데스크톱 사이드바,
+     주소(#/messages)로 들어오면 소통 탭만 켜 둔 채 메시지 화면을 연다(세그먼트 칸은 없음). */
+  GROUP_OF["messages"] = { group: "talk", tab: null };
   const groupDef = (id) => STUDENT_GROUPS.find((g) => g.id === id) || null;
-  /* 메시지는 학생회 임원만 열리는 화면이라(서버 규칙도 isCouncil), 일반 학생에게는
-     소통 묶음에서 그 칸을 보이지 않는다 — 누르면 홈으로 되돌아오는 빈 칸이 되기 때문. */
-  const tabsOf = (g) => (g && g.tabs ? g.tabs.filter((t) => t.id !== "messages" || store.isCouncilMember()) : []);
+  const tabsOf = (g) => (g && g.tabs ? g.tabs : []);
 
   const COUNCIL_ROUTES = ["council", "messages", "archive", "dept", "admin", "teacher"];
   const TEACHER_ROUTES = ["teacher-home", "teacher-morning", "teacher-lunch", "teacher", "admin", "dept", "council"];
@@ -110,7 +111,6 @@
        한 단계 더 들어간 화면(param이 있는 화면)만 뒤로가기를 쓴다. */
     const g = GROUP_OF[r.name];
     if (g && g.tab && mode() === "student") {
-      if (r.name === "messages") return true;   /* 대화 화면도 그 안에서 화살표로 나온다 */
       return !r.param;
     }
     return false;
@@ -543,11 +543,10 @@
     const studentActive = S.router.current().name === "home"
       ? "home"
       : here ? here.group : S.shell.active;
-    const studentUnread = store.me() ? store.totalUnread() : 0;
-    const studentItems = STUDENT_GROUPS.map((g) => ({
-      ...g,
-      count: g.id === "talk" ? studentUnread : 0,
-    }));
+    /* 소통 탭은 커뮤니티·인권 Ask 만 담는다(2026-12-13 메시지 칸 제외) —
+       안 읽은 메시지 수는 소통 탭에 달지 않는다. 메시지 화면은 학생회
+       워크스페이스·사이드바·주소(#/messages)에서 그대로 열리고, 그 화면의 메뉴에 수가 붙는다. */
+    const studentItems = STUDENT_GROUPS.map((g) => ({ ...g, count: 0 }));
     const items = m === "council"
       ? councilItems
       : studentItems.map((g) => ({ id: g.id, label: g.label, icon: g.icon, href: g.href, count: g.count }));
@@ -591,7 +590,6 @@
     const g = groupDef(here.group);
     if (!g || !g.tabs) return "";
     const tabs = tabsOf(g);
-    const unread = store.me() ? store.totalUnread() : 0;
     return h`
       <nav class="seg-bar" aria-label="${g.label}">
         <div class="seg-track" role="tablist">
@@ -599,7 +597,6 @@
             <a class="seg-item ${t.id === here.tab ? "is-active" : ""}" role="tab" href="${S.router.href(t.route)}"
               aria-selected="${t.id === here.tab ? "true" : "false"}">
               <span>${t.label}</span>
-              ${t.id === "messages" && unread ? h`<span class="seg-count">${unread > 99 ? "99+" : unread}</span>` : ""}
             </a>`)}
         </div>
       </nav>`;

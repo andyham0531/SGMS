@@ -434,13 +434,13 @@
     ensureTimetableFor(route);
   }
 
-  /* 시간표 화면 — 지금 고른 학급 자료가 없으면 그 학급으로 한 번 받아 온다.
+  /* 시간표 화면·홈 — 지금 그릴 학급의 그 주 자료가 없으면 한 번 받아 온다.
      로그인 전에 기본 학급(1학년 1반)으로 받아 둔 자료가 남아 있으면
-     화면이 “불러오는 중”에 머물던 문제를 막는다(학급이 바뀔 때만 요청). */
+     화면이 “불러오는 중”에 머물던 문제를 막는다(학급·주가 바뀔 때만 요청). */
   let ttSyncKey = null;
   let ttSyncing = false;
   function ensureTimetableFor(route) {
-    /* 홈의 「오늘 내 반 시간표」 미리보기에도 같은 자료가 필요하다(2026-12-13).
+    /* 홈의 「내 반 주간 시간표」도 같은 자료를 쓴다(2026-12-13).
        학생 홈에서만, 학번이 있는 승인 계정에 한해 조용히 받아 둔다. */
     if (!route || (route.name !== "timetable" && route.name !== "home")) return;
     if (!S.neis || !S.neis.syncTimetable) return;
@@ -448,11 +448,13 @@
     if (S.db && S.db.settled === false) return;
     if (store.isDemoTimetable()) { ttSyncKey = null; return; }
     const pref = store.timetablePref();
-    const key = pref.grade + "-" + pref.cls;
+    /* 주말이면 다가오는 등교 주간을 그린다 — 학급뿐 아니라 주가 바뀌어도 다시 받는다. */
+    const weekStart = S.util.ymd(S.util.schoolWeekMonday());
+    const key = pref.grade + "-" + pref.cls + "-" + weekStart;
     if (ttSyncing || ttSyncKey === key) return;
     ttSyncKey = key;
     ttSyncing = true;
-    Promise.resolve(S.neis.syncTimetable(pref.grade, pref.cls, { silent: true }))
+    Promise.resolve(S.neis.syncTimetable(pref.grade, pref.cls, { silent: true, weekStart }))
       .catch(() => {})
       .finally(() => { ttSyncing = false; });
   }

@@ -176,11 +176,12 @@
     slot.innerHTML = items.length ? String(S.views.heroCard(items, S.ui.heroIndex, pinned)) : "";
   };
 
-  /* ── 오늘의 두 카드 (2026-12-13) ─────────────────────────
-     홈은 바로가기 타일 대신 “앱을 켜면 바로 알아야 하는 두 가지”만 큰 카드로 둔다.
-     ① 오늘의 급식(중식)  ② 오늘 내 반 시간표.
-     카드를 누르면 각각 급식(#/meals) · 시간표(#/timetable) 화면으로 간다.
-     자료가 아직 없거나(불러오는 중) 급식·수업이 없는 날에는 그 사실을 한 줄로 알린다. */
+  /* ── 홈의 두 덩이 (2026-12-13) ─────────────────────────
+     ① 내 반 주간 시간표 — 월~금 1~7교시 전체를 홈에서 바로 크게 본다.
+     ② 오늘의 급식(중식) — 메뉴를 그대로 보여 주고 누르면 급식 화면으로 간다.
+     시간표는 「오늘 몇 교시」 요약이 아니라 그 주 전체라서, 주말에도 빈 화면이 아니라
+     다가오는 등교 주간이 그려지고 오늘 칸·지금 교시만 조용히 강조된다.
+     반 선택 UI 는 홈에 두지 않는다(다른 반은 학교생활 → 시간표에서). */
   function todayLabel() {
     const d = new Date();
     return `${d.getMonth() + 1}월 ${d.getDate()}일 ${DOW[d.getDay()]}요일`;
@@ -210,49 +211,88 @@
     const mine = store.timetableMine();
     const tt = store.state.timetable || {};
     const label = mine ? `${mine.grade}학년 ${mine.cls}반` : "";
-    /* 지금 기기·상태의 시간표가 내 반 것인지 — 아니면 동기화가 끝날 때까지 기다린다. */
-    const matched = !!(mine && tt.className === label);
-    const days = Array.isArray(tt.days) ? tt.days : [];
+    /* 지금 그릴 주 — 평일이면 이번 주, 토·일이면 다가오는 등교 주간(U.schoolWeekMonday).
+       주말·방학에 "오늘 수업이 없어요" 빈 화면 대신 월~금 전체를 그린다. */
+    const monday = U.schoolWeekMonday();
+    const friday = U.addDays(monday, 4);
+    const mondayYmd = U.ymd(monday);
     const todayYmd = U.ymd(new Date());
-    const day = matched ? days.find((x) => String(x.date).slice(0, 10) === todayYmd) : null;
-    const periods = day && Array.isArray(day.periods) ? day.periods : [];
+    const thisMonday = U.addDays(U.startOfDay(new Date()), -((new Date().getDay() + 6) % 7));
+    const weekTag = Math.round((monday - thisMonday) / U.DAY) === 7 ? "다음 주" : "이번 주";
+    const weekRange = monday.getMonth() === friday.getMonth()
+      ? `${monday.getMonth() + 1}월 ${monday.getDate()}일 – ${friday.getDate()}일`
+      : `${monday.getMonth() + 1}월 ${monday.getDate()}일 – ${friday.getMonth() + 1}월 ${friday.getDate()}일`;
+    /* 지금 기기·상태의 시간표가 내 반·이번에 그릴 주의 것인지 — 아니면 동기화가 끝날 때까지 기다린다. */
+    const matched = !!(mine && tt.className === label && (!tt.weekStart || tt.weekStart === mondayYmd));
+    const days = matched && Array.isArray(tt.days) ? tt.days : [];
+    const week = Array.from({ length: 5 }, (_, i) => {
+      const d = U.addDays(monday, i);
+      const ymd = U.ymd(d);
+      return { date: d, ymd, dow: WEEK_DOW[i], day: days.find((x) => String(x.date).slice(0, 10) === ymd) || null };
+    });
+    const hasCells = week.some((w) => w.day && w.day.periods.length);
     const syncInfo = store.state.ttSync || {};
-    const checked = matched && syncInfo.className === label && !!syncInfo.at;
-    const failed = matched && checked && !!syncInfo.error;
+    const checked = matched && syncInfo.className === label && !!syncInfo.at
+      && (!syncInfo.weekStart || syncInfo.weekStart === mondayYmd);
+    const failed = checked && !!syncInfo.error;
+    const maxPeriod = Math.max(7, ...week.map((w) => (w.day ? w.day.periods.reduce((m, p) => Math.max(m, p.period || 0), 0) : 0)));
+    const nowIdx = currentPeriodIndex();
 
     let body;
     if (!mine) {
-      body = h`<span class="hc-empty">로그인하면 내 반 시간표가 보여요</span>
-        <span class="hc-sub">학번으로 로그인하고 오늘 수업을 확인해요</span>`;
-    } else if (periods.length) {
-      body = h`<div class="hc-periods">
-        ${periods.map((p) => h`
-          <span class="hc-p">
-            <b>${p.period}</b>
-            <span class="hc-p-t">${p.subjectFirst || p.subject}${p.subjectAlt ? h`<em> / ${p.subjectAlt}</em>` : ""}</span>
-          </span>`)}
+      body = h`<div class="hw-empty">
+        <b>로그인하면 내 반 시간표가 보여요</b>
+        <span>학번으로 로그인하고 이번 주 수업을 확인해요</span>
       </div>`;
-    } else if (matched) {
-      body = h`<span class="hc-empty">오늘은 수업이 없어요</span>
-        <span class="hc-sub">${checked && !days.length ? "이번 주 시간표가 아직 올라오지 않았어요" : "주말·휴업일이라 시간표가 없어요"}</span>`;
+    } else if (hasCells) {
+      body = h`<div class="hwg" role="table" aria-label="${label} ${weekRange} 주간 시간표">
+        <div class="hwg-head" role="row">
+          <span class="hwg-corner" aria-hidden="true"></span>
+          ${week.map((w) => h`<span class="hwg-dow ${w.ymd === todayYmd ? "is-today" : ""}" role="columnheader">
+            <b>${w.dow}</b><i>${w.date.getDate()}</i>
+          </span>`)}
+        </div>
+        ${Array.from({ length: maxPeriod }, (_, i) => i + 1).map((period) => h`
+          <div class="hwg-row" role="row">
+            <span class="hwg-period" role="rowheader">${period}</span>
+            ${week.map((w) => {
+              const cell = w.day ? w.day.periods.find((p) => p.period === period) : null;
+              const isToday = w.ymd === todayYmd;
+              const isNow = isToday && period - 1 === nowIdx;
+              return h`<div class="hwg-cell ${cell ? "" : "is-empty"} ${isToday ? "is-today" : ""} ${isNow ? "is-now" : ""}"
+                role="cell" aria-label="${w.dow}요일 ${period}교시 ${cell ? (cell.subjectFirst || cell.subject) : "수업 없음"}">
+                ${cell ? h`<b>${cell.subjectFirst || cell.subject}</b>${cell.subjectAlt ? h`<span class="hwg-alt">${cell.subjectAlt}</span>` : ""}${cell.moving ? h`<em>이동</em>` : ""}` : ""}
+              </div>`;
+            })}
+          </div>`)}
+      </div>`;
     } else if (failed) {
-      body = h`<span class="hc-empty">시간표를 가져오지 못했어요</span>
-        <span class="hc-sub">시간표 화면에서 새로 고침을 눌러 주세요</span>`;
+      body = h`<div class="hw-empty">
+        <b>시간표를 가져오지 못했어요</b>
+        <span>학교생활 → 시간표에서 새로 고침을 눌러 주세요</span>
+      </div>`;
+    } else if (checked) {
+      body = h`<div class="hw-empty">
+        <b>${weekTag} 시간표가 아직 없어요</b>
+        <span>학교 시간표에 올라오면 여기에 바로 채워집니다</span>
+      </div>`;
     } else {
-      body = h`<span class="hc-empty">시간표를 불러오는 중이에요</span>
-        <span class="hc-sub">잠시 뒤 다시 봐 주세요</span>`;
+      body = h`<div class="hw-empty">
+        <b>시간표를 불러오는 중이에요</b>
+        <span>잠시 뒤 다시 봐 주세요</span>
+      </div>`;
     }
+
     return h`
-      <a class="hc-card" href="#/timetable" aria-label="오늘 내 반 시간표 보기">
-        <span class="hc-head">
-          <span class="hc-ic">${icon("grid")}</span>
-          <span class="hc-kicker">오늘 내 반 시간표</span>
-          <span class="hc-meta">${label}</span>
-          <span class="hc-go">${icon("chevronRight")}</span>
-        </span>
-        <span class="hc-date">${todayLabel()}</span>
+      <section class="hw-card">
+        <div class="hw-head">
+          <span class="hw-ic">${icon("grid")}</span>
+          <span class="hw-kicker">내 반 주간 시간표</span>
+          ${label ? h`<span class="hw-meta">${label}</span>` : ""}
+        </div>
+        <div class="hw-sub"><b>${weekTag}</b><span>${weekRange}</span></div>
         ${body}
-      </a>`;
+      </section>`;
   }
 
   /* ── 진행 중인 학교 투표 — 인사 배너 아래 · 학교 상황(급식·일정) 바로 위 ──
@@ -326,7 +366,7 @@
       : me.status === "pending"
         ? { text: "재학생 인증을 확인하고 있어요. 승인되면 우산·인권 Ask·커뮤니티가 열려요.", label: "심사 상태 보기", href: "#/pending" }
         : { text: "가입이 승인되지 않아 우산·인권 Ask·커뮤니티가 잠겨 있어요.", label: "사유 보기 · 다시 신청", href: "#/login" };
-    /* 오늘 내 반 시간표 카드가 쓰는 자료 — 학번이 있으면 이 화면에서도 조용히 받아 둔다
+    /* 내 반 주간 시간표 카드가 쓰는 자료 — 학번이 있으면 이 화면에서도 조용히 받아 둔다
        (app.js 의 ensureTimetableFor). */
     return h`
       <div class="app-screen home-screen">
@@ -352,10 +392,9 @@
 
         ${me && me.status === "approved" && S.push && S.push.nudgeHtml ? U.raw(S.push.nudgeHtml()) : ""}
 
-        <h2 class="home-sec">오늘</h2>
         <div class="home-cards">
-          ${homeMealCard()}
           ${homeTimetableCard()}
+          ${homeMealCard()}
         </div>
 
         ${lockNote ? h`<div class="callout home-note mt-12">${icon("lock")}<div>${lockNote.text} <a href="${lockNote.href}">${lockNote.label}</a></div></div>` : ""}
@@ -493,13 +532,18 @@
     const nowIdx = currentPeriodIndex();
     const pref = store.timetablePref();
     const days = Array.isArray(tt.days) ? tt.days : [];
-    /* 지금 자료가 고른 학급 것인지 — 아니면 동기화가 끝날 때까지 기다린다 */
-    const loaded = days.length > 0 && store.isDemoTimetable();
+    /* 지금 자료가 고른 학급·그릴 주의 것인지 — 아니면 동기화가 끝날 때까지 기다린다.
+       주말에는 다가오는 등교 주간(월요일)을 그린다 — 홈과 같은 주다. */
+    const monday = U.schoolWeekMonday();
+    const mondayYmd = U.ymd(monday);
+    const weekOk = !tt.weekStart || tt.weekStart === mondayYmd;
+    const loaded = days.length > 0 && store.isDemoTimetable() && weekOk;
     const prefLabel = store.classLabel(pref);
     /* 이 학급 시간표를 한 번 확인한 결과 — 자료가 비었는지, 못 가져왔는지에 따라
        화면을 끝낸다(계속 “불러오는 중”에 머물지 않게). */
     const syncInfo = store.state.ttSync || {};
-    const checkedPref = syncInfo.className === prefLabel && !!syncInfo.at;
+    const checkedPref = syncInfo.className === prefLabel && !!syncInfo.at
+      && (!syncInfo.weekStart || syncInfo.weekStart === mondayYmd);
     const syncFailed = !loaded && checkedPref && !!syncInfo.error && (tt.className === prefLabel ? !days.length : true);
     const checkedEmpty = !loaded && !syncFailed && checkedPref && !syncInfo.error && !days.length;
     const gradePills = [1, 2, 3].map((g) => h`
@@ -508,7 +552,6 @@
       <button class="num-pill ${pref.cls === c ? "is-active" : ""}" data-action="tt-class" data-arg="${c}" aria-pressed="${pref.cls === c ? "true" : "false"}">${c}</button>`);
 
     /* 월~금 다섯 칸을 늘 그리고, 받아 온 날만 채운다(받은 날이 적어도 칸이 줄지 않는다) */
-    const monday = U.addDays(U.startOfDay(new Date()), -((new Date().getDay() + 6) % 7));
     const week = Array.from({ length: 5 }, (_, i) => {
       const d = U.addDays(monday, i);
       const ymd = U.ymd(d);

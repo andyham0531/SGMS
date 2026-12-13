@@ -112,12 +112,17 @@
     if (n > e) return "지남";
     return n === s ? "오늘" : "진행 중";
   };
+  /* 등교 주간의 월요일 — 평일이면 이번 주 월요일, 토·일이면 **다가오는 월요일**.
+     주말에도 홈·시간표가 “오늘 수업이 없어요”가 아니라 곧 등교할 주의 시간표를
+     보여 주도록, 어느 주를 그릴지는 이 함수 하나로 정한다.
+     (토·일은 이번 주 월요일에 7일을 더한다 — 12/13(일)이면 12/7 + 7 = 12/14 월.) */
+  U.schoolWeekMonday = (base) => {
+    const now = base ? new Date(base) : new Date();
+    const monday = U.addDays(U.startOfDay(now), -((now.getDay() + 6) % 7));
+    return now.getDay() === 0 || now.getDay() === 6 ? U.addDays(monday, 7) : monday;
+  };
   U.weekRange = () => {
-    const now = new Date();
-    let monday = U.addDays(U.startOfDay(now), -((now.getDay() + 6) % 7));
-    /* 주말에는 다음 학교 주(월~금)를 보여준다. */
-    if (now.getDay() === 0) monday = U.addDays(monday, 1);
-    if (now.getDay() === 6) monday = U.addDays(monday, 2);
+    const monday = U.schoolWeekMonday();
     return Array.from({ length: 5 }, (_, i) => U.addDays(monday, i));
   };
   U.relative = (iso) => {

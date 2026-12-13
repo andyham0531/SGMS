@@ -136,11 +136,11 @@
 .home-note { align-items: center; }
 .home-note a { color: inherit; font-weight: 700; text-decoration: underline; text-underline-offset: 2px; white-space: nowrap; }
 
-/* ── 오늘의 두 카드 (2026-12-13) ─────────────────────────
-   바로가기 타일 대신 홈에 남긴 두 카드 — 오늘의 급식 · 오늘 내 반 시간표.
-   큰 제목 한 줄 + 실제 내용(메뉴·교시)을 그대로 보여 주고, 카드를 누르면
-   해당 화면으로 간다. */
-.home-cards { display: grid; gap: 12px; }
+/* ── 홈의 두 덩이 (2026-12-13) ─────────────────────────
+   바로가기 타일 대신 홈에 남긴 두 카드 — ① 내 반 주간 시간표 ② 오늘의 급식.
+   시간표 카드는 월~금 1~7교시 전체를 보여 주고(.hw-card · .hwg), 급식 카드는
+   메뉴를 그대로 보여 주고 누르면 급식 화면으로 간다(.hc-card). */
+.home-cards { display: grid; gap: 12px; margin-top: 22px; }
 .hc-card {
   display: flex; flex-direction: column;
   padding: 16px 18px;
@@ -186,25 +186,134 @@
 }
 .hc-empty { margin-top: 12px; font-size: 14.5px; font-weight: 700; color: var(--ink-2); }
 .hc-sub { margin-top: 4px; font-size: 12px; line-height: 1.5; color: var(--gray-40); }
-.hc-periods { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 10px; margin-top: 12px; }
-.hc-p { display: flex; align-items: center; gap: 7px; min-width: 0; }
-.hc-p b {
-  display: grid; place-items: center; flex: none;
-  width: 20px; height: 20px; border-radius: 7px;
-  background: var(--surface-3); color: var(--gray-70);
-  font-size: 10.5px; font-weight: 800; font-variant-numeric: tabular-nums;
-}
-.hc-p-t {
-  font-size: 12.5px; font-weight: 600; color: var(--ink-2);
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-}
-.hc-p-t em { font-style: normal; font-weight: 500; color: var(--gray-40); }
+/* (예전 `오늘 내 반 시간표` 요약 카드의 .hc-periods · .hc-p 규칙은 2026-12-13
+   주간 시간표 카드(.hw-card)로 바꾸며 지웠다.) */
 @media (min-width: 861px) {
-  .home-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+  /* 홈의 두 덩이는 이제 폭을 다 쓰는 카드 두 장이다(주간 시간표·급식).
+     급식 메뉴만 넓은 화면에서 두 줄로 나눠 카드가 비어 보이지 않게 한다. */
+  .home-cards { gap: 14px; }
+  .hc-menu { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 26px; }
 }
 @media (max-width: 640px) {
   .hc-card { padding: 14px 15px; border-radius: 18px; }
   .hc-menu li { font-size: 13.5px; }
+}
+
+/* ── 홈 · 내 반 주간 시간표 (2026-12-13) ─────────────────
+   「오늘 몇 교시」 요약 대신 월~금 1~7교시를 홈에서 그대로 보여 준다.
+   시간표 화면(.ttg-*)과 같은 모양을 쓰되, 홈에서는 교시 칸을 좁히고 글자를
+   조금 키워 390px 폰에서도 다섯 열이 한눈에 들어오게 했다(줄바꿈은 단어 단위). */
+.hw-card {
+  padding: 14px 12px 16px;
+  border-radius: 20px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow-card);
+}
+.hw-head { display: flex; align-items: center; gap: 8px; padding: 0 2px; }
+.hw-ic {
+  display: grid; place-items: center; flex: none;
+  width: 30px; height: 30px; border-radius: 10px;
+  background: var(--brand-100); color: var(--brand-700);
+}
+.hw-ic svg { width: 16px; height: 16px; }
+.hw-kicker {
+  flex: 1; min-width: 0;
+  font-size: 14px; font-weight: 800; letter-spacing: -0.02em; color: var(--ink);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.hw-meta {
+  flex: none;
+  padding: 3px 9px; border-radius: var(--r-pill);
+  background: var(--brand-50); border: 1px solid var(--brand-200);
+  font-size: 11.5px; font-weight: 700; color: var(--brand-700);
+  font-variant-numeric: tabular-nums;
+}
+.hw-sub {
+  display: flex; align-items: center; gap: 7px;
+  margin: 6px 2px 11px; font-size: 11.5px; color: var(--gray-40);
+}
+.hw-sub b { font-weight: 700; color: var(--ink-2); }
+.hw-sub span { font-variant-numeric: tabular-nums; }
+.hw-sub span::before { content: "·"; margin-right: 6px; color: var(--gray-35); }
+
+.hwg-head, .hwg-row {
+  display: grid;
+  grid-template-columns: 18px repeat(5, minmax(0, 1fr));
+  gap: 4px;
+}
+.hwg-head { padding-bottom: 4px; }
+.hwg-corner { display: block; }
+.hwg-dow {
+  display: flex; flex-direction: column; align-items: center; gap: 1px;
+  padding: 2px 0 5px;
+}
+.hwg-dow b { font-size: 12px; font-weight: 800; letter-spacing: -0.01em; color: var(--gray-70); }
+.hwg-dow i {
+  font-style: normal; font-size: 9.5px; font-weight: 600; color: var(--gray-40);
+  font-variant-numeric: tabular-nums;
+}
+.hwg-dow.is-today b { color: var(--brand-700); }
+.hwg-dow.is-today i { color: var(--brand-600); }
+.hwg-row + .hwg-row { margin-top: 4px; }
+.hwg-period {
+  display: flex; align-items: center; justify-content: center;
+  font-size: 10px; font-weight: 800; color: var(--gray-40);
+  font-variant-numeric: tabular-nums;
+}
+.hwg-cell {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px;
+  min-height: 44px; padding: 5px 3px;
+  border-radius: 10px; border: 1px solid var(--line);
+  background: var(--surface); text-align: center;
+}
+.hwg-cell b {
+  font-size: 11px; font-weight: 700; line-height: 1.26; letter-spacing: -0.01em; color: var(--ink-2);
+  word-break: keep-all; overflow-wrap: anywhere;
+}
+.hwg-alt {
+  font-size: 9px; font-weight: 600; line-height: 1.22; color: var(--gray-40);
+  word-break: keep-all; overflow-wrap: anywhere;
+}
+.hwg-cell em {
+  font-style: normal; font-size: 8.5px; font-weight: 700; line-height: 1.5;
+  color: var(--brand-700); background: var(--brand-100);
+  padding: 0 4px; border-radius: 3px;
+}
+.hwg-cell.is-empty { background: var(--surface-2); border-style: dashed; }
+.hwg-cell.is-today { background: var(--brand-50); border-color: var(--brand-300); }
+.hwg-cell.is-now {
+  border-color: var(--brand-700);
+  box-shadow: inset 0 0 0 1px var(--brand-700);
+}
+.hwg-cell.is-now b { color: var(--brand-700); }
+.hw-empty {
+  display: flex; flex-direction: column; align-items: center; gap: 5px;
+  padding: 22px 8px 26px; text-align: center;
+}
+.hw-empty b { font-size: 14px; font-weight: 700; color: var(--ink-2); }
+.hw-empty span { font-size: 12px; line-height: 1.5; color: var(--gray-40); word-break: keep-all; }
+
+/* 넓은 화면 — 같은 모양 그대로 칸·글자를 키운다(760px 폭 안에서 한눈에) */
+@media (min-width: 641px) {
+  .hw-card { padding: 18px 18px 20px; border-radius: 22px; }
+  .hwg-head, .hwg-row { grid-template-columns: 26px repeat(5, minmax(0, 1fr)); gap: 8px; }
+  .hwg-head { padding-bottom: 6px; }
+  .hwg-dow b { font-size: 13px; }
+  .hwg-dow i { font-size: 10.5px; }
+  .hwg-period { font-size: 11px; }
+  .hwg-cell { min-height: 56px; padding: 8px 8px; border-radius: 12px; }
+  .hwg-cell b { font-size: 13px; }
+  .hwg-alt { font-size: 10.5px; }
+  .hwg-row + .hwg-row { margin-top: 6px; }
+}
+/* 아주 좁은 폰(320~380) — 다섯 열을 유지한 채 교시 칸·글자만 소폭 줄인다 */
+@media (max-width: 380px) {
+  .hw-card { padding: 12px 9px 14px; }
+  .hwg-head, .hwg-row { grid-template-columns: 16px repeat(5, minmax(0, 1fr)); gap: 3px; }
+  .hwg-cell { min-height: 40px; padding: 4px 2px; }
+  .hwg-cell b { font-size: 10.5px; }
+  .hwg-alt { font-size: 8.5px; }
 }
 /* 좁은 폰 — 머리끝 `=` 버튼이 들어와도 인사 줄이 두 줄로 꺾이지 않게 로그인 알약을 조금 줄인다 */
 @media (max-width: 430px) {

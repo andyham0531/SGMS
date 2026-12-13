@@ -665,17 +665,25 @@
     }
   }
 
-  /** 선택한 학년·반의 이번 주 시간표를 state.timetable 에 채운다 */
-  async function syncTimetable(grade, cls, { silent = false } = {}) {
+  /** 선택한 학년·반의 한 주(월~금) 시간표를 state.timetable 에 채운다
+      weekStart — 그릴 주의 월요일(YYYY-MM-DD·Date). 없으면 이번 주.
+      주말·월요일 아침에는 홈·시간표가 다가오는 등교 주간(U.schoolWeekMonday)을
+      그리므로, 받아 오는 주와 그리는 주가 어긋나지 않게 함께 넘긴다. */
+  async function syncTimetable(grade, cls, { silent = false, weekStart = null } = {}) {
     const st = store();
     const g = Number(grade) || 2;
     const c = Number(cls) || 3;
+    const base = weekStart
+      ? (weekStart instanceof Date ? weekStart : new Date(String(weekStart).slice(0, 10) + "T00:00:00"))
+      : (S.util && S.util.schoolWeekMonday ? S.util.schoolWeekMonday() : new Date());
+    const monday = mondayOf(base);
+    const mondayYmd = ymdOf(monday);
     try {
-      const { days, capped } = await api.timetable(ymdOf(mondayOf(new Date())), g, c);
-      st.state.timetable = { className: `${g}학년 ${c}반`, days, capped: !!capped };
-      /* 어느 학급을 언제 확인했는지 — 자료가 비어 있거나 실패했을 때
+      const { days, capped } = await api.timetable(mondayYmd, g, c);
+      st.state.timetable = { className: `${g}학년 ${c}반`, days, capped: !!capped, weekStart: mondayYmd };
+      /* 어느 학급의 어느 주를 언제 확인했는지 — 자료가 비어 있거나 실패했을 때
          화면이 “불러오는 중”에 머물지 않고 “아직 없어요/못 가져왔어요”로 끝낼 수 있게 한다. */
-      st.state.ttSync = { className: `${g}학년 ${c}반`, at: new Date().toISOString(), error: null };
+      st.state.ttSync = { className: `${g}학년 ${c}반`, weekStart: mondayYmd, at: new Date().toISOString(), error: null };
       if (!silent && S.ui) {
         S.ui.toast(days.length ? `${g}학년 ${c}반 시간표를 나이스에서 가져왔어요` : "이번 주 시간표가 아직 없어요", days.length ? "ok" : "warn");
       }
@@ -685,7 +693,7 @@
     } catch (err) {
       api.lastError = err.message || String(err);
       /* 실패도 기록해 둔다 — 화면이 계속 “불러오는 중”에 머물지 않게(기존 자료는 그대로 둔다). */
-      st.state.ttSync = { className: `${g}학년 ${c}반`, at: new Date().toISOString(), error: api.lastError };
+      st.state.ttSync = { className: `${g}학년 ${c}반`, weekStart: mondayYmd, at: new Date().toISOString(), error: api.lastError };
       if (!silent && S.ui) S.ui.toast("시간표를 가져오지 못했어요: " + api.lastError, "warn");
       return [];
     }
