@@ -1433,7 +1433,7 @@ kbd {
   transition: background .14s;
 }
 .user-btn:hover { background: var(--surface-3); }
-.user-meta { flex: 1; min-width: 0; }
+.user-meta { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .user-name {
   font-size: 13px; font-weight: 600; color: var(--ink);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
