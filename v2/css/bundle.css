@@ -7235,6 +7235,54 @@ body.council-mode .rec-score.is-pen { color: #ffa8a0; }
 .ig-lead-s { margin-top: 3px; font-size: 11.8px; line-height: 1.62; color: var(--gray-70); word-break: keep-all; }
 .ig-lead-s b { color: var(--brand-700); }
 
+/* 「왜 설치해야 하나요?」 — 모달 맨 위의 이유 비교 (2026-12-13)
+   빽빽한 설명 대신 두 줄(웹 50% · 앱 100%)로 읽힌다. 앱 줄만 브랜드 톤으로 올려
+   "설치하면 이만큼 달라진다"가 먼저 눈에 들어오게 한다. */
+.ig-why {
+  display: flex; flex-direction: column; gap: 6px;
+  padding: 11px 12px 12px;
+  border: 1px solid var(--brand-200);
+  border-radius: var(--r-lg);
+  background: linear-gradient(160deg, var(--brand-50), var(--surface) 70%);
+}
+.ig-why-head {
+  margin-bottom: 1px;
+  font-size: 12.5px; font-weight: 700; letter-spacing: -0.02em;
+  color: var(--brand-700);
+}
+.ig-why-row {
+  display: flex; align-items: center; gap: 8px;
+  padding: 7px 9px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--surface);
+}
+.ig-why-ic {
+  flex: none; width: 22px; height: 22px;
+  display: grid; place-items: center; border-radius: 7px;
+  background: var(--surface-3); color: var(--gray-40);
+}
+.ig-why-ic svg { width: 13px; height: 13px; }
+.ig-why-b {
+  flex: 1; min-width: 0;
+  font-size: 11.5px; line-height: 1.5; color: var(--gray-70);
+  word-break: keep-all;
+}
+.ig-why-b b { color: var(--ink-2); font-weight: 700; }
+.ig-why-pct {
+  flex: none; align-self: center;
+  font-size: 11.5px; font-weight: 700; letter-spacing: -0.01em;
+  color: var(--gray-40); font-variant-numeric: tabular-nums;
+}
+.ig-why-row.is-app {
+  border-color: var(--brand-300);
+  background: var(--brand-50);
+}
+.ig-why-row.is-app .ig-why-ic { background: var(--brand-100); color: var(--brand-700); }
+.ig-why-row.is-app .ig-why-b { color: var(--ink); }
+.ig-why-row.is-app .ig-why-b b { color: var(--brand-700); }
+.ig-why-row.is-app .ig-why-pct { color: var(--brand-700); font-size: 12.5px; }
+
 .ig-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 9px; }
 .ig-steps > li {
   display: flex; gap: 10px;
@@ -7294,9 +7342,66 @@ body.council-mode .rec-score.is-pen { color: #ffa8a0; }
 .ig-illwrap { display: flex; flex-direction: column; gap: 9px; }
 .ig-illwrap .ig-fig-list,
 .ig-illwrap .ig-fig-menu,
-.ig-illwrap .ig-fig-dialog { border-style: dashed; background: var(--surface-2); }
+.ig-illwrap .ig-fig-dialog,
+.ig-illwrap .ig-an { border-style: dashed; background: var(--surface-2); }
 .ig-illwrap .ig-row.is-hi,
 .ig-illwrap .ig-fig-dialog .is-hi { background: var(--brand-50); }
+
+/* 인앱 브라우저에서 아이폰과 안드로이드를 가르는 두 번째 그림 (2026-12-13)
+   안드로이드는 메뉴가 오른쪽 위 ⋮ 이고 맨 아래에 ◁ ○ □ 시스템 버튼이 있다.
+   위아래 자리까지 아이폰 그림(.ig-kk)과 다르게 그려, 그림만 봐도 기기가 구분된다. */
+.ig-an {
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: var(--surface);
+}
+.ig-an-top {
+  display: flex; align-items: center; gap: 7px;
+  padding: 7px 9px;
+  border-bottom: 1px solid var(--line-soft);
+  background: var(--surface-3);
+}
+.ig-an-lock { flex: none; display: grid; place-items: center; width: 14px; height: 14px; color: var(--gray-35); }
+.ig-an-lock svg { width: 12px; height: 12px; }
+.ig-an-hit {
+  flex: none; min-width: 26px; height: 22px;
+  display: grid; place-items: center;
+  border: 1px dashed var(--brand-400); border-radius: 7px;
+  background: var(--brand-50); color: var(--brand-700);
+  font-size: 15px; font-weight: 700; line-height: 1;
+}
+.ig-an-hit.is-bot { min-width: 30px; }
+.ig-an-paste {
+  flex: 1; min-width: 0;
+  padding: 3px 7px;
+  border: 1px dashed var(--brand-400); border-radius: 6px;
+  background: var(--brand-50); color: var(--ink-2);
+  font-size: 10px;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.ig-an-pill {
+  flex: none; padding: 3px 8px;
+  border-radius: var(--r-pill);
+  background: var(--brand-100); color: var(--brand-700);
+  font-size: 9.5px; font-weight: 700; line-height: 1.3;
+}
+.ig-an-menu { display: flex; flex-direction: column; border-bottom: 1px solid var(--line-soft); }
+.ig-an-menu.is-bot { border-top: 1px solid var(--line-soft); border-bottom: 0; }
+.ig-an-page { display: flex; flex-direction: column; gap: 5px; padding: 9px 10px; background: var(--surface-2); }
+.ig-an-page i { display: block; height: 7px; border-radius: 4px; background: var(--line); }
+.ig-an-page i:nth-child(1) { width: 58%; background: var(--brand-200); }
+.ig-an-page i:nth-child(2) { width: 80%; }
+.ig-an-page i:nth-child(3) { width: 42%; }
+.ig-an-nav,
+.ig-an-bot {
+  display: flex; align-items: center; justify-content: space-around; gap: 6px;
+  padding: 5px 10px;
+  border-top: 1px solid var(--line-soft);
+  background: var(--surface-3);
+}
+.ig-an-nav b,
+.ig-an-bot b { font-size: 12px; font-weight: 600; color: var(--gray-35); line-height: 1; }
 
 /* 카톡 인앱 브라우저 한 장 — 위 ⋯ 와 아래 □↑ 를 점선으로 표시한다. */
 .ig-kk {
@@ -7469,6 +7574,10 @@ body.council-mode .rec-score.is-pen { color: #ffa8a0; }
   .ig-steps > li { padding: 11px 12px 12px; }
   .ig-step-t { font-size: 12px; }
   .ig-ill { padding: 7px; }
+  .ig-why { padding: 10px 10px 11px; }
+  .ig-why-b { font-size: 11px; }
+  .ig-why-pct { font-size: 11px; }
+  .ig-why-row.is-app .ig-why-pct { font-size: 12px; }
 }
 
 /* 회원가입 약관 카드 안의 「푸시 알림 받기」 행 — 약관 행과 같은 틀을 그대로 쓴다. */
