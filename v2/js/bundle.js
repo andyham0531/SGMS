@@ -12043,8 +12043,10 @@
   };
 
   /* ── 홈의 두 덩이 (2026-12-13) ─────────────────────────
-     ① 내 반 주간 시간표 — 월~금 1~7교시 전체를 홈에서 바로 크게 본다.
-     ② 오늘의 급식(중식) — 메뉴를 그대로 보여 주고 누르면 급식 화면으로 간다.
+     ① 오늘의 급식(중식) — 메뉴를 그대로 보여 주고 누르면 급식 화면으로 간다.
+     ② 내 반 주간 시간표 — 월~금 1~7교시 전체를 홈에서 바로 크게 본다.
+     2026-12-13 밤: 매일 먼저 보는 급식을 위로 올리고, 인사 배너·카드의 세로 여백을
+     조금 줄여 390px 폰의 첫 화면에서 급식과 시간표 윗부분이 함께 보이게 했다.
      시간표는 「오늘 몇 교시」 요약이 아니라 그 주 전체라서, 주말에도 빈 화면이 아니라
      다가오는 등교 주간이 그려지고 오늘 칸·지금 교시만 조용히 강조된다.
      반 선택 UI 는 홈에 두지 않는다(다른 반은 학교생활 → 시간표에서). */
@@ -12259,8 +12261,8 @@
         ${me && me.status === "approved" && S.push && S.push.nudgeHtml ? U.raw(S.push.nudgeHtml()) : ""}
 
         <div class="home-cards">
-          ${homeTimetableCard()}
           ${homeMealCard()}
+          ${homeTimetableCard()}
         </div>
 
         ${lockNote ? h`<div class="callout home-note mt-12">${icon("lock")}<div>${lockNote.text} <a href="${lockNote.href}">${lockNote.label}</a></div></div>` : ""}

@@ -265,12 +265,12 @@ html[data-theme="dark"] .reason-opt.is-on .ro-name,
 html[data-theme="dark"] .vc-a { color: var(--brand-700); }
 
 /* ── ④-2 묶음 세그먼트 · 사이드바 드로어 (2026-12-13) ──────
-   세그먼트 트랙은 카드보다 한 단계 어두운 면, 켜진 알약은 카드와 같은 면으로. */
+   세그먼트 트랙은 카드보다 한 단계 어두운 면. 켜진 칸은 밝은 화면과 같은
+   방식으로 브랜드 파랑 채움 + 흰 글씨(--brand-fill #4d5798 대비 6.7:1)를 쓴다.
+   흰 글씨는 테마와 상관없이 흰색이라 dark 전용 color 규칙은 두지 않는다. */
 html[data-theme="dark"] .seg-track { background: var(--bg-deep); }
 html[data-theme="dark"] .seg-item.is-active {
-  background: var(--surface-2);
-  color: var(--ink);
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.5);
+  box-shadow: 0 2px 8px -2px rgba(0, 0, 0, 0.85);
 }
 html[data-theme="dark"] .seg-count { background: #4d5798; color: #fff; }
 html[data-theme="dark"] .app-shell.drawer-open .sidebar {
