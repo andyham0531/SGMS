@@ -1726,13 +1726,79 @@ kbd {
 .mobile-brand { display: none; align-items: center; gap: 7px; }
 .mobile-brand img { width: 24px; height: 24px; object-fit: contain; }
 .mobile-brand span { font-size: 13.5px; font-weight: 700; letter-spacing: -0.02em; }
+/* 머리끝 `=` 메뉴 버튼 — 좁은 화면에서만 보인다(넓은 화면은 사이드바가 늘 있다). */
+.menu-btn { display: none; }
 
 .scrim {
   position: fixed; inset: 0; z-index: 58;
+  display: none;
   background: rgba(23, 26, 34, 0.38);
   backdrop-filter: blur(2px);
   animation: fade-in .18s ease both;
   border: 0;
+}
+/* 드로어가 열렸을 때만 딤드 배경이 깔린다(누르면 닫힌다) */
+.app-shell.drawer-open .scrim { display: block; }
+/* 손가락 따라 끌어오는 동안에는 딤드 농도를 손가락 위치에 맞춘다 */
+.app-shell.is-dragging .scrim {
+  display: block; animation: none;
+  opacity: var(--drawer-p, 0);
+}
+/* 드로어가 열려 있는 동안 뒤 화면이 같이 스크롤되지 않게 */
+body.drawer-lock { overflow: hidden; }
+
+/* ── 묶음 세그먼트 — 학교생활 · 소통 · 학교소식 안의 서브탭 (2026-12-13) ──
+   토스·피클처럼 회색 트랙 위에 흰 알약이 올라가는 모양. */
+.seg-bar { max-width: 560px; margin: 2px auto 18px; }
+.seg-track {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 4px;
+  padding: 4px;
+  border-radius: 14px;
+  background: var(--surface-3);
+  border: 1px solid var(--line);
+}
+.seg-item {
+  display: flex; align-items: center; justify-content: center; gap: 5px;
+  height: 36px; padding: 0 10px;
+  border-radius: 11px;
+  color: var(--gray-40);
+  font-size: 13px; font-weight: 600; letter-spacing: -0.01em;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  transition: background .16s ease, color .16s ease, box-shadow .16s ease;
+}
+.seg-item:hover { color: var(--ink-2); }
+.seg-item.is-active {
+  background: var(--surface);
+  color: var(--ink);
+  font-weight: 700;
+  box-shadow: var(--shadow-sm);
+}
+.seg-count {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-width: 16px; height: 16px; padding: 0 4px;
+  border-radius: 99px;
+  background: var(--brand-fill); color: #fff;
+  font-size: 9.5px; font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+/* 묶음 안의 화면 — 세그먼트가 제목 역할을 하므로 안쪽 화면의 큰 제목은 숨기고
+   반·주 같은 설명 한 줄과 액션 버튼만 남긴다(제목이 두 번 보이지 않게). */
+/* 넓은 화면에서도 묶음 화면은 세그먼트와 같은 한 줄 폭(760px)으로 모아,
+   탭 바와 내용이 따로 놀지 않게 한다(메시지 화면은 학생회 공간이라 여기 해당 없음). */
+.group-screen .content { max-width: 824px; }
+.group-screen .app-bar { padding-top: 0; padding-bottom: 10px; }
+.group-screen .app-bar-title { display: none; }
+.group-screen .page-head { margin-bottom: 12px; flex-direction: row; align-items: center; gap: 12px; }
+.group-screen .page-head .page-sub { flex: 1; min-width: 0; margin: 0; }
+.group-screen .page-head .page-title,
+.group-screen .page-head .page-eyebrow { display: none; }
+@media (max-width: 1024px) {
+  .seg-bar { margin: 0 0 14px; }
+  .seg-item { height: 34px; font-size: 12.5px; padding: 0 6px; }
+  .group-screen .content { padding-top: 12px; max-width: none; }
 }
 
 /* ── 반응형 ───────────────────────────────────────────── */
@@ -1745,12 +1811,29 @@ kbd {
 }
 
 @media (max-width: 1024px) {
-  /* 하단 탭바가 뜨는 폭에서는 왼쪽 사이드바(드로어)를 아예 쓰지 않는다.
-     홈 타일 · 하단 탭과 같은 메뉴가 세 번째로 겹쳐 보이던 문제(카톡 인앱 · 아이패드 분할 화면). */
-  .sidebar { display: none; }
+  /* 좁은 화면(태블릿·폰·카톡 인앱) — 왼쪽 사이드바는 화면 밖에 있다가 들어오는 드로어다.
+     머리끝 `=` 버튼이나 화면 왼쪽 끝에서의 오른쪽 드래그로 열고,
+     딤드 배경을 누르거나 왼쪽으로 밀면 닫힌다(2026-12-13에 복원). */
+  .sidebar {
+    width: min(288px, 86vw);
+    transform: translateX(-100%);
+    transition: transform .28s cubic-bezier(.32, .72, 0, 1);
+    box-shadow: none;
+    border-right: 0;
+  }
+  .app-shell.drawer-open .sidebar {
+    transform: translateX(0);
+    box-shadow: var(--shadow-lg);
+    border-right: 1px solid var(--line);
+  }
+  /* 손가락을 따라오는 동안에는 애니메이션 없이 위치만 바꾸다 */
+  .app-shell.is-dragging .sidebar {
+    transition: none;
+    transform: translateX(var(--drawer-x, -100%));
+  }
   .app-shell > .main { margin-left: 0; }
   .mobile-brand { display: flex; }
-  .menu-btn { display: none !important; }
+  .menu-btn { display: flex; }
   .topbar { padding: 0 16px; }
   .content { padding: 20px 20px 0; }
   .bottom-nav { display: block; }
@@ -7527,53 +7610,89 @@ body.council-mode .rec-score.is-pen { color: #ffa8a0; }
   font-size: 15px; font-weight: 800; letter-spacing: -0.02em; color: var(--ink);
 }
 
-/* 2열 큰 타일 */
-.tile-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
-.home-tile {
-  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px;
-  min-height: 132px; padding: 18px 12px;
-  border-radius: 22px;
+.home-note { align-items: center; }
+.home-note a { color: inherit; font-weight: 700; text-decoration: underline; text-underline-offset: 2px; white-space: nowrap; }
+
+/* ── 오늘의 두 카드 (2026-12-13) ─────────────────────────
+   바로가기 타일 대신 홈에 남긴 두 카드 — 오늘의 급식 · 오늘 내 반 시간표.
+   큰 제목 한 줄 + 실제 내용(메뉴·교시)을 그대로 보여 주고, 카드를 누르면
+   해당 화면으로 간다. */
+.home-cards { display: grid; gap: 12px; }
+.hc-card {
+  display: flex; flex-direction: column;
+  padding: 16px 18px;
+  border-radius: 20px;
   background: var(--surface);
   border: 1px solid var(--line);
   box-shadow: var(--shadow-card);
   transition: transform .16s ease, box-shadow .16s ease, border-color .16s ease;
 }
-.home-tile:hover { transform: translateY(-2px); box-shadow: var(--shadow-md); border-color: var(--brand-300); }
-.home-tile:active { transform: translateY(0); }
-.tile-ic {
-  display: grid; place-items: center;
-  width: 58px; height: 58px; border-radius: 18px;
+.hc-card:hover { transform: translateY(-2px); box-shadow: var(--shadow-md); border-color: var(--brand-300); }
+.hc-card:active { transform: translateY(0); }
+.hc-head { display: flex; align-items: center; gap: 8px; }
+.hc-ic {
+  display: grid; place-items: center; flex: none;
+  width: 30px; height: 30px; border-radius: 10px;
   background: var(--brand-100); color: var(--brand-700);
 }
-.tile-ic svg { width: 27px; height: 27px; }
-.tile-label { font-size: 14.5px; font-weight: 700; letter-spacing: -0.01em; color: var(--ink-2); }
-.home-tile[data-tone="rights"] .tile-ic { background: #f1ecf7; color: #62447f; }
-.home-tile[data-tone="promo"] .tile-ic { background: #f9edf1; color: #8b3a54; }
-.home-tile[data-tone="planning"] .tile-ic { background: #ecf4ea; color: #456141; }
-.home-tile[data-tone="budget"] .tile-ic { background: #e7f3f3; color: #2a6266; }
-.home-tile[data-tone="arts"] .tile-ic { background: #f9efe8; color: #8d5230; }
-.home-tile[data-tone="sports"] .tile-ic { background: #f7eceb; color: #803a36; }
-.home-tile[data-tone="seondo"] .tile-ic { background: #eaeefb; color: #36427f; }
-
-/* 재학생 전용 타일 — 승인 전에는 잠긐 모양으로 두고 자물쇠를 단다 */
-.home-tile.is-locked { position: relative; background: var(--surface-2); box-shadow: none; border-style: dashed; }
-.home-tile.is-locked .tile-ic { background: var(--surface-3); color: var(--gray-40); }
-.home-tile.is-locked .tile-label { color: var(--gray-40); }
-.home-tile.is-locked:hover { transform: none; border-color: var(--line); box-shadow: none; }
-.tile-lock {
-  position: absolute; top: 10px; right: 10px;
-  display: grid; place-items: center;
-  width: 20px; height: 20px; border-radius: 50%;
-  background: var(--surface); border: 1px solid var(--line); color: var(--gray-40);
+.hc-ic svg { width: 16px; height: 16px; }
+.hc-kicker {
+  flex: 1; min-width: 0;
+  font-size: 13.5px; font-weight: 700; letter-spacing: -0.01em; color: var(--ink);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
-.tile-lock svg { width: 11px; height: 11px; }
-.home-note { align-items: center; }
-.home-note a { color: inherit; font-weight: 700; text-decoration: underline; text-underline-offset: 2px; white-space: nowrap; }
-
+.hc-meta {
+  flex: none;
+  font-size: 11px; font-weight: 600; color: var(--gray-40);
+  font-variant-numeric: tabular-nums;
+}
+.hc-go { display: flex; flex: none; color: var(--gray-35); }
+.hc-go svg { width: 15px; height: 15px; }
+.hc-date { margin-top: 6px; font-size: 11.5px; color: var(--gray-40); }
+.hc-menu { display: grid; gap: 5px; margin: 12px 0 0; padding: 0; list-style: none; }
+.hc-menu li {
+  position: relative; padding-left: 11px;
+  font-size: 14px; font-weight: 600; line-height: 1.35; letter-spacing: -0.01em;
+  color: var(--ink-2);
+  word-break: keep-all;
+}
+.hc-menu li::before {
+  content: ""; position: absolute; left: 1px; top: .62em;
+  width: 4px; height: 4px; border-radius: 50%;
+  background: var(--brand-400);
+}
+.hc-empty { margin-top: 12px; font-size: 14.5px; font-weight: 700; color: var(--ink-2); }
+.hc-sub { margin-top: 4px; font-size: 12px; line-height: 1.5; color: var(--gray-40); }
+.hc-periods { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 10px; margin-top: 12px; }
+.hc-p { display: flex; align-items: center; gap: 7px; min-width: 0; }
+.hc-p b {
+  display: grid; place-items: center; flex: none;
+  width: 20px; height: 20px; border-radius: 7px;
+  background: var(--surface-3); color: var(--gray-70);
+  font-size: 10.5px; font-weight: 800; font-variant-numeric: tabular-nums;
+}
+.hc-p-t {
+  font-size: 12.5px; font-weight: 600; color: var(--ink-2);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.hc-p-t em { font-style: normal; font-weight: 500; color: var(--gray-40); }
 @media (min-width: 861px) {
-  .tile-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-  .home-tile { min-height: 140px; }
+  .home-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
 }
+@media (max-width: 640px) {
+  .hc-card { padding: 14px 15px; border-radius: 18px; }
+  .hc-menu li { font-size: 13.5px; }
+}
+/* 아주 좁은 폰(320~380) — 머리끝 `=` 버튼이 들어와도 앱 이름이 한 줄에 남게 */
+@media (max-width: 380px) {
+  .home-head { gap: 8px; }
+  .hh-mark { width: 38px; height: 38px; border-radius: 12px; }
+  .hh-mark img { width: 25px; height: 25px; }
+  .hh-name { font-size: 15px; }
+  .hh-profile { padding: 0 8px 0 3px; }
+  .hh-profile .avatar + span { display: none; }
+}
+
 
 /* ── 커뮤니티 목록 ───────────────────────────────────── */
 .search-bar {
@@ -7898,8 +8017,9 @@ body.council-mode .rec-score.is-pen { color: #ffa8a0; }
   box-shadow: inset 0 0 0 1px var(--brand-700);
 }
 @media (max-width: 640px) {
-  .tt-actions { flex: 1 1 100%; margin-left: 0; }
-  .sync-btn { flex: 1 1 auto; margin-left: 0; height: 40px; }
+  /* 새로 고침은 보조 동작 — 좁은 화면에서도 폭을 다 쓰지 않고 오른쪽에 작게 */
+  .tt-actions { flex: 0 0 auto; margin-left: auto; }
+  .sync-btn { flex: 0 0 auto; margin-left: 0; height: 34px; padding: 0 13px; font-size: 12px; }
 }
 @media (max-width: 420px) {
   .ttg-head, .ttg-row { grid-template-columns: 24px repeat(5, minmax(0, 1fr)); gap: 4px; }
@@ -7948,25 +8068,7 @@ button.switch { border: 0; padding: 0; cursor: pointer; }
 button.switch:focus-visible { outline: 2px solid var(--brand-400); outline-offset: 2px; }
 
 /* 홈 — 오늘의 급식 · 다가오는 일정 (나이스 실데이터) */
-.home-today { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 4px 0 18px; }
-.home-today:empty { display: none; }
-.ht-card {
-  display: flex; flex-direction: column; gap: 3px;
-  padding: 13px 14px;
-  border: 1px solid var(--line);
-  border-radius: var(--r-lg);
-  background: var(--surface);
-  min-width: 0;
-  text-decoration: none;
-  color: inherit;
-}
-.ht-card:active { transform: scale(.995); }
-.ht-kicker { display: flex; align-items: center; gap: 4px; font-size: 10.5px; font-weight: 700; color: var(--brand-700); letter-spacing: -0.01em; }
-.ht-kicker svg { width: 12px; height: 12px; }
-.ht-main { font-size: 13px; font-weight: 650; color: var(--ink); letter-spacing: -0.02em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.ht-main em { font-style: normal; font-weight: 500; color: var(--gray-40); }
-.ht-sub { font-size: 10.5px; color: var(--gray-40); }
-@media (max-width: 380px) { .home-today { grid-template-columns: 1fr; } }
+
 
 /* ============================================================
    2026-12-08 · 선생님 홈 · 아침선도 벌점 · 오늘의 급식(월~금)
@@ -8413,21 +8515,6 @@ a.tc-card:hover { transform: translateY(-2px); box-shadow: var(--shadow-md); bor
 }
 .hvg-more svg { width: 13px; height: 13px; }
 
-.home-tile.is-wide {
-  grid-column: 1 / -1;
-  flex-direction: row; justify-content: flex-start; gap: 12px;
-  min-height: 84px; padding: 14px 16px; text-align: left;
-}
-.home-tile.is-wide .tile-ic { width: 42px; height: 42px; border-radius: 13px; }
-.home-tile.is-wide .tile-ic svg { width: 21px; height: 21px; }
-.tile-wide-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-.tile-wide-text b { font-size: 14px; font-weight: 800; color: var(--ink-2); }
-.tile-wide-text span { font-size: 11.5px; color: var(--gray-40); }
-.tile-wide-go { display: flex; flex: none; color: var(--gray-35); }
-.tile-wide-go svg { width: 16px; height: 16px; }
-.home-tile.is-wide.is-locked .tile-wide-text b,
-.home-tile.is-wide.is-locked .tile-wide-text span { color: var(--gray-40); }
-
 /* 선생님 홈 하단 — 학교 투표(결과표) 바로가기 */
 .th-vote {
   display: flex; align-items: center; gap: 10px;
@@ -8784,13 +8871,6 @@ html[data-theme="dark"] .lg-dot.is-school { background: var(--line-strong); }
 html[data-theme="dark"] .tt td.is-moving { background: #2a2418; }
 
 /* ── ③ 파스텔 톤 — 부서·학교 소식·따뜻한 강조색 ───────── */
-html[data-theme="dark"] .home-tile[data-tone="rights"] .tile-ic { background: #2a2140; color: #b394d0; }
-html[data-theme="dark"] .home-tile[data-tone="promo"] .tile-ic { background: #33202a; color: #d894ab; }
-html[data-theme="dark"] .home-tile[data-tone="planning"] .tile-ic { background: #1f2c1e; color: #94bc8c; }
-html[data-theme="dark"] .home-tile[data-tone="budget"] .tile-ic { background: #162e31; color: #7fc3c6; }
-html[data-theme="dark"] .home-tile[data-tone="arts"] .tile-ic { background: #33251a; color: #d69a70; }
-html[data-theme="dark"] .home-tile[data-tone="sports"] .tile-ic { background: #33201e; color: #d5928c; }
-html[data-theme="dark"] .home-tile[data-tone="seondo"] .tile-ic { background: #222a4a; color: #9aa6df; }
 
 html[data-theme="dark"] .ni-badge.school { background: #162e31; color: #7fc3c6; }
 html[data-theme="dark"] .ni-badge.award,
@@ -8892,6 +8972,20 @@ html[data-theme="dark"] .dw-pair,
 html[data-theme="dark"] .dt-name,
 html[data-theme="dark"] .reason-opt.is-on .ro-name,
 html[data-theme="dark"] .vc-a { color: var(--brand-700); }
+
+/* ── ④-2 묶음 세그먼트 · 사이드바 드로어 (2026-12-13) ──────
+   세그먼트 트랙은 카드보다 한 단계 어두운 면, 켜진 알약은 카드와 같은 면으로. */
+html[data-theme="dark"] .seg-track { background: var(--bg-deep); }
+html[data-theme="dark"] .seg-item.is-active {
+  background: var(--surface-2);
+  color: var(--ink);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.5);
+}
+html[data-theme="dark"] .seg-count { background: #4d5798; color: #fff; }
+html[data-theme="dark"] .app-shell.drawer-open .sidebar {
+  border-right-color: var(--line-strong);
+  box-shadow: 0 24px 60px -20px rgba(0, 0, 0, 0.9);
+}
 
 /* ── ⑤ 학생회 공간 보호 ─────────────────────────────────
    학생회(body.council-mode)는 '어두운 남색 액자 + 흰 종이 카드'라는

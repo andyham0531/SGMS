@@ -210,6 +210,9 @@
     /* 화면(라우트)이 바뀌면 열려 있던 모달은 함께 닫는다 — 공지 상세·편집 창을 열어 둔 채
        다른 화면으로 넘어갔을 때 이전 화면의 창이 그대로 덮여 있던 문제. */
     if (!sameRoute && lastRouteRaw !== null && UI.isModalOpen()) UI.closeAll();
+    /* 다른 화면으로 넘어가면 드로어도 닫는다 — 열어 둔 채 다음 화면을 그리면
+       어두운 딤드가 화면을 덮은 채 남는다(알림·링크로 들어오는 경우). */
+    if (!sameRoute && S.shell.isDrawerOpen()) S.shell.closeDrawer();
 
     /* 가입이 거부된(rejected) 계정 — 앱 전체를 막지는 않는다. 홈·급식·시간표·학사일정·공지 같은
        공개 화면은 그대로 쓰고, 우산·인권 Ask·커뮤니티처럼 승인된 재학생만 쓰는 기능만
@@ -437,7 +440,11 @@
   let ttSyncKey = null;
   let ttSyncing = false;
   function ensureTimetableFor(route) {
-    if (!route || route.name !== "timetable" || !S.neis || !S.neis.syncTimetable) return;
+    /* 홈의 「오늘 내 반 시간표」 미리보기에도 같은 자료가 필요하다(2026-12-13).
+       학생 홈에서만, 학번이 있는 승인 계정에 한해 조용히 받아 둔다. */
+    if (!route || (route.name !== "timetable" && route.name !== "home")) return;
+    if (!S.neis || !S.neis.syncTimetable) return;
+    if (route.name === "home" && !store.timetableMine()) return;
     if (S.db && S.db.settled === false) return;
     if (store.isDemoTimetable()) { ttSyncKey = null; return; }
     const pref = store.timetablePref();
@@ -724,6 +731,10 @@
     UI.toast(decision === "approved" ? "보고서를 승인했어요" : "수정 요청을 보냈어요");
   };
   A["goto-login"] = () => { UI.closeMenu(); S.ui.authStep = "signin"; S.router.go("login"); };
+  /* 좁은 화면 왼쪽 사이드바 드로어 — 화면을 다시 그리지 않고 클래스만 바꿔 움직인다. */
+  A["open-drawer"] = () => S.shell.openDrawer();
+  A["close-drawer"] = () => S.shell.closeDrawer();
+  A["toggle-drawer"] = () => S.shell.toggleDrawer();
   /* 서브 헤더 “← 뒤로가기” — 이전 화면으로, 기록이 없으면 상위 화면으로 */
   A["nav-back"] = () => {
     const route = S.router.parse();
@@ -5351,6 +5362,18 @@
   }
 
   document.addEventListener("click", (e) => {
+    /* 드로어 안 메뉴를 누르면 드로어를 바로 닫는다.
+       이미 그 화면이라 hash가 바뀌지 않는 경우에도 메뉴가 열린 채 남지 않게 다시 그린다. */
+    const drawerLink = e.target.closest?.(".sidebar a[href]");
+    if (drawerLink && S.shell.isDrawerOpen()) {
+      S.shell.closeDrawer();
+      const href = drawerLink.getAttribute("href") || "";
+      if (href.charAt(0) === "#" && location.hash === href) {
+        e.preventDefault();
+        S.app.refresh();
+        return;
+      }
+    }
     const actionEl = closestAction(e.target);
     if (actionEl) {
       const name = actionEl.getAttribute("data-action");
@@ -6080,6 +6103,7 @@
     if (e.key === "Escape") {
       if (UI.closeModal()) return;
       if (UI.isMenuOpen()) { UI.closeMenu(); return; }
+      if (S.shell.isDrawerOpen && S.shell.isDrawerOpen()) { S.shell.closeDrawer(); return; }
       return;
     }
     if (e.target.id === "msgInput" && e.key === "Enter" && !e.shiftKey) {

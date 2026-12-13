@@ -176,40 +176,83 @@
     slot.innerHTML = items.length ? String(S.views.heroCard(items, S.ui.heroIndex, pinned)) : "";
   };
 
-  /* 오늘의 급식 · 다가오는 학사일정 — 나이스에서 받은 실제 데이터로 채운다 */
-  function homeTodayCard() {
+  /* ── 오늘의 두 카드 (2026-12-13) ─────────────────────────
+     홈은 바로가기 타일 대신 “앱을 켜면 바로 알아야 하는 두 가지”만 큰 카드로 둔다.
+     ① 오늘의 급식(중식)  ② 오늘 내 반 시간표.
+     카드를 누르면 각각 급식(#/meals) · 시간표(#/timetable) 화면으로 간다.
+     자료가 아직 없거나(불러오는 중) 급식·수업이 없는 날에는 그 사실을 한 줄로 알린다. */
+  function todayLabel() {
+    const d = new Date();
+    return `${d.getMonth() + 1}월 ${d.getDate()}일 ${DOW[d.getDay()]}요일`;
+  }
+
+  function homeMealCard() {
     const meal = store.mealToday(0);
-    const today = U.ymd(new Date());
-    const next = (store.schoolSchedule() || [])
-      .filter((e) => String(e.end || e.start).slice(0, 10) >= today)
-      .sort((a, b) => String(a.start).localeCompare(String(b.start)))[0];
-    const menu = (meal && (meal.lunch || []).length ? meal.lunch : []).filter(Boolean);
-    /* 첫 방문(게스트)에도 두 카드 자리가 비지 않게 — 자료가 없으면 불러오는 중으로 둔다 */
+    const menu = (meal && Array.isArray(meal.lunch) ? meal.lunch : []).filter(Boolean);
+    const known = (store.state.meals || []).length > 0;
     return h`
-      <div class="home-today">
-        ${meal ? h`
-          <a class="ht-card" href="#/meals">
-            <span class="ht-kicker">${icon("meal")} 오늘의 중식</span>
-            <span class="ht-main">${menu[0] || "오늘은 급식이 없어요"}${menu.length > 1 ? h`<em> 외 ${menu.length - 1}가지</em>` : ""}</span>
-            <span class="ht-sub">${meal.lunchKcal ? meal.lunchKcal + " kcal" : "급식 보기"}</span>
-          </a>` : h`
-          <a class="ht-card" href="#/meals">
-            <span class="ht-kicker">${icon("meal")} 오늘의 중식</span>
-            <span class="ht-main">${(store.state.meals || []).length ? "오늘은 급식이 없어요" : "급식을 불러오는 중이에요"}</span>
-            <span class="ht-sub">${(store.state.meals || []).length ? "이번 주 급식 보기" : "잠시 뒤 다시 봐 주세요"}</span>
-          </a>`}
-        ${next ? h`
-          <a class="ht-card" href="#/calendar">
-            <span class="ht-kicker">${icon("calendar")} 다가오는 일정</span>
-            <span class="ht-main">${next.title}</span>
-            <span class="ht-sub">${U.dateLabel(next.start, true)} · ${U.eventDday(next.start, next.end)}</span>
-          </a>` : h`
-          <a class="ht-card" href="#/calendar">
-            <span class="ht-kicker">${icon("calendar")} 다가오는 일정</span>
-            <span class="ht-main">${S.db && S.db.settled === false ? "학사일정을 불러오는 중이에요" : "예정된 학사일정이 없어요"}</span>
-            <span class="ht-sub">학사일정 열기</span>
-          </a>`}
+      <a class="hc-card" href="#/meals" aria-label="오늘의 급식 ${menu.length ? menu.join(", ") : "보기"}">
+        <span class="hc-head">
+          <span class="hc-ic">${icon("meal")}</span>
+          <span class="hc-kicker">오늘의 급식</span>
+          <span class="hc-meta">${meal && meal.lunchKcal ? meal.lunchKcal + " kcal" : "중식"}</span>
+          <span class="hc-go">${icon("chevronRight")}</span>
+        </span>
+        <span class="hc-date">${todayLabel()}</span>
+        ${menu.length
+          ? h`<ul class="hc-menu">${menu.map((m) => h`<li>${m}</li>`)}</ul>`
+          : h`<span class="hc-empty">${known ? "오늘은 급식이 없어요" : "급식을 불러오는 중이에요"}</span>
+              <span class="hc-sub">${known ? "이번 주 급식 보기" : "잠시 뒤 다시 봐 주세요"}</span>`}
+      </a>`;
+  }
+
+  function homeTimetableCard() {
+    const mine = store.timetableMine();
+    const tt = store.state.timetable || {};
+    const label = mine ? `${mine.grade}학년 ${mine.cls}반` : "";
+    /* 지금 기기·상태의 시간표가 내 반 것인지 — 아니면 동기화가 끝날 때까지 기다린다. */
+    const matched = !!(mine && tt.className === label);
+    const days = Array.isArray(tt.days) ? tt.days : [];
+    const todayYmd = U.ymd(new Date());
+    const day = matched ? days.find((x) => String(x.date).slice(0, 10) === todayYmd) : null;
+    const periods = day && Array.isArray(day.periods) ? day.periods : [];
+    const syncInfo = store.state.ttSync || {};
+    const checked = matched && syncInfo.className === label && !!syncInfo.at;
+    const failed = matched && checked && !!syncInfo.error;
+
+    let body;
+    if (!mine) {
+      body = h`<span class="hc-empty">로그인하면 내 반 시간표가 보여요</span>
+        <span class="hc-sub">학번으로 로그인하고 오늘 수업을 확인해요</span>`;
+    } else if (periods.length) {
+      body = h`<div class="hc-periods">
+        ${periods.map((p) => h`
+          <span class="hc-p">
+            <b>${p.period}</b>
+            <span class="hc-p-t">${p.subjectFirst || p.subject}${p.subjectAlt ? h`<em> / ${p.subjectAlt}</em>` : ""}</span>
+          </span>`)}
       </div>`;
+    } else if (matched) {
+      body = h`<span class="hc-empty">오늘은 수업이 없어요</span>
+        <span class="hc-sub">${checked && !days.length ? "이번 주 시간표가 아직 올라오지 않았어요" : "주말·휴업일이라 시간표가 없어요"}</span>`;
+    } else if (failed) {
+      body = h`<span class="hc-empty">시간표를 가져오지 못했어요</span>
+        <span class="hc-sub">시간표 화면에서 새로 고침을 눌러 주세요</span>`;
+    } else {
+      body = h`<span class="hc-empty">시간표를 불러오는 중이에요</span>
+        <span class="hc-sub">잠시 뒤 다시 봐 주세요</span>`;
+    }
+    return h`
+      <a class="hc-card" href="#/timetable" aria-label="오늘 내 반 시간표 보기">
+        <span class="hc-head">
+          <span class="hc-ic">${icon("grid")}</span>
+          <span class="hc-kicker">오늘 내 반 시간표</span>
+          <span class="hc-meta">${label}</span>
+          <span class="hc-go">${icon("chevronRight")}</span>
+        </span>
+        <span class="hc-date">${todayLabel()}</span>
+        ${body}
+      </a>`;
   }
 
   /* ── 진행 중인 학교 투표 — 인사 배너 아래 · 학교 상황(급식·일정) 바로 위 ──
@@ -273,34 +316,24 @@
     const myClass = guest ? "" : store.myClassLabel();
     const { items: heroItems, pinned: heroPinned } = S.views.heroList();
     const heroIndex = heroItems.length ? mod(S.ui.heroIndex || 0, heroItems.length) : 0;
-    /* 학교 투표 — 승인된 계정이면 목록·내 응답을 듣고, 진행 중인 투표를 학교 상황 위에 띄운다. */
+    /* 학교 투표 — 승인된 계정이면 목록·내 응답을 듣고, 진행 중인 투표를 맨 위에 띄운다. */
     if (S.votes) S.votes.start();
-    const voteOpen = S.votes ? S.votes.myOpenVotes() : [];
-    const voteTodo = S.votes ? voteOpen.filter((v) => !S.votes.myBallot(v.id)) : [];
-    /* 학교 생활 타일 — 순서는 사용자 지정(2026-12-07 #2332):
-       공지사항 · 급식 / 시간표 · 학사일정 / 건의함 · 커뮤니티 / 우산 대여 · 내 벌점
-       (학교 홈페이지 가정통신문·수상 소식은 공지사항 안에서 본다.) */
-    const tiles = [
-      { label: "공지사항", href: "#/notices", icon: "megaphone", tone: "brand" },
-      { label: "급식", href: "#/meals", icon: "meal", tone: "arts" },
-      { label: "시간표", href: "#/timetable", icon: "grid", tone: "seondo" },
-      { label: "학사일정", href: "#/calendar", icon: "calendar", tone: "promo" },
-      { label: "인권 Ask", href: "#/ask", icon: "heart", tone: "rights", approved: true },
-      { label: "커뮤니티", href: "#/community", icon: "chat", tone: "planning", approved: true },
-      { label: "우산 대여", href: "#/umbrella", icon: "umbrella", tone: "budget", approved: true },
-      { label: "내 벌점", href: "#/my-record", icon: "shield", tone: "sports" },
-    ];
-    /* 재학생 전용 타일(우산·인권 Ask·커뮤니티)은 승인된 계정에만 열린다.
-       잠긴 타일은 자물쇠를 달고, 왜 잠겼는지 한 줄로 알린다. */
+    /* 재학생만 쓰는 화면(우산·인권 Ask·커뮤니티·학교 투표)은 승인된 계정에만 열린다.
+       잠겨 있을 때는 왜 잠겼는지 한 줄로 알린다. */
     const approved = !!me && me.status === "approved";
     const lockNote = approved ? "" : !me
-      ? { text: "우산 대여·인권 Ask·커뮤니티는 재학생 로그인 후 쓸 수 있어요.", label: "로그인", href: "#/login" }
+      ? { text: "우산 대여·인권 Ask·커뮤니티·학교 투표는 재학생 로그인 후 쓸 수 있어요.", label: "로그인", href: "#/login" }
       : me.status === "pending"
-        ? { text: "재학생 인증을 확인하고 있어요. 승인되면 우산 대여·인권 Ask·커뮤니티가 열려요.", label: "심사 상태 보기", href: "#/pending" }
-        : { text: "가입이 승인되지 않아 우산 대여·인권 Ask·커뮤니티가 잠겨 있어요.", label: "사유 보기 · 다시 신청", href: "#/login" };
+        ? { text: "재학생 인증을 확인하고 있어요. 승인되면 우산·인권 Ask·커뮤니티가 열려요.", label: "심사 상태 보기", href: "#/pending" }
+        : { text: "가입이 승인되지 않아 우산·인권 Ask·커뮤니티가 잠겨 있어요.", label: "사유 보기 · 다시 신청", href: "#/login" };
+    /* 오늘 내 반 시간표 카드가 쓰는 자료 — 학번이 있으면 이 화면에서도 조용히 받아 둔다
+       (app.js 의 ensureTimetableFor). */
     return h`
       <div class="app-screen home-screen">
         <header class="home-head">
+          <button type="button" class="icon-btn menu-btn" data-action="open-drawer" aria-label="메뉴 열기" aria-controls="sidebar" aria-expanded="false">
+            ${icon("menu2")}
+          </button>
           <span class="hh-mark"><img src="assets/sahs-emblem.png" alt="" aria-hidden="true"></span>
           <div class="hh-text">
             <div class="hh-name">서울미술고등학교+</div>
@@ -319,33 +352,13 @@
 
         ${me && me.status === "approved" && S.push && S.push.nudgeHtml ? U.raw(S.push.nudgeHtml()) : ""}
 
-        ${homeTodayCard()}
+        <h2 class="home-sec">오늘</h2>
+        <div class="home-cards">
+          ${homeMealCard()}
+          ${homeTimetableCard()}
+        </div>
 
         ${lockNote ? h`<div class="callout home-note mt-12">${icon("lock")}<div>${lockNote.text} <a href="${lockNote.href}">${lockNote.label}</a></div></div>` : ""}
-
-        <h2 class="home-sec">학교 생활</h2>
-        <div class="tile-grid">
-          ${tiles.map((t) => h`
-            <a class="home-tile ${t.approved && !approved ? "is-locked" : ""}" href="${t.href}" data-tone="${t.tone}"
-              aria-label="${t.approved && !approved ? t.label + " — 승인 후 이용" : t.label}">
-              <span class="tile-ic">${icon(t.icon)}</span>
-              <span class="tile-label">${t.label}</span>
-              ${t.approved && !approved ? h`<span class="tile-lock">${icon("lock")}</span>` : ""}
-            </a>`)}
-          <a class="home-tile is-wide ${approved ? "" : "is-locked"}" href="#/votes" data-tone="brand"
-            aria-label="학교 투표${approved ? "" : " — 승인 후 이용"}">
-            <span class="tile-ic">${icon("vote")}</span>
-            <span class="tile-wide-text">
-              <b>학교 투표</b>
-              <span>${approved
-                ? (voteOpen.length
-                  ? (voteTodo.length ? "진행 중 " + voteOpen.length + "건 · 지금 참여해요" : "진행 중 " + voteOpen.length + "건 · 참여 완료")
-                  : "진행 중인 투표가 없어요")
-                : "승인 후 이용할 수 있어요"}</span>
-            </span>
-            ${approved ? h`<span class="tile-wide-go">${icon("chevronRight")}</span>` : h`<span class="tile-lock">${icon("lock")}</span>`}
-          </a>
-        </div>
       </div>`;
   };
 

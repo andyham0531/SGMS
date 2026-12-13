@@ -469,13 +469,79 @@
 .mobile-brand { display: none; align-items: center; gap: 7px; }
 .mobile-brand img { width: 24px; height: 24px; object-fit: contain; }
 .mobile-brand span { font-size: 13.5px; font-weight: 700; letter-spacing: -0.02em; }
+/* 머리끝 `=` 메뉴 버튼 — 좁은 화면에서만 보인다(넓은 화면은 사이드바가 늘 있다). */
+.menu-btn { display: none; }
 
 .scrim {
   position: fixed; inset: 0; z-index: 58;
+  display: none;
   background: rgba(23, 26, 34, 0.38);
   backdrop-filter: blur(2px);
   animation: fade-in .18s ease both;
   border: 0;
+}
+/* 드로어가 열렸을 때만 딤드 배경이 깔린다(누르면 닫힌다) */
+.app-shell.drawer-open .scrim { display: block; }
+/* 손가락 따라 끌어오는 동안에는 딤드 농도를 손가락 위치에 맞춘다 */
+.app-shell.is-dragging .scrim {
+  display: block; animation: none;
+  opacity: var(--drawer-p, 0);
+}
+/* 드로어가 열려 있는 동안 뒤 화면이 같이 스크롤되지 않게 */
+body.drawer-lock { overflow: hidden; }
+
+/* ── 묶음 세그먼트 — 학교생활 · 소통 · 학교소식 안의 서브탭 (2026-12-13) ──
+   토스·피클처럼 회색 트랙 위에 흰 알약이 올라가는 모양. */
+.seg-bar { max-width: 560px; margin: 2px auto 18px; }
+.seg-track {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 4px;
+  padding: 4px;
+  border-radius: 14px;
+  background: var(--surface-3);
+  border: 1px solid var(--line);
+}
+.seg-item {
+  display: flex; align-items: center; justify-content: center; gap: 5px;
+  height: 36px; padding: 0 10px;
+  border-radius: 11px;
+  color: var(--gray-40);
+  font-size: 13px; font-weight: 600; letter-spacing: -0.01em;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  transition: background .16s ease, color .16s ease, box-shadow .16s ease;
+}
+.seg-item:hover { color: var(--ink-2); }
+.seg-item.is-active {
+  background: var(--surface);
+  color: var(--ink);
+  font-weight: 700;
+  box-shadow: var(--shadow-sm);
+}
+.seg-count {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-width: 16px; height: 16px; padding: 0 4px;
+  border-radius: 99px;
+  background: var(--brand-fill); color: #fff;
+  font-size: 9.5px; font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+/* 묶음 안의 화면 — 세그먼트가 제목 역할을 하므로 안쪽 화면의 큰 제목은 숨기고
+   반·주 같은 설명 한 줄과 액션 버튼만 남긴다(제목이 두 번 보이지 않게). */
+/* 넓은 화면에서도 묶음 화면은 세그먼트와 같은 한 줄 폭(760px)으로 모아,
+   탭 바와 내용이 따로 놀지 않게 한다(메시지 화면은 학생회 공간이라 여기 해당 없음). */
+.group-screen .content { max-width: 824px; }
+.group-screen .app-bar { padding-top: 0; padding-bottom: 10px; }
+.group-screen .app-bar-title { display: none; }
+.group-screen .page-head { margin-bottom: 12px; flex-direction: row; align-items: center; gap: 12px; }
+.group-screen .page-head .page-sub { flex: 1; min-width: 0; margin: 0; }
+.group-screen .page-head .page-title,
+.group-screen .page-head .page-eyebrow { display: none; }
+@media (max-width: 1024px) {
+  .seg-bar { margin: 0 0 14px; }
+  .seg-item { height: 34px; font-size: 12.5px; padding: 0 6px; }
+  .group-screen .content { padding-top: 12px; max-width: none; }
 }
 
 /* ── 반응형 ───────────────────────────────────────────── */
@@ -488,12 +554,29 @@
 }
 
 @media (max-width: 1024px) {
-  /* 하단 탭바가 뜨는 폭에서는 왼쪽 사이드바(드로어)를 아예 쓰지 않는다.
-     홈 타일 · 하단 탭과 같은 메뉴가 세 번째로 겹쳐 보이던 문제(카톡 인앱 · 아이패드 분할 화면). */
-  .sidebar { display: none; }
+  /* 좁은 화면(태블릿·폰·카톡 인앱) — 왼쪽 사이드바는 화면 밖에 있다가 들어오는 드로어다.
+     머리끝 `=` 버튼이나 화면 왼쪽 끝에서의 오른쪽 드래그로 열고,
+     딤드 배경을 누르거나 왼쪽으로 밀면 닫힌다(2026-12-13에 복원). */
+  .sidebar {
+    width: min(288px, 86vw);
+    transform: translateX(-100%);
+    transition: transform .28s cubic-bezier(.32, .72, 0, 1);
+    box-shadow: none;
+    border-right: 0;
+  }
+  .app-shell.drawer-open .sidebar {
+    transform: translateX(0);
+    box-shadow: var(--shadow-lg);
+    border-right: 1px solid var(--line);
+  }
+  /* 손가락을 따라오는 동안에는 애니메이션 없이 위치만 바꾸다 */
+  .app-shell.is-dragging .sidebar {
+    transition: none;
+    transform: translateX(var(--drawer-x, -100%));
+  }
   .app-shell > .main { margin-left: 0; }
   .mobile-brand { display: flex; }
-  .menu-btn { display: none !important; }
+  .menu-btn { display: flex; }
   .topbar { padding: 0 16px; }
   .content { padding: 20px 20px 0; }
   .bottom-nav { display: block; }

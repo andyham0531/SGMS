@@ -143,6 +143,11 @@
         action: "profile",
       }));
       settings.push(row({
+        ic: "shield", title: "내 벌점",
+        sub: "선도 벌점 기록 확인",
+        href: "#/my-record",
+      }));
+      settings.push(row({
         ic: "bell", title: "앱 안에서 메시지 알림",
         sub: alertsOn ? "새 메시지가 오면 화면 안에서 알려 줘요" : "화면 안 알림을 꺼 두었어요",
         action: "toggle-message-alerts",

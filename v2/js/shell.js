@@ -23,15 +23,55 @@
     { id: "school-news", label: "가정통신문 · 수상", icon: "school", href: "#/school-news" },
   ];
 
+  /* ── 학생 공간의 다섯 칸 (2026-12-13) ─────────────────────
+     홈 · 학교생활 · 소통 · 학교소식 · 내 정보. 앞의 네 칸 중 셋은 그 안을
+     세그먼트(서브탭)로 나눈다. 화면 주소는 예전 그대로다(#/meals · #/timetable …) —
+     묶음은 “지금 어느 하단 탭 안인가”만 알려 주므로, 사이드바·알림·우산 QR로
+     바로 들어와도 하단 탭과 세그먼트가 함께 켜지고 기존 링크도 그대로 산다. */
+  const STUDENT_GROUPS = [
+    { id: "home", label: "홈", icon: "home", href: "#/home" },
+    { id: "life", label: "학교생활", icon: "school", href: "#/meals", tabs: [
+      { id: "meals", label: "급식", route: "meals" },
+      { id: "timetable", label: "시간표", route: "timetable" },
+      { id: "calendar", label: "학사일정", route: "calendar" },
+    ] },
+    { id: "talk", label: "소통", icon: "chat", href: "#/community", tabs: [
+      { id: "community", label: "커뮤니티", route: "community" },
+      { id: "messages", label: "메시지", route: "messages" },
+      { id: "ask", label: "인권 Ask", route: "ask" },
+    ] },
+    { id: "news", label: "학교소식", icon: "megaphone", href: "#/notices", tabs: [
+      { id: "notices", label: "공지사항", route: "notices" },
+      { id: "votes", label: "학교 투표", route: "votes" },
+      { id: "umbrella", label: "우산 대여", route: "umbrella" },
+    ] },
+    { id: "me", label: "내 정보", icon: "user", href: "#/me" },
+  ];
+  /* 화면 이름 → 어느 묶음의 어느 칸인가. tab이 null이면 묶음의 세부 화면이다
+     (공지 안의 가정통신문 · 수상, 내 정보 안의 내 벌점). */
+  const GROUP_OF = {};
+  STUDENT_GROUPS.forEach((g) => (g.tabs || []).forEach((t) => { GROUP_OF[t.route] = { group: g.id, tab: t.id }; }));
+  GROUP_OF["school-news"] = { group: "news", tab: null };
+  GROUP_OF["my-record"] = { group: "me", tab: null };
+  const groupDef = (id) => STUDENT_GROUPS.find((g) => g.id === id) || null;
+  /* 메시지는 학생회 임원만 열리는 화면이라(서버 규칙도 isCouncil), 일반 학생에게는
+     소통 묶음에서 그 칸을 보이지 않는다 — 누르면 홈으로 되돌아오는 빈 칸이 되기 때문. */
+  const tabsOf = (g) => (g && g.tabs ? g.tabs.filter((t) => t.id !== "messages" || store.isCouncilMember()) : []);
+
   const COUNCIL_ROUTES = ["council", "messages", "archive", "dept", "admin", "teacher"];
   const TEACHER_ROUTES = ["teacher-home", "teacher-morning", "teacher-lunch", "teacher", "admin", "dept", "council"];
   /* 선생님은 어느 화면을 열어도 선생님 메뉴를 본다(학생·학생회 메뉴와 따로). */
   const mode = () => {
     if (store.isTeacher()) return "teacher";
+    const cur = S.router.current();
     /* 내 정보는 공간마다 주소가 다르다 — 학생 #/me, 학생회 #/me/council.
        같은 화면이지만 사이드바·하단 탭은 그 공간의 메뉴를 그린다. */
-    if (S.router.current().name === "me" && S.router.current().param === "council") return "council";
-    return COUNCIL_ROUTES.includes(S.router.current().name) ? "council" : "student";
+    if (cur.name === "me" && cur.param === "council") return "council";
+    /* 메시지는 학생회 임원만 열리는 화면이다(서버 규칙 isCouncil). 임원에게는 워크스페이스의
+       대화 공간이라 예전처럼 학생회 메뉴로 그리고, 일반 학생이 주소로 들어와 잠깐 그려지는
+       순간에는 학생회 메뉴가 비치지 않게 학생 메뉴로 그린다(곳바로 홈으로 돌려보낸다). */
+    if (cur.name === "messages" && !store.isCouncilMember()) return "student";
+    return COUNCIL_ROUTES.includes(cur.name) ? "council" : "student";
   };
 
   /* 선생님 전용 메뉴 — 선생님 홈 · 승인/결재 · 아침선도 벌점 · 급식선도 · 메시지 */
@@ -65,6 +105,14 @@
     if (r.name === "council" && !r.param) return true;
     /* 내 정보는 하단 탭으로 바로 들어오는 화면이라 「← 뒤로가기」를 두지 않는다. */
     if (r.name === "me") return true;
+    /* 다섯 칸의 첫 화면(급식·시간표·학사일정 …)도 하단 탭의 한 자리다 —
+       「← 뒤로가기」 대신 브랜드 머리끝과 세그먼트를 둔다. 글 상세·투표 상세처럼
+       한 단계 더 들어간 화면(param이 있는 화면)만 뒤로가기를 쓴다. */
+    const g = GROUP_OF[r.name];
+    if (g && g.tab && mode() === "student") {
+      if (r.name === "messages") return true;   /* 대화 화면도 그 안에서 화살표로 나온다 */
+      return !r.param;
+    }
     return false;
   }
 
@@ -106,6 +154,8 @@
       return r.tab ? `dept/${r.param}` : (mode() === "council" ? "council" : "home");
     }
     if (r.name === "community" && r.param) return "community";
+    /* 내 벌점은 내 정보 안의 한 화면이다 — 뒤로가기로 내 정보로 돌아간다. */
+    if (r.name === "my-record" && !store.isTeacher()) return "me";
     if (r.name === "admin") return "council";
     /* 내 정보의 한 단계 위 — 그 공간의 홈 */
     if (r.name === "me") {
@@ -343,6 +393,9 @@
     return h`
       <header class="topbar">
         <div class="topbar-left">
+          <button type="button" class="icon-btn menu-btn" data-action="open-drawer" aria-label="메뉴 열기" aria-controls="sidebar" aria-expanded="false">
+            ${icon("menu2")}
+          </button>
           <a class="mobile-brand" href="${mode() === "teacher" ? "#/teacher-home" : mode() === "council" ? "#/council" : "#/home"}" aria-label="${mode() === "teacher" ? "선생님 홈" : mode() === "council" ? "학생회 워크스페이스 홈" : "서울미술고등학교+ 홈"}">
             ${UI.emblem()}<span>${mode() === "teacher" ? "선생님" : mode() === "council" ? "학생회" : "서미고+"}</span>
           </a>
@@ -482,23 +535,30 @@
       councilItems.push({ id: "council-schedule", label: "일정", icon: "calendar", href: "#/council/schedule" });
     }
     councilItems.push({ id: "me", label: "내 정보", icon: "user", href: "#/me/council" });
-    /* 학생 탭: 홈 · 커뮤니티 · 내 정보 — 급식·시간표·학사일정·우산·투표·내 벌점은
-       모두 홈 타일에서 들어간다. 하단 탭은 매일 쓰는 세 칸만 둔다. */
+    /* 학생 탭: 홈 · 학교생활 · 소통 · 학교소식 · 내 정보 (2026-12-13).
+       앞의 네 칸 중 셋은 화면 위쪽 세그먼트로 급식/시간표/학사일정처럼 하위 기능을 오간다.
+       예전 개별 주소(#/meals·#/community…)는 그대로 살아 있고, 그 주소로 들어와도
+       이 탭과 세그먼트가 함께 켜진다. */
+    const here = GROUP_OF[S.router.current().name];
+    const studentActive = S.router.current().name === "home"
+      ? "home"
+      : here ? here.group : S.shell.active;
+    const studentUnread = store.me() ? store.totalUnread() : 0;
+    const studentItems = STUDENT_GROUPS.map((g) => ({
+      ...g,
+      count: g.id === "talk" ? studentUnread : 0,
+    }));
     const items = m === "council"
       ? councilItems
-      : [
-          { id: "home", label: "홈", icon: "home", href: "#/home" },
-          { id: "community", label: "커뮤니티", icon: "chat", href: "#/community" },
-          { id: "me", label: "내 정보", icon: "user", href: "#/me" },
-        ];
+      : studentItems.map((g) => ({ id: g.id, label: g.label, icon: g.icon, href: g.href, count: g.count }));
     /* 학생회 일정 화면에서는 4번째 탭(일정)이 켜지고 홈은 꺼진다. */
     const onSchedule = S.router.current().name === "council" && S.router.current().param === "schedule";
-    const activeId = onSchedule && m === "council" ? "council-schedule" : S.shell.active;
+    const activeId = m === "council" ? (onSchedule ? "council-schedule" : S.shell.active) : studentActive;
     return h`
-      <nav class="bottom-nav" aria-label="하단 메뉴">
+      <nav class="bottom-nav ${m === "student" ? "is-student" : ""}" aria-label="하단 메뉴">
         <div class="bottom-nav-inner">
           ${items.map((i) => {
-            const n = i.id === "messages" ? store.totalUnread() : 0;
+            const n = m === "council" ? (i.id === "messages" ? store.totalUnread() : 0) : (i.count || 0);
             return h`<a class="bnav-item ${activeId === i.id ? "is-active" : ""}" href="${i.href}" aria-current="${activeId === i.id ? "page" : "false"}">
             ${icon(i.icon)}<span>${i.label}</span>${n ? h`<span class="bnav-badge">${n > 99 ? "99+" : n}</span>` : ""}</a>`;
           })}
@@ -519,8 +579,141 @@
     return on ? "실시간 푸시 알림 · 켜짐" : "실시간 푸시 알림 켜기";
   }
 
+  /* ── 묶음의 세그먼트(서브탭) ──────────────────────────────
+     「학교생활 · 소통 · 학교소식」 안에서 급식/시간표/학사일정 처럼
+     바로 옆 화면으로 건너뛰는 한 줄. 탭은 링크라 주소가 그대로 남고,
+     기존 주소(#/meals 등)로 들어와도 같은 자리가 켜진다. */
+  function groupBar() {
+    if (mode() !== "student") return "";
+    const route = S.router.current();
+    const here = GROUP_OF[route.name];
+    if (!here || !here.tab) return "";
+    const g = groupDef(here.group);
+    if (!g || !g.tabs) return "";
+    const tabs = tabsOf(g);
+    const unread = store.me() ? store.totalUnread() : 0;
+    return h`
+      <nav class="seg-bar" aria-label="${g.label}">
+        <div class="seg-track" role="tablist">
+          ${tabs.map((t) => h`
+            <a class="seg-item ${t.id === here.tab ? "is-active" : ""}" role="tab" href="${S.router.href(t.route)}"
+              aria-selected="${t.id === here.tab ? "true" : "false"}">
+              <span>${t.label}</span>
+              ${t.id === "messages" && unread ? h`<span class="seg-count">${unread > 99 ? "99+" : unread}</span>` : ""}
+            </a>`)}
+        </div>
+      </nav>`;
+  }
+
+  /* ── 사이드바 드로어 (좁은 화면) ───────────────────────────
+     1024px 이하에서는 왼쪽 사이드바가 화면 밖에 있다가 머리끝 `=` 버튼이나
+     왼쪽 끝에서의 오른쪽 드래그로 들어온다. 딤드 배경을 누르거나 왼쪽으로
+     밀면 다시 들어간다. 화면을 다시 그리지 않고 클래스만 바꿔 부드럽게 움직인다. */
+  let drawerOpen = false;
+  const isNarrow = () => !!(window.matchMedia && window.matchMedia("(max-width: 1024px)").matches);
+  function drawerWidth() {
+    const el = document.querySelector(".sidebar");
+    return el ? el.getBoundingClientRect().width || 288 : 288;
+  }
+  function paintDrawer() {
+    const app = U.byId("app");
+    if (!app) return;
+    app.classList.toggle("drawer-open", drawerOpen);
+    if (!drawerOpen) {
+      app.classList.remove("is-dragging");
+      app.style.removeProperty("--drawer-x");
+      app.style.removeProperty("--drawer-p");
+    }
+    document.body.classList.toggle("drawer-lock", drawerOpen && isNarrow());
+    document.querySelectorAll(".menu-btn").forEach((btn) => {
+      btn.setAttribute("aria-expanded", drawerOpen ? "true" : "false");
+    });
+  }
+  function setDrawer(open) {
+    if (open && !isNarrow()) return;
+    drawerOpen = !!open;
+    paintDrawer();
+  }
+
+  /* 터치 드래그 — 손가락을 따라 사이드바가 움직인다.
+     · 세로로 더 많이 움직인 터치(스크롤)와 가로 스크롤 영역에서 시작한 터치는 건드리지 않는다.
+     · 왼쪽 30px 안에서 시작한 오른쪽 드래그만 연다(본문 탭·스와이프와 겹치지 않게).
+     · 열린 뒤에는 사이드바·딤드 배경을 왼쪽으로 밀어 닫는다. */
+  let drag = null;
+  const HSCROLL = ".mw-days, .chip-row, .seg-track, .table-wrap, .home-trip, .chan-swipe, .cal-grid, .ttg-card, .hero-news";
+  function drawerTouchStart(e) {
+    if (!isNarrow() || drag || e.touches.length !== 1) return;
+    const t = e.touches[0];
+    const target = e.target;
+    if (!drawerOpen) {
+      if (t.clientX > 30) return;
+      if (target.closest && target.closest(HSCROLL)) return;
+      drag = { dir: 1, x0: t.clientX, y0: t.clientY, dx: 0, t0: Date.now(), started: false };
+    } else {
+      if (!(target.closest && (target.closest(".sidebar") || target.closest(".scrim")))) return;
+      drag = { dir: -1, x0: t.clientX, y0: t.clientY, dx: 0, t0: Date.now(), started: false };
+    }
+  }
+  function drawerTouchMove(e) {
+    if (!drag) return;
+    const t = e.touches[0];
+    const dx = t.clientX - drag.x0;
+    const dy = t.clientY - drag.y0;
+    if (!drag.started) {
+      if (Math.abs(dx) < 9 && Math.abs(dy) < 9) return;
+      /* 가로보다 세로로 많이 움직였으면 스크롤이다 — 사이드바를 건드리지 않는다. */
+      if (Math.abs(dx) <= Math.abs(dy) * 1.5) { drag = null; return; }
+      if (dx * drag.dir <= 0) { drag = null; return; }
+      drag.started = true;
+      const app = U.byId("app");
+      if (app) {
+        app.classList.add("is-dragging");
+        app.classList.add("drawer-open");
+      }
+    }
+    if (e.cancelable) e.preventDefault();
+    const w = drawerWidth();
+    let p = drag.dir === 1 ? dx / w : 1 + dx / w;
+    p = Math.max(0, Math.min(1, p));
+    drag.dx = dx;
+    drag.p = p;
+    const app = U.byId("app");
+    if (app) {
+      app.style.setProperty("--drawer-x", Math.round(-w * (1 - p)) + "px");
+      app.style.setProperty("--drawer-p", String(Math.round(p * 100) / 100));
+    }
+  }
+  function drawerTouchEnd() {
+    if (!drag) return;
+    const d = drag;
+    drag = null;
+    const app = U.byId("app");
+    if (app) {
+      app.classList.remove("is-dragging");
+      app.style.removeProperty("--drawer-x");
+      app.style.removeProperty("--drawer-p");
+    }
+    if (!d.started) return;
+    const elapsed = Math.max(1, Date.now() - d.t0);
+    const speed = Math.abs(d.dx) / elapsed;   /* px/ms */
+    const p = d.p || 0;
+    const willOpen = d.dir === 1 ? (p > 0.4 || speed > 0.45) : !(p < 0.6 || speed > 0.45);
+    drawerOpen = willOpen;
+    if (app) app.classList.toggle("drawer-open", drawerOpen);
+    paintDrawer();
+  }
+
+  function scrim() {
+    return h`<button type="button" class="scrim" data-action="close-drawer" aria-label="메뉴 닫기" tabindex="-1"></button>`;
+  }
+
   S.shell = {
     active: "home",
+    groupBar,
+    openDrawer: () => setDrawer(true),
+    closeDrawer: () => setDrawer(false),
+    toggleDrawer: () => setDrawer(!drawerOpen),
+    isDrawerOpen: () => drawerOpen,
     isTabScreen,
     routeTitle,
     parentPath,
@@ -583,9 +776,14 @@
     render(content, opts = {}) {
       S.shell.active = opts.active || "home";
       const app = U.byId("app");
-      /* 좁은 화면(하단 탭바가 뜨는 폭)에서는 사이드바를 열지 않는다 —
-         홈 타일·하단 탭과 같은 메뉴가 세 번째로 겹치지 않게. */
-      app.className = "app-shell" + (isDocFocus(S.router.current()) ? " is-doc-focus" : "");
+      const routeNow = S.router.current();
+      const here = GROUP_OF[routeNow.name];
+      const inGroup = mode() === "student" && !!(here && here.tab);
+      /* 좁은 화면의 사이드바 드로어 — 열린 상태면 다시 그려도 그대로 열려 있게. */
+      app.className = "app-shell"
+        + (drawerOpen && isNarrow() ? " drawer-open" : "")
+        + (inGroup ? " group-screen" : "")
+        + (isDocFocus(routeNow) ? " is-doc-focus" : "");
       const tabScreen = opts.tabScreen !== false;
       /* 같은 화면을 데이터 변화로 다시 그릴 때는 입장 애니메이션을 다시 돌리지 않는다
          (매번 화면이 위로 올라오며 깜박이는 원인) */
@@ -595,11 +793,14 @@
         <div class="main">
           ${tabScreen ? topbar() : subbar()}
           <main class="content" id="mainContent">
+            ${tabScreen ? groupBar() : ""}
             <div class="page ${animate ? "" : "no-anim"}" id="pageRoot">${U.raw(content)}</div>
             ${footer()}
           </main>
         </div>
+        ${scrim()}
         ${bottomNav()}`;
+      paintDrawer();
       if (!tabScreen) S.shell.decorateSubbar();
     },
 
@@ -647,4 +848,19 @@
       return UI.menu(anchor, items, { align: "right", width: "240px" });
     },
   };
+
+  /* 드로어 제스처 — 터치 기기에서만 의미가 있다(마우스는 머리끝 `=` 버튼).
+     touchmove는 preventDefault로 세로 스크롤을 막아야 해서 passive:false. */
+  document.addEventListener("touchstart", drawerTouchStart, { passive: true });
+  document.addEventListener("touchmove", drawerTouchMove, { passive: false });
+  document.addEventListener("touchend", drawerTouchEnd, { passive: true });
+  document.addEventListener("touchcancel", drawerTouchEnd, { passive: true });
+  /* 창 폭이 넓어지면(회전·분할화면 해제) 드로어 상태를 풀어 둔다. */
+  window.addEventListener("resize", () => {
+    if (!isNarrow() && drawerOpen) {
+      drawerOpen = false;
+      paintDrawer();
+    }
+    if (!isNarrow()) document.body.classList.remove("drawer-lock");
+  });
 })();
