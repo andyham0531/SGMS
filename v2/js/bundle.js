@@ -27189,16 +27189,19 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
        이 기기에 기억해 둔 로그인 사용자(store.restoreMe)로는 곧바로 그 사용자의
        화면(학생회 모드 포함)이 뜨고, 응답이 오면 아래에서 한 번 더 맞춘다. */
     render();
-    /* 첫 방문 · 인앱 — 홈 화면 추가 안내. 카톡 등 인앱으로 들어왔거나 일반 브라우저 첫 방문이면
-       화면을 그린 직후 바로 띄운다(예전 1200ms 는 카톡에서 "그냥 웹처럼 열린다"는 제보의 원인이었다).
+    /* 첫 방문 · 인앱 — 홈 화면 추가 안내. 예전 1200ms 는 카톡에서 "그냥 웹처럼 열린다"는
+       제보의 원인이었다. 인앱(카톡 등)에서는 화면을 그리자마자 바로 띄우고, 일반 브라우저는
+       첫 화면이 먼저 눈에 들어오도록 200ms 뒤에 띄운다.
        (홈 화면 앱으로 열었으면 install 모듈이, 다른 모달이 떠 있으면 그 모듈이 스스로 건너뛴다.) */
-    setTimeout(() => {
+    const showInstallGuide = () => {
       try {
         if (S.install) S.install.maybeFirstVisit();
       } catch (e) {
         console.warn("[SGMS] 홈 화면 추가 안내를 열지 못했어요", e);
       }
-    }, 200);
+    };
+    if (S.install && S.install.inApp && S.install.inApp()) showInstallGuide();
+    else setTimeout(showInstallGuide, 200);
     if (S.db) {
       S.db.start().then(() => {
         document.body.classList.remove("auth-mode");
