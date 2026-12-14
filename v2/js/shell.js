@@ -60,6 +60,12 @@
   const tabsOf = (g) => (g && g.tabs ? g.tabs : []);
 
   const COUNCIL_ROUTES = ["council", "messages", "archive", "dept", "admin", "teacher"];
+  /* 학생회 워크스페이스에서 사이드바·하단 바·학생회 홈으로 바로 여는 화면들.
+     2026-12-14부터 이 화면들은 학생 화면처럼 「← 뒤로가기」 서브 헤더 대신
+     공통 상단 바(.topbar — 경로 · 검색 · 알림 · 안내 · 「함석민」 전환 알약)를 쓴다.
+     `council` 은 홈·학생회 일정·급식선도, `dept` 는 부서 허브와 부서 도구 화면까지다
+     (문서 작성·편집은 isTabScreen 안에서 따로 뺀다). */
+  const COUNCIL_TAB_ROUTES = ["messages", "archive", "dept", "admin", "teacher"];
   const TEACHER_ROUTES = ["teacher-home", "teacher-morning", "teacher-lunch", "teacher", "admin", "dept", "council"];
   /* 선생님은 어느 화면을 열어도 선생님 메뉴를 본다(학생·학생회 메뉴와 따로). */
   const mode = () => {
@@ -85,9 +91,10 @@
   ];
 
   /* ── 상단 머리 ─────────────────────────────────────────
-     두 홈(학생 홈 · 학생회 홈)만 브랜드 상단 바를 쓰고,
-     거기서 한 단계 더 들어가는 화면은 모두 “← 뒤로가기 + 페이지 제목”
-     한 줄 서브 헤더로 통일합니다. 하단 탭에 있는 화면이어도 같습니다. */
+     홈 세 곳(학생 홈 · 학생회 홈 · 선생님 홈)과 학생회 워크스페이스의 화면들은
+     공통 브랜드 상단 바(.topbar)를 씁니다. “← 뒤로가기 + 페이지 제목” 한 줄
+     서브 헤더(.subbar)는 학생 화면에서 한 단계 더 들어간 상세(글 상세·투표 상세)와
+     선생님 화면, 그리고 학생회의 문서 작성·편집 화면에만 남깁니다(2026-12-14). */
   const SUB_TITLES = {
     notices: "공지사항", "school-news": "가정통신문 · 수상 소식", umbrella: "우산 대여", ask: "인권 Ask",
     community: "커뮤니티", "my-record": "내 벌점", archive: "아카이브", teacher: "결재함",
@@ -100,12 +107,20 @@
 
   function isTabScreen(route) {
     const r = route || S.router.parse();
-    /* 홈 세 곳만 브랜드 상단 바 — 학생 홈 · 학생회 홈 · 선생님 홈. */
+    /* 홈 세 곳과 학생회 홈 — 브랜드 상단 바(.topbar). */
     if (r.name === "home") return true;
     if (r.name === "teacher-home") return true;
-    if (r.name === "council" && !r.param) return true;
+    /* 학생회 홈 · 학생회 일정 · 급식선도는 모두 학생회 홈의 화면이다 — 상단 바를 쓴다. */
+    if (r.name === "council" && (!r.param || mode() === "council")) return true;
     /* 내 정보는 하단 탭으로 바로 들어오는 화면이라 「← 뒤로가기」를 두지 않는다. */
     if (r.name === "me") return true;
+    /* 학생회 워크스페이스 화면 — 메시지 · 아카이브 · 부서(허브·도구) · 가입/구성원/학년도 · 결재함.
+       학생 화면과 같은 공통 상단 바를 쓴다(2026-12-14 사용자 요청: “학생 페이지들처럼 통일해줘,
+       뒤로 가기 말고”). 문서 작성·편집(기획안·예산안·체육 보고서)은 사이드바를 접고 그 문서에만
+       집중하는 편집기라, 문서 제목과 나가는 길을 한 줄로 주는 서브 헤더를 그대로 둔다. */
+    if (mode() === "council" && (r.name === "council" || COUNCIL_TAB_ROUTES.includes(r.name))) {
+      return !(r.name === "dept" && isDocFocus(r));
+    }
     /* 다섯 칸의 첫 화면(급식·시간표·학사일정 …)도 하단 탭의 한 자리다 —
        「← 뒤로가기」 대신 브랜드 머리끝과 세그먼트를 둔다. 글 상세·투표 상세처럼
        한 단계 더 들어간 화면(param이 있는 화면)만 뒤로가기를 쓴다. */
@@ -375,10 +390,16 @@
     const root = m === "teacher"
       ? { href: "#/teacher-home", label: "선생님" }
       : isCouncil ? { href: "#/council", label: "학생회" } : { href: "#/home", label: "학생" };
+    /* 경로 마지막 칸 — 관리자 콘솔은 탭마다 이름이 다르고(가입 · 인증 승인 / 구성원 관리 /
+       학년도 · 명렬표), 학생회 일정·급식선도는 학생회 홈 아래의 화면이다(2026-12-14). */
+    let here = dept ? dept.name : labels[route.name] || "서울미술고등학교+";
+    if (route.name === "admin" && ADMIN_TITLES[route.param]) here = ADMIN_TITLES[route.param];
+    if (route.name === "council" && route.param === "schedule") here = "학생회 일정";
+    if (route.name === "council" && route.param === "lunch") here = "급식선도";
     return h`
       <nav class="crumbs" aria-label="현재 위치">
         <a href="${root.href}">${root.label}</a><span class="sep">/</span>
-        <span class="here">${dept ? dept.name : labels[route.name] || "서울미술고등학교+"}</span>
+        <span class="here">${here}</span>
       </nav>`;
   }
 
