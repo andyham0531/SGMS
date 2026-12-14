@@ -8922,29 +8922,30 @@
    SGMS v2 — 홈 화면에 추가(PWA 설치) 안내
 
    · 이미 홈 화면 앱(standalone · minimal-ui · 전체화면)으로 열었으면 아무것도 띄우지 않는다.
-   · 브라우저로 처음 들어온 기기에는 안내 모달을 한 번 띄우되, [웹으로 먼저 둘러보기]로
-     언제든 닫고 급식·시간표를 그대로 쓸 수 있다(강제 차단 없음 · 다시 띄우지 않음).
-   · 카톡 등 인앱 브라우저로 들어오면 «매 방문 한 번» 바로 띄운다(2026-12-14).
-     인앱에서는 홈 화면 추가 자체가 안 되므로, 웹에서 예전에 닫아 둔 기록이 있어도 보여 준다.
-     로그인 전(welcome · login) 화면에서도 띄우고, 승인 대기(pending)만 비켜 준다.
-     인앱에서 닫은 것은 이번 방문에만 유효하다(기기에 닫음 기록을 남기지 않는다) —
-     그 기록이 남으면 Safari·Chrome으로 옮겨 간 첫 방문에서 안내가 사라지기 때문("웹으로 옮겨가도 그럼").
+   · 그 밖에는 «새로 열 때마다» 한 번 띄운다(2026-12-14 사용자 확정: "사파리에서도 설치 안 했으면
+     열 때마다 뜨게 바꿔줘"). 카톡 등 인앱도 같다 — 인앱에서는 홈 화면 추가 자체가 안 되므로
+     거기서 닫았다고 다음 방문에 감추지 않는다.
+     [웹으로 먼저 둘러보기]로 닫으면 «이번 방문»에만 다시 뜨지 않고(asked), 기기에 닫음 기록을
+     남기지 않는다. 닫음 기록이 남으면 Safari·Chrome으로 옮겨 간 다음 방문에서 안내가 사라진다
+     ("웹으로 옮겨가도 그럼"). 승인 대기(pending) 화면에서만 비켜 준다.
    · 맨 위에는 늘 「왜 설치해야 하나요?」 — 웹 50% / 앱 100% 비교 한 장(2026-12-13).
      "왜 해야 하는지 모르겠다"는 말에 답하도록, 환경별 안내보다 먼저 이유를 보여 준다.
    · 그 아래는 아이폰과 안드로이드를 완전히 갈라 놓는다(2026-12-13).
        안드로이드에는 「Safari」라는 말이 한 번도 나오지 않는다.
-       ① 안드로이드 인앱(카톡·인스타·네이버·라인)
-          → 오른쪽 위 ⋮ → 다른 브라우저로 열기 / Chrome으로 열기
-          → 못 찾으면 [📋 앱 주소 복사하기] → Chrome 주소창에 붙여넣기 → Chrome에서 앱 설치
-       ② 안드로이드 브라우저(Chrome·삼성 인터넷)
-          → beforeinstallprompt 가 있으면 [📲 바로 앱 설치하기] 원클릭
-          → 없으면 Chrome ⋮ → 앱 설치 / 삼성 인터넷 ≡ → 현재 페이지 추가 → 홈 화면
-       ③ 아이폰·아이패드 인앱(카톡 등)
-          → 아이폰 카톡: 맨 아래 오른쪽 ⋯ → Safari로 열기
-          → 아이패드 카톡: 맨 아래 오른쪽 두 번째 □↑ → Safari로 열기
-          → 못 찾으면 [📋 앱 주소 복사하기] → Safari 주소창에 붙여넣기 → 3단계
-       ④ 아이폰·아이패드 Safari → 공유(□↑) → 홈 화면에 추가 → 추가 3단계
-   · 예시 그림에는 「예시 그림 · 눌러도 열리지 않아요」 표찰을 붙여 진짜 버튼으로 오해하지 않게 한다.
+       ① 아이폰·아이패드 인앱(카톡 등) → 4단계
+          1 📋 앱 주소 복사하기 → Safari에 붙여넣기  ([📋 앱 주소 복사하기] 버튼이 1번 안에 있다)
+          2 📤 Safari에서 공유 버튼(□↑) 누르기
+          3 ⋯ 더보기 누르기
+          4 ➕ 아래 5번째 「홈 화면에 추가」 → 오른쪽 위 「추가」
+       ② 아이폰·아이패드 Safari → 3단계(1번 주소 복사만 빼고 같다)
+       ③ 안드로이드 인앱 → 1 ⋮ → 다른 브라우저로 열기 / 2 📋 주소 복사 → Chrome 주소창 /
+          3 📲 바로 앱 설치하기(또는 Chrome ⋮ → 앱 설치 · 삼성 인터넷 ≡ → 현재 페이지 추가 → 홈 화면)
+       ④ 안드로이드 브라우저 → beforeinstallprompt 가 있으면 [📲 바로 앱 설치하기] 원클릭,
+          없으면 메뉴 안내(Chrome ⋮ → 앱 설치 · 삼성 인터넷 ≡ → 현재 페이지 추가 → 홈 화면)
+       ⑤ PC·기타 브라우저 → ⋮ → 앱 설치 · 홈 화면에 추가
+   · 2026-12-14: 예시 그림(도해)을 모두 걷어 냈다("예시그림빼고"). 흉내 낸 화면을 진짜 메뉴로
+     보고 누르는 일(2026-12-12 제보)이 없도록, 번호·이모티콘·아이콘만으로 읽히는 목록으로 바꿨다.
+     같은 말을 그림 설명·목록·하단 노트에 두세 번 되풀이하던 문장도 한 번씩만 남겼다.
    · 닫은 뒤에도 로그인 화면 · 안내(가이드) · 계정 메뉴에서 다시 열 수 있다.
    ============================================================ */
 (function () {
@@ -8952,10 +8953,13 @@
   const UI = S.ui;
   const ic = (name) => (S.icon ? S.icon(name) : "");
 
+  /* 닫음 기록 — 2026-12-14부터는 «안내를 감추는 데 쓰지 않는다».
+     설치 안내는 설치 전이면 열 때마다 뜨고, 닫음은 이번 방문(asked)에만 유효하다.
+     기록만 남겨 두면 나중에 「이미 안내를 본 적 있음」 표시로 쓸 수 있어 남겨 둔다. */
   const LS_DISMISSED = "smhs-plus.install-dismissed";
 
   let deferred = null;   // beforeinstallprompt 로 받아 둔 설치 프롬프트
-  let asked = false;     // 이번 화면에서 첫 방문 안내를 이미 띄웠는지
+  let asked = false;     // 이번 화면에서 설치 안내를 이미 띄웠는지
   let entry = null;      // 열려 있는 안내 모달
 
   /* ── 환경 판별 ─────────────────────────────────────────── */
@@ -9073,190 +9077,27 @@
     </div>`;
   }
 
-  /* ── 도해 ───────────────────────────────────────────────
-     예시 그림은 눌러도 아무 일이 없는 설명용 그림이다(2026-12-12 제보: 인앱 안내 도해를
-     진짜 메뉴로 보고 눌렀는데 아무것도 안 열려 "버튼이 하나도 안 눌린다"고 느꼈다).
-     그래서 ①점선 테두리 + 회색 톤 + 「예시 그림」 표찰 ②누르면 설명 토스트를 둔다. */
-  function illWrap(inner, foot) {
-    return `<div class="ig-ill" data-action="install-ill-tap">
-      <div class="ig-ill-cap"><span class="ig-ill-tag">예시 그림</span>눌러도 열리지 않아요</div>
-      ${inner}
-      ${foot ? `<div class="ig-ill-foot">${foot}</div>` : ""}
-    </div>`;
-  }
-
-  /* 번호가 붙은 3단계 목록 — [제목 / 설명 / 그림] 세 덩이로 받는다. */
+  /* ── 번호가 붙은 단계 목록 ─────────────────────────────────
+     한 단계는 { e: 이모티콘, ic: 아이콘 이름, t: 제목, s: 보충 한 줄, x: 버튼 같은 덧붙임 }으로 준다.
+     예시 그림은 넣지 않는다 — 2026-12-14 "예시그림 빼고" 요청.
+     ⋯ · ⋮ · ≡ · ➕ 처럼 «이모티콘이 곧 화면의 글자»인 단계는 아이콘을 겹쳐 그리지 않는다
+     (⋯ ⋯ 더보기 처럼 같은 표시가 두 번 보여 오타처럼 읽힌다). 📋 · 📤 · 📲 는 그림 이모티콘이라
+     옆에 앱 아이콘을 함께 두어도 서로 다른 표시로 읽힌다. */
   function stepsHtml(steps) {
-    return `<div class="ig-illwrap">
-      <div class="ig-ill-cap"><span class="ig-ill-tag">예시 그림</span>아래 그림은 실제 화면을 그린 예시예요 · 눌러도 반응하지 않아요</div>
-      <ol class="ig-steps">
-        ${steps.map((s, i) => `<li>
-          <span class="ig-n">${i + 1}</span>
-          <div class="ig-step">
-            <div class="ig-step-t">${s.t}</div>
-            ${s.s ? `<div class="ig-step-s">${s.s}</div>` : ""}
-            ${s.fig ? `<div class="ig-fig" data-action="install-ill-tap">${s.fig}</div>` : ""}
+    return `<ol class="ig-steps">
+      ${steps.map((s, i) => `<li>
+        <span class="ig-n">${i + 1}</span>
+        <div class="ig-step">
+          <div class="ig-step-h">
+            ${s.e ? `<span class="ig-emo" aria-hidden="true">${s.e}</span>` : ""}
+            ${s.ic ? `<span class="ig-si" aria-hidden="true">${ic(s.ic)}</span>` : ""}
+            <span class="ig-step-t">${s.t}</span>
           </div>
-        </li>`).join("")}
-      </ol>
-    </div>`;
-  }
-
-  /* ── 아이폰·아이패드 Safari 3단계 ─────────────────────────── */
-  function iosStepsHtml() {
-    return stepsHtml([
-      {
-        t: `화면 아래(또는 위)의 <b>공유 버튼</b>을 눌러요`,
-        s: `네모 위로 화살표가 뚫린 모양(<b>□↑</b>)이에요.`,
-        fig: `<div class="ig-fig-share">
-            <span class="ig-share-hi">${ic("upload")}</span>
-            <span class="ig-share-cap">공유 버튼</span>
-          </div>`,
-      },
-      {
-        t: `목록에서 <b>홈 화면에 추가</b>를 골라요`,
-        s: `목록을 조금 내리면 나와요.`,
-        fig: `<div class="ig-fig-list">
-            <span class="ig-row">${ic("star")} 즐겨찾기에 추가</span>
-            <span class="ig-row is-hi">${ic("plus")} 홈 화면에 추가</span>
-            <span class="ig-row">${ic("bookmark")} 책갈피에 추가</span>
-          </div>`,
-      },
-      {
-        t: `오른쪽 위 <b>추가</b>를 누르면 끝!`,
-        s: `홈 화면의 <b>서미고+</b> 아이콘으로 열면 앱처럼 떠요.`,
-        fig: `<div class="ig-fig-dialog"><span>취소</span><b class="is-hi">추가</b></div>`,
-      },
-    ]);
-  }
-
-  /* ── 카톡 인앱(아이폰·아이패드) 한 장 ────────────────────────
-     맨 아래 오른쪽 ⋯(아이폰)와 오른쪽 두 번째 □↑(아이패드)를 함께 그린다. */
-  function inappMockHtml() {
-    return `<div class="ig-kk" aria-hidden="true">
-      <div class="ig-kk-top">
-        <span class="ig-url">andyham0531.github.io/SGMS/v2</span>
-        <span class="ig-kk-text">가</span>
-      </div>
-      <div class="ig-kk-page"><i></i><i></i><i></i></div>
-      <div class="ig-kk-bar">
-        <span class="ig-kk-ic">‹</span>
-        <span class="ig-kk-ic">›</span>
-        <span class="ig-kk-ic">↻</span>
-        <span class="ig-kk-slot">
-          <span class="ig-kk-share is-hit">${ic("upload")}</span>
-          <span class="ig-kk-tag">아이패드</span>
-        </span>
-        <span class="ig-kk-slot">
-          <span class="ig-kk-dots is-hit">⋯</span>
-          <span class="ig-kk-tag">아이폰</span>
-        </span>
-      </div>
-    </div>`;
-  }
-
-  /* 인앱에서 Safari로 나가는 길 — 기기마다 버튼 자리가 달라서
-     "오른쪽 위(또는 아래) ⋯" 처럼 둘 다 되는 것처럼 쓰면 아무도 못 찾는다(2026-12-12 제보). */
-  function iosWaysHtml() {
-    return `<div class="ig-ways">
-      <div class="ig-way">
-        <span class="ig-way-tag">아이폰 카톡</span>
-        <span class="ig-way-b">화면 <b>맨 아래 오른쪽</b>의 <b class="ig-key">⋯</b>(점 세 개)를 눌러요 → <b>다른 브라우저로 열기</b> 또는 <b>Safari로 열기</b></span>
-      </div>
-      <div class="ig-way">
-        <span class="ig-way-tag">아이패드 카톡</span>
-        <span class="ig-way-b">화면 <b>맨 아래 오른쪽 두 번째</b>의 <b class="ig-key">□↑</b>(공유 버튼)를 눌러요 → <b>Safari로 열기</b></span>
-      </div>
-      <div class="ig-way">
-        <span class="ig-way-tag">못 찾겠으면</span>
-        <span class="ig-way-b">아래 <b>[📋 앱 주소 복사하기]</b>를 누르고 <b>Safari 앱</b>을 직접 열어 주소창에 붙여넣어요. 그다음 Safari에서 <b class="ig-key">□↑</b> → <b>홈 화면에 추가</b>를 고르면 끝이에요.</span>
-      </div>
-    </div>`;
-  }
-
-  /* ── 안드로이드 인앱(카톡·인스타·네이버·라인) 한 장 ───────────
-     안드로이드 인앱 브라우저의 메뉴는 Safari 가 아니라 오른쪽 위 ⋮ 다.
-     ⋮ 를 눌러 펼친 메뉴에서 「다른 브라우저로 열기」를 고르는 화면을 그대로 그린다.
-     맨 아래 ◁ ○ □ 는 안드로이드 폰의 시스템 버튼이라 이 그림만 보고도 안드로이드임이 보인다. */
-  function androidInappMockHtml() {
-    return `<div class="ig-an" aria-hidden="true">
-      <div class="ig-an-top">
-        <span class="ig-an-lock">${ic("lock")}</span>
-        <span class="ig-url">andyham0531.github.io/SGMS/v2</span>
-        <span class="ig-an-hit">⋮</span>
-      </div>
-      <div class="ig-an-menu">
-        <span class="ig-row">새로고침</span>
-        <span class="ig-row is-hi">다른 브라우저로 열기</span>
-        <span class="ig-row">설정</span>
-      </div>
-      <div class="ig-an-page"><i></i><i></i><i></i></div>
-      <div class="ig-an-nav"><b>◁</b><b>○</b><b>□</b></div>
-    </div>`;
-  }
-
-  /* 안드로이드 카톡에서 브라우저로 나가는 길 — 폰은 ⋮, 태블릿·삼성 폰은 메뉴 이름이 다를 수 있다. */
-  function androidWaysHtml() {
-    return `<div class="ig-ways">
-      <div class="ig-way">
-        <span class="ig-way-tag">안드로이드 카톡</span>
-        <span class="ig-way-b">오른쪽 위 <b class="ig-key">⋮</b>를 눌러요 → <b>다른 브라우저로 열기</b>(또는 <b>Chrome으로 열기</b>)</span>
-      </div>
-      <div class="ig-way">
-        <span class="ig-way-tag">못 찾겠으면</span>
-        <span class="ig-way-b">아래 <b>[📋 앱 주소 복사하기]</b>를 누르고 <b>Chrome 앱</b>을 직접 열어 주소창에 붙여넣어요. 그러면 지금 화면 그대로 Chrome에서 열려요.</span>
-      </div>
-    </div>`;
-  }
-
-  /* 안드로이드 브라우저 메뉴(Chrome) — 설치 프롬프트가 없을 때.
-     오른쪽 위 ⋮ 를 눌러 「앱 설치」를 고르는 화면. */
-  function androidMenuMockHtml() {
-    return `<div class="ig-an" aria-hidden="true">
-      <div class="ig-an-top">
-        <span class="ig-an-lock">${ic("lock")}</span>
-        <span class="ig-url">andyham0531.github.io/SGMS/v2</span>
-        <span class="ig-an-hit">⋮</span>
-      </div>
-      <div class="ig-an-menu">
-        <span class="ig-row">새 탭</span>
-        <span class="ig-row is-hi">${ic("download")} 앱 설치</span>
-        <span class="ig-row">설정</span>
-      </div>
-      <div class="ig-an-page"><i></i><i></i><i></i></div>
-      <div class="ig-an-nav"><b>◁</b><b>○</b><b>□</b></div>
-    </div>`;
-  }
-
-  /* 크롬 주소창에 붙여넣는 장면 — 복사한 주소를 붙여넣는 칸을 점선으로 짚는다. */
-  function androidPasteMockHtml() {
-    return `<div class="ig-an" aria-hidden="true">
-      <div class="ig-an-top">
-        <span class="ig-an-lock">${ic("lock")}</span>
-        <span class="ig-an-paste">andyham0531.github.io/SGMS/v2</span>
-        <span class="ig-an-pill">붙여넣기</span>
-      </div>
-      <div class="ig-an-page"><i></i><i></i><i></i></div>
-      <div class="ig-an-nav"><b>◁</b><b>○</b><b>□</b></div>
-    </div>`;
-  }
-
-  /* 삼성 인터넷 — 메뉴(≡)가 오른쪽 '아래'에 있어서 크롬과 그림이 다르다. */
-  function samsungMockHtml() {
-    return `<div class="ig-an" aria-hidden="true">
-      <div class="ig-an-top">
-        <span class="ig-url">andyham0531.github.io/SGMS/v2</span>
-      </div>
-      <div class="ig-an-page"><i></i><i></i><i></i></div>
-      <div class="ig-an-bot">
-        <b>‹</b><b>›</b><b>⌂</b>
-        <span class="ig-an-hit is-bot">≡</span>
-      </div>
-      <div class="ig-an-menu is-bot">
-        <span class="ig-row is-hi">${ic("plus")} 현재 페이지 추가</span>
-        <span class="ig-row">북마크</span>
-      </div>
-    </div>`;
+          ${s.s ? `<div class="ig-step-s">${s.s}</div>` : ""}
+          ${s.x || ""}
+        </div>
+      </li>`).join("")}
+    </ol>`;
   }
 
   function leadHtml(iconName, title, sub) {
@@ -9269,10 +9110,35 @@
     </div>`;
   }
 
-  function copyBtn() {
-    return `<div class="ig-cta">
-      <button type="button" class="btn btn-block btn-lg" data-action="install-copy-url">📋 앱 주소 복사하기</button>
+  /* [📋 앱 주소 복사하기] — 공유·메뉴 버튼을 못 찾아 막힌 사람의 마지막 길.
+     compact=true 면 단계 목록 안(1번)에 들어가는 작은 버튼이 된다. */
+  function copyBtn(compact) {
+    return `<div class="ig-cta${compact ? " is-in" : ""}">
+      <button type="button" class="btn btn-block${compact ? "" : " btn-lg"}" data-action="install-copy-url">📋 앱 주소 복사하기</button>
     </div>`;
+  }
+
+  /* 아이폰·아이패드 Safari의 3단계 — 인앱 4단계에서 1번(주소 복사)만 뺀 같은 흐름이다.
+     두 화면이 어긋나지 않도록 한 곳에서 만든다. */
+  function safariSteps() {
+    return [
+      {
+        e: "📤",
+        ic: "upload",
+        t: `<b>Safari에서 공유 버튼</b> 누르기`,
+        s: `주소창 옆(아래)의 네모 위로 화살표 <b>□↑</b> 모양이에요.`,
+      },
+      {
+        e: "⋯",
+        t: `맨 아래 <b>더보기</b> 누르기`,
+        s: `공유 목록을 조금 내리면 맨 끝에 있어요.`,
+      },
+      {
+        e: "➕",
+        t: `아래 <b>5번째</b>에 <b>「홈 화면에 추가」</b> 누르기`,
+        s: `고른 뒤 오른쪽 위 <b>추가</b>를 누르면 끝이에요.`,
+      },
+    ];
   }
 
   /* ── 모달 본문 — 환경마다 다른 한 장 ─────────────────────── */
@@ -9286,126 +9152,124 @@
       </div>`;
     }
 
-    /* ── ① 아이폰·아이패드 인앱(카톡 등) ─────────────────── */
+    /* ── ① 아이폰·아이패드 인앱(카톡 등) — 4단계 ─────────────── */
     if (p === "inapp" && isIos()) {
-      const name = inApp() || "카톡·인스타";
       return `<div class="ig-body">
         ${whyHtml()}
-        ${leadHtml("alert", `${name} 안에서는 홈 화면 추가가 안 돼요`,
-          `${name}에는 <b>홈 화면에 추가</b>가 없어요. <b>Safari로 옮긴 뒤</b> 추가하면 10초면 끝나요.`)}
-        ${illWrap(inappMockHtml(),
-          `맨 아래 오른쪽 <b>⋯</b>(아이폰)나 오른쪽 두 번째 <b>□↑</b>(아이패드)를 누르면 <b>Safari로 열기</b>가 나와요. 카톡 버전에 따라 오른쪽 끝이 <b>⋯</b> 대신 <b>□↑</b>일 수 있어요.`)}
-        ${iosWaysHtml()}
-        ${copyBtn()}
-        <p class="ig-note">복사한 주소를 <b>Safari 주소창</b>에 붙여넣으면 바로 열려요.</p>
-        <p class="ig-note">Safari로 옮긴 뒤에는 아래 3단계만 하면 돼요.</p>
-        ${iosStepsHtml()}
-      </div>`;
-    }
-
-    /* ── ② 안드로이드 인앱(카톡·인스타·네이버·라인) ───────────
-       ★ 여기에는 Safari 라는 말이 한 번도 나오면 안 된다(2026-12-13 요청). */
-    if (p === "inapp") {
-      const name = inApp() || "카톡·인스타";
-      const br = outBrowser();
-      return `<div class="ig-body">
-        ${whyHtml()}
-        ${leadHtml("alert", `${name} 안에서는 홈 화면 추가가 안 돼요`,
-          `${name}에는 <b>앱 설치</b>가 없어요. <b>${br}로 옮긴 뒤</b> 설치하면 10초면 끝나요.`)}
+        <p class="ig-note">카톡 맨 아래 <b>⋯</b> (아이패드는 오른쪽 두 번째 <b>□↑</b>) → <b>Safari로 열기</b>로 바로 옮겨도 돼요.</p>
         ${stepsHtml([
           {
-            t: `오른쪽 위 <b class="ig-key">⋮</b>를 눌러요`,
-            s: `메뉴에서 <b>다른 브라우저로 열기</b>(또는 <b>Chrome으로 열기</b>)를 골라요.`,
-            fig: androidInappMockHtml(),
+            e: "📋",
+            ic: "copy",
+            t: `<b>앱 주소 복사하기</b> → <b>Safari</b>에 붙여넣기`,
+            s: `아래 버튼으로 주소를 복사하고, <b>Safari 앱</b>을 열어 주소창에 붙여넣어요.`,
+            x: copyBtn(true),
           },
-          {
-            t: `안 보이면 <b>주소를 복사</b>해요`,
-            s: `아래 <b>[📋 앱 주소 복사하기]</b>를 누르고 <b>${br} 앱</b>을 열어 주소창에 붙여넣어요.`,
-            fig: androidPasteMockHtml(),
-          },
-          {
-            t: `${br}에서 <b>앱 설치</b>를 눌러요`,
-            s: `화면에 <b>[📲 바로 앱 설치하기]</b>가 보이면 그걸 누르면 끝이에요. 없으면 오른쪽 위 <b class="ig-key">⋮</b> → <b>앱 설치</b>를 골라요.`,
-            fig: `<div class="ig-fig-list">
-                <span class="ig-row">새 탭</span>
-                <span class="ig-row is-hi">${ic("download")} 앱 설치</span>
-                <span class="ig-row">설정</span>
-              </div>`,
-          },
-        ])}
-        ${copyBtn()}
-        <p class="ig-note">복사한 주소를 <b>${br} 주소창</b>에 붙여넣으면 지금 화면 그대로 열려요.</p>
-        <p class="ig-note">삼성 폰에서 「인터넷으로 열기」가 보이면 삼성 인터넷 <b>≡ → 현재 페이지 추가 → 홈 화면</b>을 골라 주세요.</p>
+        ].concat(safariSteps()))}
       </div>`;
     }
 
-    /* ── ③ 안드로이드·PC 브라우저 — 원클릭 설치가 되는 경우 ───── */
-    if (p === "prompt") {
-      return `<div class="ig-body">
-        ${whyHtml()}
-        ${leadHtml("download", "한 번 누르면 홈 화면에 설치돼요",
-          "설치하면 주소창 없이 앱처럼 열리고, 공지·메시지 알림도 받을 수 있어요.")}
-        <div class="ig-cta">
-          <button type="button" class="btn btn-block btn-lg" data-action="install-run">📲 바로 앱 설치하기</button>
-        </div>
-        <p class="ig-note">브라우저가 설치 창을 띄우면 <b>설치</b>를 눌러 주세요. 설치는 10초면 끝나요.</p>
-        <p class="ig-note">${isAndroid()
-          ? `설치 창이 안 뜨면 오른쪽 위 <b>⋮</b> → <b>앱 설치</b>를 눌러도 돼요.`
-          : `설치 창이 안 뜨면 주소창 오른쪽의 <b>설치 아이콘</b>이나 <b>⋮</b> → <b>앱 설치</b>를 눌러 주세요.`}</p>
-      </div>`;
-    }
-
-    /* ── ④ 아이폰·아이패드 Safari ─────────────────────────── */
+    /* ── ② 아이폰·아이패드 Safari — 3단계 ───────────────────── */
     if (p === "ios") {
       return `<div class="ig-body">
         ${whyHtml()}
-        ${leadHtml("plus", "Safari에서 3단계면 앱처럼 써요",
-          "아이폰은 <b>Safari</b>에서 열어야 홈 화면에 추가할 수 있어요.")}
-        ${iosStepsHtml()}
+        ${stepsHtml(safariSteps())}
         <p class="ig-note">홈 화면에 추가한 앱은 Safari와 저장 공간이 따로라, 처음 한 번은 다시 로그인해야 해요.</p>
       </div>`;
     }
 
-    /* ── ⑤ 안드로이드 브라우저 메뉴(설치 프롬프트 없음) ────────
-       크롬과 삼성 인터넷은 메뉴 자리가 달라서 그림을 따로 보여 준다. */
+    /* ── ③ 안드로이드 인앱(카톡·인스타·네이버·라인) — 3단계 ──────
+       ★ 여기에는 Safari 라는 말이 한 번도 나오면 안 된다(2026-12-13 요청). */
+    if (p === "inapp") {
+      const br = outBrowser();
+      return `<div class="ig-body">
+        ${whyHtml()}
+        ${stepsHtml([
+          {
+            e: "⋮",
+            t: `오른쪽 위 <b>메뉴</b> → <b>다른 브라우저로 열기</b>`,
+            s: `메뉴에 <b>Chrome으로 열기</b>로 적혀 있어도 같아요.`,
+          },
+          {
+            e: "📋",
+            ic: "copy",
+            t: `안 보이면 <b>앱 주소 복사하기</b> → <b>${br}</b> 주소창에 붙여넣기`,
+            s: `아래 버튼으로 주소를 복사해요.`,
+            x: copyBtn(true),
+          },
+          {
+            e: "📲",
+            ic: "download",
+            t: `<b>바로 앱 설치하기</b> 누르기`,
+            s: `없으면 오른쪽 위 ⋮ → <b>앱 설치</b>. 삼성 인터넷은 ≡ → <b>현재 페이지 추가</b> → <b>홈 화면</b>이에요.`,
+          },
+        ])}
+      </div>`;
+    }
+
+    /* ── ④ 안드로이드·PC 브라우저 — 원클릭 설치가 되는 경우 ───── */
+    if (p === "prompt") {
+      return `<div class="ig-body">
+        ${whyHtml()}
+        <div class="ig-cta">
+          <button type="button" class="btn btn-block btn-lg" data-action="install-run">📲 바로 앱 설치하기</button>
+        </div>
+        <p class="ig-note">브라우저가 설치 창을 띄우면 <b>설치</b>를 눌러 주세요. ${isAndroid()
+          ? `설치 창이 안 뜨면 오른쪽 위 ⋮ → <b>앱 설치</b>를 눌러도 돼요.`
+          : `설치 창이 안 뜨면 주소창 오른쪽의 <b>설치 아이콘</b>이나 ⋮ → <b>앱 설치</b>를 눌러 주세요.`}</p>
+      </div>`;
+    }
+
+    /* ── ⑤ 안드로이드 브라우저 메뉴(설치 프롬프트 없음) ──────────
+       크롬은 오른쪽 위 ⋮, 삼성 인터넷은 오른쪽 아래 ≡ — 메뉴 자리가 달라 순서를 바꾼다. */
     if (isAndroid()) {
       const samsung = androidBrowser() === "samsung";
       return `<div class="ig-body">
         ${whyHtml()}
-        ${leadHtml("download", "브라우저 메뉴에서 앱 설치를 골라 주세요",
-          samsung
-            ? "오른쪽 아래 <b>≡</b> → <b>현재 페이지 추가</b> → <b>홈 화면</b>을 누르면 끝나요."
-            : "오른쪽 위 <b>⋮</b> → <b>앱 설치</b>(또는 <b>홈 화면에 추가</b>)를 누르면 끝나요.")}
-        ${samsung ? illWrap(samsungMockHtml(), "오른쪽 아래 <b>≡</b> → <b>현재 페이지 추가</b> → <b>홈 화면</b>을 고르면 돼요.")
-          : illWrap(androidMenuMockHtml(), "오른쪽 위 <b>⋮</b> → <b>앱 설치</b>를 누르면 돼요.")}
-        <div class="ig-ways">
-          <div class="ig-way">
-            <span class="ig-way-tag">${samsung ? "크롬을 쓴다면" : "삼성 인터넷을 쓴다면"}</span>
-            <span class="ig-way-b">${samsung
-              ? `크롬은 오른쪽 위 <b class="ig-key">⋮</b> → <b>앱 설치</b>예요.`
-              : `삼성 인터넷은 오른쪽 아래 <b class="ig-key">≡</b> → <b>현재 페이지 추가</b> → <b>홈 화면</b>이에요.`}</span>
-          </div>
-        </div>
-        <p class="ig-note">메뉴에 <b>앱 설치</b>가 보이지 않으면 Chrome 최신 버전에서 다시 열어 주세요.</p>
+        ${stepsHtml(samsung ? [
+          {
+            e: "≡",
+            t: `오른쪽 아래 <b>메뉴</b> 누르기`,
+          },
+          {
+            e: "➕",
+            t: `<b>현재 페이지 추가</b> → <b>홈 화면</b> 누르기`,
+            s: `마지막에 <b>추가</b>를 누르면 홈 화면에 아이콘이 생겨요.`,
+          },
+        ] : [
+          {
+            e: "⋮",
+            t: `오른쪽 위 <b>메뉴</b> → <b>앱 설치</b>`,
+            s: `<b>「홈 화면에 추가」</b>로 적혀 있어도 같은 기능이에요.`,
+          },
+          {
+            e: "📲",
+            ic: "download",
+            t: `설치 창에서 <b>설치</b> 누르기`,
+            s: `10초면 끝나고, 홈 화면 아이콘으로 앱처럼 열려요.`,
+          },
+        ])}
+        <p class="ig-note">${samsung
+          ? `크롬은 오른쪽 위 ⋮ → <b>앱 설치</b>예요.`
+          : `삼성 인터넷은 오른쪽 아래 ≡ → <b>현재 페이지 추가</b> → <b>홈 화면</b>이에요.`}</p>
       </div>`;
     }
 
     /* ── ⑥ PC·기타 브라우저(파이어폭스·사파리 맥 등) ─────────── */
     return `<div class="ig-body">
       ${whyHtml()}
-      ${leadHtml("download", "브라우저 메뉴에서 홈 화면에 추가를 골라 주세요",
-        "오른쪽 위 <b>⋮</b>(또는 <b>⋯</b>) → <b>앱 설치</b> 또는 <b>홈 화면에 추가</b>를 누르면 끝나요.")}
-      ${illWrap(`<div class="ig-fig ig-fig-window">
-        <div class="ig-toolbar">
-          <span class="ig-url">andyham0531.github.io/SGMS/v2</span>
-          <span class="ig-dots is-hi" aria-hidden="true">⋯</span>
-        </div>
-        <div class="ig-fig-menu">
-          <span class="ig-row">${ic("star")} 즐겨찾기</span>
-          <span class="ig-row is-hi">${ic("download")} 앱 설치 · 홈 화면에 추가</span>
-          <span class="ig-row">${ic("refresh")} 새로고침</span>
-        </div>
-      </div>`, "실제 브라우저 메뉴에서 <b>앱 설치 · 홈 화면에 추가</b>를 누르면 돼요.")}
+      ${stepsHtml([
+        {
+          e: "⋮",
+          t: `오른쪽 위 <b>메뉴</b> 누르기`,
+          s: `⋮ 또는 ⋯ 모양이에요.`,
+        },
+        {
+          e: "➕",
+          t: `<b>앱 설치</b> 또는 <b>홈 화면에 추가</b> 누르기`,
+          s: `10초면 끝나고, 아이콘을 눌러 앱처럼 열 수 있어요.`,
+        },
+      ])}
       <p class="ig-note">메뉴에 <b>앱 설치</b>가 보이지 않으면 크롬·엣지 최신 버전에서 열어 주세요.</p>
     </div>`;
   }
@@ -9421,9 +9285,11 @@
     const p = platform();
     if (p === "installed") return "주소창 없이 뜨는 이 화면이 홈 화면에 추가된 앱이에요.";
     if (p === "inapp") {
+      /* 제목 아래 한 줄이 «왜 여기서는 안 되는지»를 맡는다 — 본문에서 같은 말을 또 하지 않는다. */
+      const name = inApp() || "카톡";
       return isIos()
-        ? "카톡 안에서는 바로 안 돼요 · Safari로 옮기면 10초면 끝나요."
-        : `카톡 안에서는 바로 안 돼요 · ${outBrowser()}로 옮기면 10초면 끝나요.`;
+        ? `${name} 안에서는 바로 안 돼요 · Safari로 옮기면 10초면 끝나요.`
+        : `${name} 안에서는 바로 안 돼요 · ${outBrowser()}로 옮기면 10초면 끝나요.`;
     }
     if (reason === "push") return "1분이면 끝나요 · 추가한 앱에서 알림을 켤 수 있어요.";
     return "10초면 끝나요 · 주소창 없이 열리고 알림도 받아요.";
@@ -9470,11 +9336,9 @@
       },
     });
     entry.reason = reason;
-    /* 어떤 방식으로 닫아도(스크림·X·버튼) '봤음'으로 남겨 다시 띄우지 않는다. */
+    /* 어떤 방식으로 닫아도(스크림·X·버튼) 이번 방문에만 유효하다 — 기기에 닫음 기록을 남기지
+       않는다. 설치하지 않았으면 다음에 앱을 열 때 다시 안내가 뜬다(2026-12-14 확정). */
     entry.onClose = () => {
-      /* 닫음 기록은 브라우저용이다. 인앱에서 닫은 것은 «이번 방문»(asked)에만 유효하게 두어,
-         카톡에서 닫고 Safari·Chrome으로 옮겨 간 첫 방문에서는 다시 안내가 뜨게 한다. */
-      if (!inApp()) markDismissed();
       entry = null;
     };
     return entry;
@@ -9533,7 +9397,8 @@
     }
   }
 
-  /* 예시 그림을 눌렀을 때 — 아이폰은 공유(□↑), 안드로이드는 오른쪽 위 ⋮. */
+  /* 예전 도해를 눌렀을 때 쓰던 안내 — 지금은 그림이 없지만, app.js 의
+     install-ill-tap 동작이 남아 있어 함수는 그대로 둔다. */
   function illTapMessage() {
     return isIos()
       ? "이건 예시 그림이에요 · 실제 화면의 공유(□↑) 버튼을 눌러 주세요"
@@ -9567,18 +9432,16 @@
     }
   }
 
-  /* ── 첫 방문 안내 ─────────────────────────────────────────
-     2026-12-14 제보: "홈화면 설치하는거 카톡에서 들어가면 바로 뜨게 하는거 작동 안 해 · 그냥 쓸 수 있어".
-     원인 둘 — ①로그인 전(welcome·login) 화면은 무조건 건너뛰었다 ②카톡에서도 닫음 기록이 있으면
-     건너뛰었다. 인앱에서는 설치가 아예 안 되므로 둘 다 인앱에는 적용하지 않는다.
-       인앱  : 매 방문 1회(asked) · 닫음 기록 무시 · welcome·login 포함 · pending 만 제외
-       브라우저: 예전처럼 첫 방문 1회(닫음 기록이 없을 때) · 이제 welcome·login 에서도 띄운다
-       둘 다  : 홈 화면 앱(standalone)이면 절대 안 띄우고, 다른 모달이 떠 있으면 비켜 준다. */
+  /* ── 설치 안내 띄우기 ─────────────────────────────────────
+     2026-12-14 제보 ①: "홈화면 설치하는거 카톡에서 들어가면 바로 뜨게 하는거 작동 안 해 ·
+     그냥 쓸 수 있어" → 로그인 전(welcome·login) 화면에서도, 닫음 기록이 있어도 인앱은 띄웠다.
+     2026-12-14 확정 ②: "사파리에서도 설치 안 했으면 열 때마다 뜨게 바꿔줘"
+     → 인앱이든 Safari·Chrome이든, 홈 화면 앱으로 열기 전(!isStandalone)이면 새로 열 때마다
+       한 번 띄운다. 닫음은 이번 방문(asked)에만 유효하고 기기에 기록을 남기지 않는다.
+       비켜 주는 때 : 홈 화면 앱으로 연 창 · 승인 대기(pending) · 다른 모달이 이미 떠 있을 때. */
   function maybeFirstVisit() {
-    if (asked) return false;
+    if (asked) return false;                /* 이번 방문에 이미 띄웠다 */
     if (isStandalone()) return false;       /* 설치한 앱으로 열었으면 절대 띄우지 않는다 */
-    const app = !!inApp();
-    if (!app && dismissed()) return false;  /* 브라우저는 닫았으면 다시 띄우지 않는다 */
     const route = S.router && S.router.parse ? S.router.parse() : null;
     if (route && route.name === "pending") return false;
     if (UI.isModalOpen && UI.isModalOpen()) return false;
@@ -9596,11 +9459,11 @@
     });
     window.addEventListener("appinstalled", () => {
       deferred = null;
-      markDismissed();
+      markDismissed();   /* 설치됨 표시 — 이제는 창을 여는 조건으로 쓰지 않는다 */
       closeGuide();
       UI.toast("홈 화면에 추가했어요 · 아이콘으로 열면 앱처럼 떠요");
     });
-    /* 이미 홈 화면 앱으로 열린 창이면 첫 방문 안내를 예약하지 않는다. */
+    /* 이미 홈 화면 앱으로 열린 창이면 설치 안내를 예약하지 않는다. */
     if (isStandalone()) asked = true;
   }
 
