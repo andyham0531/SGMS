@@ -10507,6 +10507,7 @@
         <a class="nav-item ${route.name === "teacher" ? "is-active" : ""}" href="#/teacher">${icon("checkCircle")}<span class="nav-label">결재함</span></a>
       </div>
       <div class="nav-section">
+        <a class="nav-item ${route.name === "me" ? "is-active" : ""}" href="#/me/council">${icon("user")}<span class="nav-label">내 정보</span></a>
         <a class="nav-item back-student" href="#/home">${icon("arrowLeft")}<span class="nav-label">학생 앱으로 돌아가기</span></a>
       </div>`;
   }
@@ -10725,9 +10726,9 @@
           </div>
         </nav>`;
     }
-    /* 학생회 탭: 홈 · 메시지 · 내 부서(가운데) · 승인(권한자만) · 내 정보.
-       좁은 화면에서는 사이드바(드로어)를 쓰지 않으므로 아카이브·구성원 관리·
-       학년도·명렬표·결재함처럼 사이드바에만 있던 것은 「내 정보」에서 연다. */
+    /* 학생회 탭: 홈 · 메시지 · 내 부서(가운데) · 승인(권한자만) · 전체(사이드바 열기).
+       2026-12-14에 5번째 칸을 「내 정보」에서 ffdd5b4 이전의 「전체」로 되돌렸다.
+       「내 정보」는 사이드바와 머리끝 프로필(계정 메뉴)에서 연다. */
     const councilItems = [
       { id: "council", label: "홈", icon: "layers", href: "#/council" },
       { id: "messages", label: "메시지", icon: "chat", href: "#/messages" },
@@ -10741,7 +10742,6 @@
       /* 승인 권한이 없는 차장단은 네 번째 자리를 학생회 일정으로 채운다. */
       councilItems.push({ id: "council-schedule", label: "일정", icon: "calendar", href: "#/council/schedule" });
     }
-    councilItems.push({ id: "me", label: "내 정보", icon: "user", href: "#/me/council" });
     /* 학생 탭: 홈 · 학교생활 · 소통 · 학교소식 · 내 정보 (2026-12-13).
        앞의 네 칸 중 셋은 화면 위쪽 세그먼트로 급식/시간표/학사일정처럼 하위 기능을 오간다.
        예전 개별 주소(#/meals·#/community…)는 그대로 살아 있고, 그 주소로 들어와도
@@ -10768,6 +10768,9 @@
             return h`<a class="bnav-item ${activeId === i.id ? "is-active" : ""}" href="${i.href}" aria-current="${activeId === i.id ? "page" : "false"}">
             ${icon(i.icon)}<span>${i.label}</span>${n ? h`<span class="bnav-badge">${n > 99 ? "99+" : n}</span>` : ""}</a>`;
           })}
+          ${m === "council" ? h`<button type="button" class="bnav-item" data-action="open-drawer">
+            ${icon("menu")}<span>전체</span>
+          </button>` : ""}
         </div>
       </nav>`;
   }
