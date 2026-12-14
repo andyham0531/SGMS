@@ -8,8 +8,7 @@
        위쪽 바가 이미 같은 말을 하고 있어 첫 화면만 66px 잡아먹고 있었다.
    · 1100px~ 학생 홈 — 인사 배너는 전체 폭, 그 아래를 두 칸으로:
        왼쪽 = 진행 중인 투표 · 알림 · 오늘의 급식, 오른쪽 = 내 반 주간 시간표.
-   · 1000px~ 학생회 홈 — 인사 히어로는 전체 폭, 그 아래를 두 칸으로:
-       왼쪽 = 학생회 일정, 오른쪽 = 급식선도 · 오늘의 선도.
+   · 학생회 홈은 폭만 학생 홈과 맞춘다 — 카드는 1열 세로 스택 그대로(2026-12-14 사용자 요청).
    ============================================================ */
 
 /* ── 학생 홈 ─────────────────────────────────────────────── */
@@ -26,9 +25,17 @@
 @media (min-width: 1024px) {
   /* 위쪽 바(교과 · 홈 + 이름 알약)와 사이드바가 이미 다 말한다 — 본문 머리글은 겹친다. */
   .home-screen .home-head { display: none; }
-  /* 본문 폭·좌우 여백을 학생회 홈(.council-shared · 940px)과 똑같이 맞춘다 —
-     같은 앱 안에서 학생 홈만 760px 로 좁아 양옆이 비어 보이던 것을 맞춘다. */
-  .home-screen { max-width: 940px; }
+  /* 본문 폭·좌우 여백을 학생 홈과 학생회 홈에 **같은 값**으로 준다.
+     (같은 앱 안에서 학생 홈만 760px 로 좁아 양옆이 비어 보이던 것을 맞춘 것.
+      두 화면을 한 규칙에 묶어 두어 한쪽만 넓거나 좁아지는 일이 없게 한다.)
+     사이드바를 뺀 본문 폭이 940px 보다 좁은 아이패드 가로(1024 · 1136 · 1180px)에서는
+     상한이 걸리지 않아 두 화면 모두 양쪽 끝까지 꽉 찬다. */
+  .home-screen,
+  .council-shared {
+    max-width: 940px;
+    margin-left: auto;
+    margin-right: auto;
+  }
   /* 학생회 홈 인사 히어로의 2px 위 여백을 없애 본문이 시작하는 높이를 같게 맞춘다. */
   .ch-hero { margin-top: 0; }
 }
@@ -69,29 +76,8 @@
   .home-dash > .hw-card .hw-empty { padding: 30px 8px 34px; }
 }
 
-/* 넓은 화면에서 학생회 홈 카드들이 왼쪽으로 붙지 않게 — 학생 홈(.app-screen 은 가운데 정렬)과
-   같은 중심선에 선다. 940px 상한이 걸리는 1081px~ 에서만 의미가 있다. */
-@media (min-width: 1081px) {
-  .council-shared { margin-left: auto; margin-right: auto; }
-}
-
 /* ── 학생회 홈 ───────────────────────────────────────────── */
-/* 인사 히어로 아래 카드들을 두 칸 대시보드로 — 일정(왼쪽) · 급식선도/오늘의 선도(오른쪽).
-   왼쪽은 두 줄을 걸쳐 서고, 오른쪽은 위아래로 나뉜다. */
-@media (min-width: 1000px) {
-  .council-home-grid {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    gap: 16px;
-    align-items: start;
-  }
-  .council-home-grid > .council-sched-card { grid-column: 1; grid-row: 1 / span 2; min-width: 0; }
-  .council-home-grid > .cq-btn.is-meal { grid-column: 2; grid-row: 1; min-width: 0; }
-  .council-home-grid > .duty-today-card { grid-column: 2; grid-row: 2; min-width: 0; }
-  .council-home-grid > .cq-btn.is-vote { grid-column: 1 / -1; grid-row: 3; min-width: 0; }
-
-  /* 「등록된 학생회 일정이 없어요」 빈 상자 — 반 칸을 다 먹지 않게 낮춘다. */
-  .council-home-grid .empty { padding: 20px 14px 22px; }
-  .council-home-grid .empty-icon { width: 38px; height: 38px; margin-bottom: 8px; }
-  .council-home-grid .empty-icon svg { width: 17px; height: 17px; }
-}
+/* 학생회 홈은 1열 세로 스택이 기본이다 — 인사 히어로 → 급식선도 → 학생회 일정 → 오늘의 선도.
+   넓은 화면에서도 폭만 학생 홈과 맞추고(위 1024px 규칙) 카드 배치는 그대로 둔다.
+   2026-12-14 사용자 요청으로 2열 대시보드(council-home-grid)를 걷어 냈다 —
+   좁은 화면에서 보던 모양 그대로, 아이패드 가로에서도 한 줄로 읽힌다. */

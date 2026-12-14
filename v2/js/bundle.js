@@ -14335,7 +14335,7 @@
       ${councilHero({ me, dept: myDept, isReadOnly, pendingCount })}
       ${isReadOnly ? h`<div class="readonly-bar">${icon("lock")}<div>${st.meta.viewYear}학년도 기록을 읽기 전용으로 보고 있어요. 새 기록은 지금 학년도에서만 남길 수 있습니다.</div><button class="btn btn-secondary btn-sm" data-action="year-current">${st.meta.currentYear}학년도로</button></div>` : ""}
 
-      <div class="stack-16 council-shared council-home-grid">
+      <div class="stack-16 council-shared">
           <a class="cq-btn is-meal is-wide is-hero" href="#/council/lunch">
             <img class="cq-watermark" src="assets/sahs-emblem.png" alt="" aria-hidden="true" draggable="false">
             <span class="cq-ic">${icon("meal")}</span>
@@ -14348,7 +14348,7 @@
             </span>
             <span class="cq-go"><span>기록하기</span>${icon("arrowRight")}</span>
           </a>
-          <section class="card council-sched-card">
+          <section class="card">
             <div class="card-head">
               <div><h2 class="section-title">학생회 일정</h2><div class="section-desc">학사일정을 바탕에 깔고 그 위에 학생회 일정을 얹어 함께 봅니다.</div></div>
               <a class="sec-link" href="#/council/schedule">전체 ${icon("chevronRight")}</a>

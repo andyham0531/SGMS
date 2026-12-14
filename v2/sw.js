@@ -1,6 +1,15 @@
 /* ============================================================
    SGMS v2 — service worker (PWA 캐시)
 
+   v42 (2026-12-14)
+     · **새 배포가 안 뜨던 문제** — 화면(HTML) 요청의 networkFirst 가 그냥 fetch 를 해서
+       GitHub Pages 의 HTTP 캐시(10분)에 남은 옛 index.html 이 계속 떴다(옛 ?v= 지문 → 옛 번들).
+       이제 fetch(request, { cache: "no-store" })로 늘 서버에서 새 껍데기를 받는다.
+     · 학생회 홈은 1열 세로 스택으로 되돌렸다(2열 대시보드 council-home-grid 제거) —
+       아이패드 가로에서도 급식선도 → 학생회 일정 → 오늘의 선도 순서 그대로.
+     · 학생 홈·학생회 홈의 본문 폭·좌우 여백을 한 규칙(.home-screen, .council-shared)으로 묶었다 —
+       아이패드 가로(1024·1136·1180px)에서 두 화면 모두 양옆이 똑같이 꽉 찬다.
+     · 새 번들 지문으로 캐시를 갈아탄다.
    v41 (2026-12-14)
      · 학생회 워크스페이스의 좁은 화면 하단 바 5번째 칸을 「내 정보」에서 **「전체」(사이드바 열기)** 로
        되돌렸다(친구가 말해서 바꾸기 전인 ffdd5b4 이전 상태). 다섯 칸 = 홈 · 메시지 · 내 부서 ·
@@ -156,7 +165,7 @@
        캐시된 껍데기를 곧바로 띄우고 최신 버전은 뒤에서 받아 다음 방문에 쓴다.
        (새 배포는 BUILD 값이 바뀌므로 캐시 이름과 파일 주소가 함께 바뀐다.)
    ============================================================ */
-const BUILD = "02a1ad58";
+const BUILD = "454a9f7a";
 const CACHE = "smhs-plus-shell-" + BUILD;
 /* 이 기기 도착 기록(receipt) 캐시 — 배포 릴리스와 별개로 유지한다. */
 const RECEIPT_CACHE = "smhs-plus-push-receipt";
@@ -209,7 +218,11 @@ function networkFirst(event, fallbackUrl) {
   const request = event.request;
   event.respondWith(
     caches.open(CACHE).then((cache) =>
-      fetch(request)
+      /* cache: "no-store" — GitHub Pages가 HTML을 10분간 HTTP 캐시로 내려 주기 때문에,
+         그냥 fetch 하면 «새로고침해도 옛 index.html»이 떠 새 번들이 영영 안 뜨는 일이 있었다
+         (2026-12-14 아이패드 Safari·PWA에서 v42 배포 뒤에도 v38/v39가 보인 제보).
+         탐색 요청은 브라우저 HTTP 캐시를 건너뛰고 늘 서버에서 받아 온다. */
+      fetch(request, { cache: "no-store" })
         .then((res) => {
           putCopy(request, res);
           return res;
