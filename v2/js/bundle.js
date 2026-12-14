@@ -10935,16 +10935,21 @@
           </div>
         </nav>`;
     }
-    /* 학생회 탭 (2026-12-14): 홈 · 내 부서 · 메시지 · 아카이브 · 전체 — 다섯 칸.
-       승인은 운영 관리 안으로 들어갔고, 「내 정보」는 드로어(넓은 화면은 사이드바) 맨 아래에서 연다. */
+    /* 학생회 탭 (2026-12-14): 홈 · 내 부서 · 메시지 · 운영 · 아카이브 — 다섯 칸 모두 링크.
+       「전체」 버튼은 하단 바에서 빼고 운영 자리를 넣었다 — 전체 메뉴는 상단 헤더의
+       햄버거와 왼쪽 스와이프(드로어)로 연다. 「내 정보」도 드로어(넓은 화면은 사이드바)에서 연다. */
     const councilItems = [
       { id: "council", label: "홈", icon: "layers", href: "#/council" },
       myDept
         ? { id: myDept.id, label: "내 부서", icon: myDept.icon, href: "#/dept/" + myDept.id }
         : { id: "_hub", label: "내 부서", icon: "building", href: "#/dept" },
       { id: "messages", label: "메시지", icon: "chat", href: "#/messages" },
+      { id: "admin", label: "운영", icon: "settings", href: "#/admin" },
       { id: "archive", label: "아카이브", icon: "archive", href: "#/archive" },
     ];
+    /* 운영 칸의 수 — 사이드바 「운영 관리」 배지와 같은 기준(승인 대기 + 결재 대기 서류). */
+    const opsCount = (store.canApprove() ? store.reviewQueueCount() : 0) +
+      (store.canViewAll() && S.teacher && S.teacher.docWaitCount ? S.teacher.docWaitCount().total : 0);
     /* 학생 탭: 홈 · 학교생활 · 소통 · 학교소식 · 내 정보 (2026-12-13).
        앞의 네 칸 중 셋은 화면 위쪽 세그먼트로 급식/시간표/학사일정처럼 하위 기능을 오간다.
        예전 개별 주소(#/meals·#/community…)는 그대로 살아 있고, 그 주소로 들어와도
@@ -10960,21 +10965,32 @@
     const items = m === "council"
       ? councilItems
       : studentItems.map((g) => ({ id: g.id, label: g.label, icon: g.icon, href: g.href, count: g.count }));
-    /* 학생회 일정·급식선도는 학생회 홈의 화면이다 — 홈 칸이 켜진다(S.shell.active 가 council). */
-    const activeId = m === "council"
-      ? (S.shell.active === "admin" || S.shell.active === "teacher" ? "" : S.shell.active)
-      : studentActive;
+    /* 학생회 다섯 칸이 어느 화면에서 켜지는지 (2026-12-14).
+       운영 관리·선생님 화면 → 운영, 아카이브 → 아카이브, 메시지 → 메시지,
+       부서 화면 → 내 부서, 학생회 홈(일정·급식선도 포함) → 홈. */
+    const councilRoute = S.router.current().name;
+    const councilActive = councilRoute === "admin" || councilRoute === "teacher"
+      ? "admin"
+      : councilRoute === "archive"
+        ? "archive"
+        : councilRoute === "messages"
+          ? "messages"
+          : councilRoute === "dept"
+            ? (myDept ? myDept.id : "_hub")
+            : councilRoute === "council"
+              ? "council"
+              : "";
+    const activeId = m === "council" ? councilActive : studentActive;
     return h`
       <nav class="bottom-nav ${m === "student" ? "is-student" : ""}" aria-label="하단 메뉴">
         <div class="bottom-nav-inner">
           ${items.map((i) => {
-            const n = m === "council" ? (i.id === "messages" ? store.totalUnread() : 0) : (i.count || 0);
+            const n = m === "council"
+              ? (i.id === "messages" ? store.totalUnread() : i.id === "admin" ? opsCount : 0)
+              : (i.count || 0);
             return h`<a class="bnav-item ${activeId === i.id ? "is-active" : ""}" href="${i.href}" aria-current="${activeId === i.id ? "page" : "false"}">
             ${icon(i.icon)}<span>${i.label}</span>${n ? h`<span class="bnav-badge">${n > 99 ? "99+" : n}</span>` : ""}</a>`;
           })}
-          ${m === "council" ? h`<button type="button" class="bnav-item" data-action="open-drawer">
-            ${icon("menu")}<span>전체</span>
-          </button>` : ""}
         </div>
       </nav>`;
   }
