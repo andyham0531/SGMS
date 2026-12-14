@@ -1091,7 +1091,7 @@ svg { flex: none; }
 
 /* ── 검색 팔레트 ──────────────────────────────────────── */
 .cmdk { max-width: 560px; }
-.cmdk .modal-body { padding: 0 0 8px; }
+.cmdk .modal-body { padding: 0; }
 .cmdk-input {
   display: flex; align-items: center; gap: 10px;
   padding: 17px 20px;
@@ -1099,7 +1099,7 @@ svg { flex: none; }
 }
 .cmdk-input svg { width: 19px; height: 19px; color: var(--gray-40); flex: none; }
 .cmdk-input input {
-  flex: 1; border: 0; outline: none; background: transparent;
+  flex: 1; min-width: 0; border: 0; outline: none; background: transparent;
   font-size: 15px; color: var(--ink);
 }
 .cmdk-list { max-height: 46vh; overflow-y: auto; padding: 6px; }
@@ -1116,11 +1116,16 @@ svg { flex: none; }
 .cmdk-item:hover, .cmdk-item.is-active { background: var(--surface-3); }
 .cmdk-item svg { width: 16px; height: 16px; color: var(--gray-40); flex: none; }
 .cmdk-item .cmdk-type { margin-left: auto; font-size: 11px; color: var(--gray-40); }
+/* 푸터 — 왼쪽 안내, 오른쪽 브랜드 한 줄. 안쪽 아이콘은 반드시 크기를 준다
+   (viewBox 만 있는 SVG 는 기본 300×150 으로 그려져 푸터가 통째로 깨진다). */
 .cmdk-foot {
-  display: flex; gap: 14px; padding: 8px 16px;
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 9px 20px;
   border-top: 1px solid var(--line);
   font-size: 11px; color: var(--gray-40);
 }
+.cmdk-foot > span { display: inline-flex; align-items: center; gap: 5px; min-width: 0; }
+.cmdk-foot svg { width: 12px; height: 12px; flex: none; }
 kbd {
   display: inline-block;
   padding: 1px 5px;

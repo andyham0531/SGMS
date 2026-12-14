@@ -26040,8 +26040,10 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
           list.innerHTML = shown.map((x, i) => {
             const group = x.group !== lastGroup ? `<div class="cmdk-group-label">${U.esc(x.group)}</div>` : "";
             lastGroup = x.group;
+            /* 「페이지」는 바로가기 줄마다 같은 말이 반복돼 오른쪽 라벨을 비운다. */
+            const type = x.type && x.type !== "페이지" ? `<span class="cmdk-type">${U.esc(x.type)}</span>` : "";
             return `${group}<button class="cmdk-item ${i === active ? "is-active" : ""}" data-action="cmdk-go" data-arg="${x.href}">
-              ${icon(x.icon)}<span>${U.esc(x.title)}</span><span class="cmdk-type">${U.esc(x.type)}</span></button>`;
+              ${icon(x.icon)}<span>${U.esc(x.title)}</span>${type}</button>`;
           }).join("");
         }
 
