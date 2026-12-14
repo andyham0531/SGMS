@@ -150,6 +150,16 @@ html[data-theme="dark"] .cal-cell,
 html[data-theme="dark"] .dt-fri-step,
 html[data-theme="dark"] .vo-mark { background: var(--surface); }
 
+/* 학생 홈의 「진행 중인 투표」 배너 — 밝은 그라데이션 그대로라 어두운 테마에서
+   밝은 글씨(--ink)가 흰 바탕에 겹쳐 제목이 보이지 않았다(2026-12-14 발견). */
+html[data-theme="dark"] .home-vote {
+  background: linear-gradient(135deg, #1c2131, #171b26);
+  border-color: #2f3a5c;
+}
+html[data-theme="dark"] .home-vote:hover { border-color: #3d4a72; }
+html[data-theme="dark"] .home-vote.is-done { background: var(--surface); border-color: var(--line); }
+html[data-theme="dark"] .hvg-all { color: var(--gray-70); }
+
 html[data-theme="dark"] .cal-cell.has-event { background: #1e2330; }
 html[data-theme="dark"] .cal-cell.has-school,
 html[data-theme="dark"] .cs-up-item.is-school,

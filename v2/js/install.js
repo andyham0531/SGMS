@@ -13,14 +13,15 @@
    · 그 아래는 아이폰과 안드로이드를 완전히 갈라 놓는다(2026-12-13).
        안드로이드에는 「Safari」라는 말이 한 번도 나오지 않는다.
        ① 아이폰·아이패드 인앱(카톡 등) → 4단계
-          1 📋 앱 주소 복사하기 → Safari에 붙여넣기  ([📋 앱 주소 복사하기] 버튼이 1번 안에 있다)
-          2 📤 Safari에서 공유 버튼(□↑) 누르기
-          3 ⋯ 더보기 누르기
-          4 ➕ 아래 5번째 「홈 화면에 추가」 → 오른쪽 위 「추가」
+          1 [앱 주소 복사하기] → Safari에 붙여넣기  (아이콘 copy · 버튼이 1번 안에 있다)
+          2 Safari에서 공유 버튼(□↑) 누르기 (아이콘 upload)
+          3 맨 아래 더보기 ⋯ 누르기 (아이콘 more)
+          4 아래 5번째 「홈 화면에 추가」 → 오른쪽 위 「추가」 (아이콘 plus)
        ② 아이폰·아이패드 Safari → 3단계(1번 주소 복사만 빼고 같다)
-       ③ 안드로이드 인앱 → 1 ⋮ → 다른 브라우저로 열기 / 2 📋 주소 복사 → Chrome 주소창 /
-          3 📲 바로 앱 설치하기(또는 Chrome ⋮ → 앱 설치 · 삼성 인터넷 ≡ → 현재 페이지 추가 → 홈 화면)
-       ④ 안드로이드 브라우저 → beforeinstallprompt 가 있으면 [📲 바로 앱 설치하기] 원클릭,
+       ③ 안드로이드 인앱 → 1 ⋮ → 다른 브라우저로 열기 / 2 주소 복사 → Chrome 주소창 /
+          3 바로 앱 설치하기(또는 Chrome ⋮ → 앱 설치 · 삼성 인터넷 ≡ → 현재 페이지 추가 → 홈 화면)
+          — 표시는 모두 단색 라인 아이콘(moreVertical · copy · download)
+       ④ 안드로이드 브라우저 → beforeinstallprompt 가 있으면 [바로 앱 설치하기] 원클릭,
           없으면 메뉴 안내(Chrome ⋮ → 앱 설치 · 삼성 인터넷 ≡ → 현재 페이지 추가 → 홈 화면)
        ⑤ PC·기타 브라우저 → ⋮ → 앱 설치 · 홈 화면에 추가
    · 2026-12-14: 예시 그림(도해)을 모두 걷어 냈다("예시그림빼고"). 흉내 낸 화면을 진짜 메뉴로
@@ -158,18 +159,18 @@
   }
 
   /* ── 번호가 붙은 단계 목록 ─────────────────────────────────
-     한 단계는 { e: 이모티콘, ic: 아이콘 이름, t: 제목, s: 보충 한 줄, x: 버튼 같은 덧붙임 }으로 준다.
+     한 단계는 { ic: 아이콘 이름, t: 제목, s: 보충 한 줄, x: 버튼 같은 덧붙임 }으로 준다.
      예시 그림은 넣지 않는다 — 2026-12-14 "예시그림 빼고" 요청.
-     ⋯ · ⋮ · ≡ · ➕ 처럼 «이모티콘이 곧 화면의 글자»인 단계는 아이콘을 겹쳐 그리지 않는다
-     (⋯ ⋯ 더보기 처럼 같은 표시가 두 번 보여 오타처럼 읽힌다). 📋 · 📤 · 📲 는 그림 이모티콘이라
-     옆에 앱 아이콘을 함께 두어도 서로 다른 표시로 읽힌다. */
+     표시는 앱의 단색 라인 아이콘(ic) 하나로 통일한다 — 컬러 이모티콘(📋 · 📤 · ➕ · 📲)은
+     앱의 다른 아이콘과 결이 달라 튀었다(2026-12-14 "색없는 깔끔한거로" 요청).
+     화면에 실제로 있는 기호를 가리키는 단계는 그 모양의 아이콘을 쓴다:
+     더보기 ⋯ = more · 안드로이드 메뉴 ⋮ = moreVertical · 삼성 인터넷 ≡ = menu. */
   function stepsHtml(steps) {
     return `<ol class="ig-steps">
       ${steps.map((s, i) => `<li>
         <span class="ig-n">${i + 1}</span>
         <div class="ig-step">
           <div class="ig-step-h">
-            ${s.e ? `<span class="ig-emo" aria-hidden="true">${s.e}</span>` : ""}
             ${s.ic ? `<span class="ig-si" aria-hidden="true">${ic(s.ic)}</span>` : ""}
             <span class="ig-step-t">${s.t}</span>
           </div>
@@ -190,11 +191,11 @@
     </div>`;
   }
 
-  /* [📋 앱 주소 복사하기] — 공유·메뉴 버튼을 못 찾아 막힌 사람의 마지막 길.
+  /* [앱 주소 복사하기] — 공유·메뉴 버튼을 못 찾아 막힌 사람의 마지막 길.
      compact=true 면 단계 목록 안(1번)에 들어가는 작은 버튼이 된다. */
   function copyBtn(compact) {
     return `<div class="ig-cta${compact ? " is-in" : ""}">
-      <button type="button" class="btn btn-block${compact ? "" : " btn-lg"}" data-action="install-copy-url">📋 앱 주소 복사하기</button>
+      <button type="button" class="btn btn-block${compact ? "" : " btn-lg"}" data-action="install-copy-url">${ic("copy")} 앱 주소 복사하기</button>
     </div>`;
   }
 
@@ -203,18 +204,17 @@
   function safariSteps() {
     return [
       {
-        e: "📤",
         ic: "upload",
         t: `<b>Safari에서 공유 버튼</b> 누르기`,
         s: `주소창 옆(아래)의 네모 위로 화살표 <b>□↑</b> 모양이에요.`,
       },
       {
-        e: "⋯",
+        ic: "more",
         t: `맨 아래 <b>더보기</b> 누르기`,
         s: `공유 목록을 조금 내리면 맨 끝에 있어요.`,
       },
       {
-        e: "➕",
+        ic: "plus",
         t: `아래 <b>5번째</b>에 <b>「홈 화면에 추가」</b> 누르기`,
         s: `고른 뒤 오른쪽 위 <b>추가</b>를 누르면 끝이에요.`,
       },
@@ -239,7 +239,6 @@
         <p class="ig-note">카톡 맨 아래 <b>⋯</b> (아이패드는 오른쪽 두 번째 <b>□↑</b>) → <b>Safari로 열기</b>로 바로 옮겨도 돼요.</p>
         ${stepsHtml([
           {
-            e: "📋",
             ic: "copy",
             t: `<b>앱 주소 복사하기</b> → <b>Safari</b>에 붙여넣기`,
             s: `아래 버튼으로 주소를 복사하고, <b>Safari 앱</b>을 열어 주소창에 붙여넣어요.`,
@@ -266,19 +265,17 @@
         ${whyHtml()}
         ${stepsHtml([
           {
-            e: "⋮",
+            ic: "moreVertical",
             t: `오른쪽 위 <b>메뉴</b> → <b>다른 브라우저로 열기</b>`,
             s: `메뉴에 <b>Chrome으로 열기</b>로 적혀 있어도 같아요.`,
           },
           {
-            e: "📋",
             ic: "copy",
             t: `안 보이면 <b>앱 주소 복사하기</b> → <b>${br}</b> 주소창에 붙여넣기`,
             s: `아래 버튼으로 주소를 복사해요.`,
             x: copyBtn(true),
           },
           {
-            e: "📲",
             ic: "download",
             t: `<b>바로 앱 설치하기</b> 누르기`,
             s: `없으면 오른쪽 위 ⋮ → <b>앱 설치</b>. 삼성 인터넷은 ≡ → <b>현재 페이지 추가</b> → <b>홈 화면</b>이에요.`,
@@ -292,7 +289,7 @@
       return `<div class="ig-body">
         ${whyHtml()}
         <div class="ig-cta">
-          <button type="button" class="btn btn-block btn-lg" data-action="install-run">📲 바로 앱 설치하기</button>
+          <button type="button" class="btn btn-block btn-lg" data-action="install-run">${ic("download")} 바로 앱 설치하기</button>
         </div>
         <p class="ig-note">브라우저가 설치 창을 띄우면 <b>설치</b>를 눌러 주세요. ${isAndroid()
           ? `설치 창이 안 뜨면 오른쪽 위 ⋮ → <b>앱 설치</b>를 눌러도 돼요.`
@@ -308,22 +305,21 @@
         ${whyHtml()}
         ${stepsHtml(samsung ? [
           {
-            e: "≡",
+            ic: "menu",
             t: `오른쪽 아래 <b>메뉴</b> 누르기`,
           },
           {
-            e: "➕",
+            ic: "plus",
             t: `<b>현재 페이지 추가</b> → <b>홈 화면</b> 누르기`,
             s: `마지막에 <b>추가</b>를 누르면 홈 화면에 아이콘이 생겨요.`,
           },
         ] : [
           {
-            e: "⋮",
+            ic: "moreVertical",
             t: `오른쪽 위 <b>메뉴</b> → <b>앱 설치</b>`,
             s: `<b>「홈 화면에 추가」</b>로 적혀 있어도 같은 기능이에요.`,
           },
           {
-            e: "📲",
             ic: "download",
             t: `설치 창에서 <b>설치</b> 누르기`,
             s: `10초면 끝나고, 홈 화면 아이콘으로 앱처럼 열려요.`,
@@ -340,12 +336,12 @@
       ${whyHtml()}
       ${stepsHtml([
         {
-          e: "⋮",
+          ic: "moreVertical",
           t: `오른쪽 위 <b>메뉴</b> 누르기`,
           s: `⋮ 또는 ⋯ 모양이에요.`,
         },
         {
-          e: "➕",
+          ic: "plus",
           t: `<b>앱 설치</b> 또는 <b>홈 화면에 추가</b> 누르기`,
           s: `10초면 끝나고, 아이콘을 눌러 앱처럼 열 수 있어요.`,
         },

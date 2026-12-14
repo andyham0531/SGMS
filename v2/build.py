@@ -23,6 +23,7 @@ CSS_FILES = [
     "css/layout.css",
     "css/views.css",
     "css/app-screens.css",
+    "css/tablet.css",
     "css/dark.css",
 ]
 

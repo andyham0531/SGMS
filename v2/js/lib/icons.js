@@ -41,6 +41,8 @@
     settings: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2.2"/><circle cx="9" cy="17" r="2.2"/>',
     logout: '<path d="M9.5 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4.5"/><path d="m16 17 5-5-5-5M21 12H9.5"/>',
     more: '<circle cx="5" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="19" cy="12" r="1.4"/>',
+    /* 안드로이드의 오른쪽 위 메뉴(⋮) — more 의 세로판 (2026-12-14 설치 안내에서 씀) */
+    moreVertical: '<circle cx="12" cy="5" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="12" cy="19" r="1.4"/>',
     alert: '<path d="M10.3 3.9 1.9 18a2 2 0 0 0 1.7 3h16.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/>',
     info: '<circle cx="12" cy="12" r="9"/><path d="M12 16.5V11.5M12 7.8h.01"/>',
     pin: '<path d="m15.5 3 5.5 5.5-3 3-1-1-4.4 4.4V19l-2 2-2.2-6.8L2 12l2-2h4.1L12.5 5.6l-1-1z"/>',

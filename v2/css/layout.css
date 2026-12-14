@@ -546,7 +546,7 @@ body.drawer-lock { overflow: hidden; }
 .group-screen .page-head .page-sub { flex: 1; min-width: 0; margin: 0; }
 .group-screen .page-head .page-title,
 .group-screen .page-head .page-eyebrow { display: none; }
-@media (max-width: 1024px) {
+@media (max-width: 1023px) {
   .seg-bar { margin: 0 0 14px; }
   .seg-item { height: 34px; font-size: 12.5px; padding: 0 6px; }
   .group-screen .content { padding-top: 12px; max-width: none; }
@@ -561,10 +561,12 @@ body.drawer-lock { overflow: hidden; }
   .footer-grid { grid-template-columns: 1.4fr repeat(3, 1fr); gap: 20px; }
 }
 
-@media (max-width: 1024px) {
-  /* 좁은 화면(태블릿·폰·카톡 인앱) — 왼쪽 사이드바는 화면 밖에 있다가 들어오는 드로어다.
+@media (max-width: 1023px) {
+  /* 좁은 화면(태블릿 세로·폰·카톡 인앱) — 왼쪽 사이드바는 화면 밖에 있다가 들어오는 드로어다.
      머리끝 `=` 버튼이나 화면 왼쪽 끝에서의 오른쪽 드래그로 열고,
-     딤드 배경을 누르거나 왼쪽으로 밀면 닫힌다(2026-12-13에 복원). */
+     딤드 배경을 누르거나 왼쪽으로 밀면 닫힌다(2026-12-13에 복원).
+     2026-12-14: 경계를 1024 → 1023px 로 한 칸 옮겼다. 아이패드 10.2·12.9 가로(1024px)가
+     폰처럼 드로어로 떨어지지 않고, 사이드바가 늘 보이는 쪽(가로 태블릿·데스크톱)에 서게 한다. */
   .sidebar {
     width: min(288px, 86vw);
     transform: translateX(-100%);
@@ -708,7 +710,7 @@ body.drawer-lock { overflow: hidden; }
 }
 .app-shell.is-doc-focus > .main { margin-left: 0; }
 .app-shell.is-doc-focus .content { max-width: none; padding: 22px 28px 0; }
-@media (max-width: 1024px) {
+@media (max-width: 1023px) {
   .app-shell.is-doc-focus .content { padding: 20px 20px 0; }
 }
 @media (max-width: 640px) {

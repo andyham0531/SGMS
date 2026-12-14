@@ -369,7 +369,10 @@
         ? { text: "재학생 인증을 확인하고 있어요. 승인되면 우산·인권 Ask·커뮤니티가 열려요.", label: "심사 상태 보기", href: "#/pending" }
         : { text: "가입이 승인되지 않아 우산·인권 Ask·커뮤니티가 잠겨 있어요.", label: "사유 보기 · 다시 신청", href: "#/login" };
     /* 내 반 주간 시간표 카드가 쓰는 자료 — 학번이 있으면 이 화면에서도 조용히 받아 둔다
-       (app.js 의 ensureTimetableFor). */
+       (app.js 의 ensureTimetableFor).
+       2026-12-14: 넓은 화면(아이패드 가로)에서는 인사 배너를 전체 폭으로 두고
+       그 아래를 「왼쪽 = 투표·알림·급식 / 오른쪽 = 주간 시간표」 두 칸으로 펼친다.
+       좁은 화면에서는 지금까지처럼 한 줄로 쌓인다(css/tablet.css). */
     return h`
       <div class="app-screen home-screen">
         <header class="home-head">
@@ -388,18 +391,23 @@
               : h`<button class="hh-profile" data-action="account-menu">${UI.avatar(me, "avatar-sm")}<span>${me.name}</span></button>`}
         </header>
 
-        <div class="hero-slot">${heroItems.length ? S.views.heroCard(heroItems, heroIndex, heroPinned) : ""}</div>
+        <div class="home-dash">
+          <div class="hero-slot">${heroItems.length ? S.views.heroCard(heroItems, heroIndex, heroPinned) : ""}</div>
 
-        ${homeVoteBanner()}
+          <div class="home-dash-main">
+            ${homeVoteBanner()}
 
-        ${me && me.status === "approved" && S.push && S.push.nudgeHtml ? U.raw(S.push.nudgeHtml()) : ""}
+            ${me && me.status === "approved" && S.push && S.push.nudgeHtml ? U.raw(S.push.nudgeHtml()) : ""}
 
-        <div class="home-cards">
-          ${homeMealCard()}
+            <div class="home-cards">
+              ${homeMealCard()}
+            </div>
+
+            ${lockNote ? h`<div class="callout home-note mt-12">${icon("lock")}<div>${lockNote.text} <a href="${lockNote.href}">${lockNote.label}</a></div></div>` : ""}
+          </div>
+
           ${homeTimetableCard()}
         </div>
-
-        ${lockNote ? h`<div class="callout home-note mt-12">${icon("lock")}<div>${lockNote.text} <a href="${lockNote.href}">${lockNote.label}</a></div></div>` : ""}
       </div>`;
   };
 

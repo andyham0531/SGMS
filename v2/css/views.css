@@ -5337,20 +5337,20 @@ body.council-mode .rec-score.is-pen { color: #ffa8a0; }
 .ig-step-s { margin-top: 2px; font-size: 11px; color: var(--gray-40); line-height: 1.55; word-break: keep-all; }
 .ig-step-s b { color: var(--ink-2); }
 
-/* 단계 한 줄의 머리 — 이모티콘 · 아이콘 · 제목 (2026-12-14: 예시 그림을 걷어 낸 자리) */
-.ig-step-h { display: flex; align-items: flex-start; gap: 6px; }
-/* 이모티콘은 «스티커»처럼 한 칸 차지하게 두어, 글자 사이에 섞인 기호처럼 보이지 않게 한다. */
-.ig-emo {
-  flex: none; width: 24px; height: 24px;
+/* 단계 한 줄의 머리 — 아이콘 · 제목 (2026-12-14: 예시 그림을 걷어 낸 자리)
+   2026-12-14 밤: 컬러 이모티콘(📋 · 📤 · ➕ · 📲) 자리를 앱의 단색 라인 아이콘 칸으로 바꿨다.
+   이모티콘은 기기·앱마다 색과 모양이 달라 앱의 다른 아이콘과 결이 튀었다. */
+.ig-step-h { display: flex; align-items: flex-start; gap: 8px; }
+/* 아이콘은 한 칸짜리 «스티커»로 두어 글자 사이에 섞인 기호처럼 보이지 않게 한다. */
+.ig-si {
+  flex: none; width: 24px; height: 24px; margin-top: -1px;
   display: grid; place-items: center;
   border-radius: 7px;
   background: var(--surface-3);
-  font-size: 14px; line-height: 1;
+  color: var(--brand-700);
 }
-/* 그림 이모티콘 옆에 붙는 앱 아이콘 — 이모티콘과 다른 모양일 때만 쓴다. */
-.ig-si { flex: none; margin-top: 4px; color: var(--brand-700); opacity: 0.85; }
-.ig-si svg { width: 13px; height: 13px; display: block; }
-/* 제목이 길어도 이모티콘·아이콘 자리는 지키고 글자만 줄바꿈한다. */
+.ig-si svg { width: 14px; height: 14px; display: block; }
+/* 제목이 길어도 아이콘 자리는 지키고 글자만 줄바꿈한다. */
 .ig-step-h .ig-step-t { flex: 1; min-width: 0; }
 
 /* 단계 목록 안에 들어가는 [앱 주소 복사하기] — 바로 다음 동작이라 손 닿는 자리에 둔다. */

@@ -1761,6 +1761,8 @@
     settings: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2.2"/><circle cx="9" cy="17" r="2.2"/>',
     logout: '<path d="M9.5 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4.5"/><path d="m16 17 5-5-5-5M21 12H9.5"/>',
     more: '<circle cx="5" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="19" cy="12" r="1.4"/>',
+    /* 안드로이드의 오른쪽 위 메뉴(⋮) — more 의 세로판 (2026-12-14 설치 안내에서 씀) */
+    moreVertical: '<circle cx="12" cy="5" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="12" cy="19" r="1.4"/>',
     alert: '<path d="M10.3 3.9 1.9 18a2 2 0 0 0 1.7 3h16.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/>',
     info: '<circle cx="12" cy="12" r="9"/><path d="M12 16.5V11.5M12 7.8h.01"/>',
     pin: '<path d="m15.5 3 5.5 5.5-3 3-1-1-4.4 4.4V19l-2 2-2.2-6.8L2 12l2-2h4.1L12.5 5.6l-1-1z"/>',
@@ -8933,14 +8935,15 @@
    · 그 아래는 아이폰과 안드로이드를 완전히 갈라 놓는다(2026-12-13).
        안드로이드에는 「Safari」라는 말이 한 번도 나오지 않는다.
        ① 아이폰·아이패드 인앱(카톡 등) → 4단계
-          1 📋 앱 주소 복사하기 → Safari에 붙여넣기  ([📋 앱 주소 복사하기] 버튼이 1번 안에 있다)
-          2 📤 Safari에서 공유 버튼(□↑) 누르기
-          3 ⋯ 더보기 누르기
-          4 ➕ 아래 5번째 「홈 화면에 추가」 → 오른쪽 위 「추가」
+          1 [앱 주소 복사하기] → Safari에 붙여넣기  (아이콘 copy · 버튼이 1번 안에 있다)
+          2 Safari에서 공유 버튼(□↑) 누르기 (아이콘 upload)
+          3 맨 아래 더보기 ⋯ 누르기 (아이콘 more)
+          4 아래 5번째 「홈 화면에 추가」 → 오른쪽 위 「추가」 (아이콘 plus)
        ② 아이폰·아이패드 Safari → 3단계(1번 주소 복사만 빼고 같다)
-       ③ 안드로이드 인앱 → 1 ⋮ → 다른 브라우저로 열기 / 2 📋 주소 복사 → Chrome 주소창 /
-          3 📲 바로 앱 설치하기(또는 Chrome ⋮ → 앱 설치 · 삼성 인터넷 ≡ → 현재 페이지 추가 → 홈 화면)
-       ④ 안드로이드 브라우저 → beforeinstallprompt 가 있으면 [📲 바로 앱 설치하기] 원클릭,
+       ③ 안드로이드 인앱 → 1 ⋮ → 다른 브라우저로 열기 / 2 주소 복사 → Chrome 주소창 /
+          3 바로 앱 설치하기(또는 Chrome ⋮ → 앱 설치 · 삼성 인터넷 ≡ → 현재 페이지 추가 → 홈 화면)
+          — 표시는 모두 단색 라인 아이콘(moreVertical · copy · download)
+       ④ 안드로이드 브라우저 → beforeinstallprompt 가 있으면 [바로 앱 설치하기] 원클릭,
           없으면 메뉴 안내(Chrome ⋮ → 앱 설치 · 삼성 인터넷 ≡ → 현재 페이지 추가 → 홈 화면)
        ⑤ PC·기타 브라우저 → ⋮ → 앱 설치 · 홈 화면에 추가
    · 2026-12-14: 예시 그림(도해)을 모두 걷어 냈다("예시그림빼고"). 흉내 낸 화면을 진짜 메뉴로
@@ -9078,18 +9081,18 @@
   }
 
   /* ── 번호가 붙은 단계 목록 ─────────────────────────────────
-     한 단계는 { e: 이모티콘, ic: 아이콘 이름, t: 제목, s: 보충 한 줄, x: 버튼 같은 덧붙임 }으로 준다.
+     한 단계는 { ic: 아이콘 이름, t: 제목, s: 보충 한 줄, x: 버튼 같은 덧붙임 }으로 준다.
      예시 그림은 넣지 않는다 — 2026-12-14 "예시그림 빼고" 요청.
-     ⋯ · ⋮ · ≡ · ➕ 처럼 «이모티콘이 곧 화면의 글자»인 단계는 아이콘을 겹쳐 그리지 않는다
-     (⋯ ⋯ 더보기 처럼 같은 표시가 두 번 보여 오타처럼 읽힌다). 📋 · 📤 · 📲 는 그림 이모티콘이라
-     옆에 앱 아이콘을 함께 두어도 서로 다른 표시로 읽힌다. */
+     표시는 앱의 단색 라인 아이콘(ic) 하나로 통일한다 — 컬러 이모티콘(📋 · 📤 · ➕ · 📲)은
+     앱의 다른 아이콘과 결이 달라 튀었다(2026-12-14 "색없는 깔끔한거로" 요청).
+     화면에 실제로 있는 기호를 가리키는 단계는 그 모양의 아이콘을 쓴다:
+     더보기 ⋯ = more · 안드로이드 메뉴 ⋮ = moreVertical · 삼성 인터넷 ≡ = menu. */
   function stepsHtml(steps) {
     return `<ol class="ig-steps">
       ${steps.map((s, i) => `<li>
         <span class="ig-n">${i + 1}</span>
         <div class="ig-step">
           <div class="ig-step-h">
-            ${s.e ? `<span class="ig-emo" aria-hidden="true">${s.e}</span>` : ""}
             ${s.ic ? `<span class="ig-si" aria-hidden="true">${ic(s.ic)}</span>` : ""}
             <span class="ig-step-t">${s.t}</span>
           </div>
@@ -9110,11 +9113,11 @@
     </div>`;
   }
 
-  /* [📋 앱 주소 복사하기] — 공유·메뉴 버튼을 못 찾아 막힌 사람의 마지막 길.
+  /* [앱 주소 복사하기] — 공유·메뉴 버튼을 못 찾아 막힌 사람의 마지막 길.
      compact=true 면 단계 목록 안(1번)에 들어가는 작은 버튼이 된다. */
   function copyBtn(compact) {
     return `<div class="ig-cta${compact ? " is-in" : ""}">
-      <button type="button" class="btn btn-block${compact ? "" : " btn-lg"}" data-action="install-copy-url">📋 앱 주소 복사하기</button>
+      <button type="button" class="btn btn-block${compact ? "" : " btn-lg"}" data-action="install-copy-url">${ic("copy")} 앱 주소 복사하기</button>
     </div>`;
   }
 
@@ -9123,18 +9126,17 @@
   function safariSteps() {
     return [
       {
-        e: "📤",
         ic: "upload",
         t: `<b>Safari에서 공유 버튼</b> 누르기`,
         s: `주소창 옆(아래)의 네모 위로 화살표 <b>□↑</b> 모양이에요.`,
       },
       {
-        e: "⋯",
+        ic: "more",
         t: `맨 아래 <b>더보기</b> 누르기`,
         s: `공유 목록을 조금 내리면 맨 끝에 있어요.`,
       },
       {
-        e: "➕",
+        ic: "plus",
         t: `아래 <b>5번째</b>에 <b>「홈 화면에 추가」</b> 누르기`,
         s: `고른 뒤 오른쪽 위 <b>추가</b>를 누르면 끝이에요.`,
       },
@@ -9159,7 +9161,6 @@
         <p class="ig-note">카톡 맨 아래 <b>⋯</b> (아이패드는 오른쪽 두 번째 <b>□↑</b>) → <b>Safari로 열기</b>로 바로 옮겨도 돼요.</p>
         ${stepsHtml([
           {
-            e: "📋",
             ic: "copy",
             t: `<b>앱 주소 복사하기</b> → <b>Safari</b>에 붙여넣기`,
             s: `아래 버튼으로 주소를 복사하고, <b>Safari 앱</b>을 열어 주소창에 붙여넣어요.`,
@@ -9186,19 +9187,17 @@
         ${whyHtml()}
         ${stepsHtml([
           {
-            e: "⋮",
+            ic: "moreVertical",
             t: `오른쪽 위 <b>메뉴</b> → <b>다른 브라우저로 열기</b>`,
             s: `메뉴에 <b>Chrome으로 열기</b>로 적혀 있어도 같아요.`,
           },
           {
-            e: "📋",
             ic: "copy",
             t: `안 보이면 <b>앱 주소 복사하기</b> → <b>${br}</b> 주소창에 붙여넣기`,
             s: `아래 버튼으로 주소를 복사해요.`,
             x: copyBtn(true),
           },
           {
-            e: "📲",
             ic: "download",
             t: `<b>바로 앱 설치하기</b> 누르기`,
             s: `없으면 오른쪽 위 ⋮ → <b>앱 설치</b>. 삼성 인터넷은 ≡ → <b>현재 페이지 추가</b> → <b>홈 화면</b>이에요.`,
@@ -9212,7 +9211,7 @@
       return `<div class="ig-body">
         ${whyHtml()}
         <div class="ig-cta">
-          <button type="button" class="btn btn-block btn-lg" data-action="install-run">📲 바로 앱 설치하기</button>
+          <button type="button" class="btn btn-block btn-lg" data-action="install-run">${ic("download")} 바로 앱 설치하기</button>
         </div>
         <p class="ig-note">브라우저가 설치 창을 띄우면 <b>설치</b>를 눌러 주세요. ${isAndroid()
           ? `설치 창이 안 뜨면 오른쪽 위 ⋮ → <b>앱 설치</b>를 눌러도 돼요.`
@@ -9228,22 +9227,21 @@
         ${whyHtml()}
         ${stepsHtml(samsung ? [
           {
-            e: "≡",
+            ic: "menu",
             t: `오른쪽 아래 <b>메뉴</b> 누르기`,
           },
           {
-            e: "➕",
+            ic: "plus",
             t: `<b>현재 페이지 추가</b> → <b>홈 화면</b> 누르기`,
             s: `마지막에 <b>추가</b>를 누르면 홈 화면에 아이콘이 생겨요.`,
           },
         ] : [
           {
-            e: "⋮",
+            ic: "moreVertical",
             t: `오른쪽 위 <b>메뉴</b> → <b>앱 설치</b>`,
             s: `<b>「홈 화면에 추가」</b>로 적혀 있어도 같은 기능이에요.`,
           },
           {
-            e: "📲",
             ic: "download",
             t: `설치 창에서 <b>설치</b> 누르기`,
             s: `10초면 끝나고, 홈 화면 아이콘으로 앱처럼 열려요.`,
@@ -9260,12 +9258,12 @@
       ${whyHtml()}
       ${stepsHtml([
         {
-          e: "⋮",
+          ic: "moreVertical",
           t: `오른쪽 위 <b>메뉴</b> 누르기`,
           s: `⋮ 또는 ⋯ 모양이에요.`,
         },
         {
-          e: "➕",
+          ic: "plus",
           t: `<b>앱 설치</b> 또는 <b>홈 화면에 추가</b> 누르기`,
           s: `10초면 끝나고, 아이콘을 눌러 앱처럼 열 수 있어요.`,
         },
@@ -10593,10 +10591,12 @@
     const notices = store.unreadNotices();
     const unread = me ? store.totalUnread() : 0;
     /* 학생회 임원은 머리끝 오른쪽 프로필이 공간 전환 토글이 된다.
-       학생 홈은 홈 머리끝에 같은 토글이 있으므로 여기서는 겹치지 않게 둔다.
+       학생 홈은 좁은 화면에서 홈 머리끝에 같은 토글이 있으므로 거기서는 겹치지 않게 두지 않고,
+       넓은 화면(1024px~)은 홈 머리끝을 감추므로 이 토글이 그 자리를 맡는다(2026-12-14).
+       좁은 화면에서 홈일 때만 CSS 로 숨긴다(css/tablet.css).
        선생님은 학생·학생회 공간을 오가지 않으므로 전환 알약 없이
        일반 학생과 똑같은 프로필 버튼(아바타)만 둔다. */
-    const spacePill = me && store.isCouncilMember() && !store.isTeacher() && S.router.current().name !== "home";
+    const spacePill = me && store.isCouncilMember() && !store.isTeacher();
     return h`
       <header class="topbar">
         <div class="topbar-left">
@@ -10810,11 +10810,11 @@
   }
 
   /* ── 사이드바 드로어 (좁은 화면) ───────────────────────────
-     1024px 이하에서는 왼쪽 사이드바가 화면 밖에 있다가 머리끝 `=` 버튼이나
+     1023px 이하에서는 왼쪽 사이드바가 화면 밖에 있다가 머리끝 `=` 버튼이나
      왼쪽 끝에서의 오른쪽 드래그로 들어온다. 딤드 배경을 누르거나 왼쪽으로
      밀면 다시 들어간다. 화면을 다시 그리지 않고 클래스만 바꿔 부드럽게 움직인다. */
   let drawerOpen = false;
-  const isNarrow = () => !!(window.matchMedia && window.matchMedia("(max-width: 1024px)").matches);
+  const isNarrow = () => !!(window.matchMedia && window.matchMedia("(max-width: 1023px)").matches);
   function drawerWidth() {
     const el = document.querySelector(".sidebar");
     return el ? el.getBoundingClientRect().width || 288 : 288;
@@ -12112,7 +12112,10 @@
         ? { text: "재학생 인증을 확인하고 있어요. 승인되면 우산·인권 Ask·커뮤니티가 열려요.", label: "심사 상태 보기", href: "#/pending" }
         : { text: "가입이 승인되지 않아 우산·인권 Ask·커뮤니티가 잠겨 있어요.", label: "사유 보기 · 다시 신청", href: "#/login" };
     /* 내 반 주간 시간표 카드가 쓰는 자료 — 학번이 있으면 이 화면에서도 조용히 받아 둔다
-       (app.js 의 ensureTimetableFor). */
+       (app.js 의 ensureTimetableFor).
+       2026-12-14: 넓은 화면(아이패드 가로)에서는 인사 배너를 전체 폭으로 두고
+       그 아래를 「왼쪽 = 투표·알림·급식 / 오른쪽 = 주간 시간표」 두 칸으로 펼친다.
+       좁은 화면에서는 지금까지처럼 한 줄로 쌓인다(css/tablet.css). */
     return h`
       <div class="app-screen home-screen">
         <header class="home-head">
@@ -12131,18 +12134,23 @@
               : h`<button class="hh-profile" data-action="account-menu">${UI.avatar(me, "avatar-sm")}<span>${me.name}</span></button>`}
         </header>
 
-        <div class="hero-slot">${heroItems.length ? S.views.heroCard(heroItems, heroIndex, heroPinned) : ""}</div>
+        <div class="home-dash">
+          <div class="hero-slot">${heroItems.length ? S.views.heroCard(heroItems, heroIndex, heroPinned) : ""}</div>
 
-        ${homeVoteBanner()}
+          <div class="home-dash-main">
+            ${homeVoteBanner()}
 
-        ${me && me.status === "approved" && S.push && S.push.nudgeHtml ? U.raw(S.push.nudgeHtml()) : ""}
+            ${me && me.status === "approved" && S.push && S.push.nudgeHtml ? U.raw(S.push.nudgeHtml()) : ""}
 
-        <div class="home-cards">
-          ${homeMealCard()}
+            <div class="home-cards">
+              ${homeMealCard()}
+            </div>
+
+            ${lockNote ? h`<div class="callout home-note mt-12">${icon("lock")}<div>${lockNote.text} <a href="${lockNote.href}">${lockNote.label}</a></div></div>` : ""}
+          </div>
+
           ${homeTimetableCard()}
         </div>
-
-        ${lockNote ? h`<div class="callout home-note mt-12">${icon("lock")}<div>${lockNote.text} <a href="${lockNote.href}">${lockNote.label}</a></div></div>` : ""}
       </div>`;
   };
 
@@ -14323,7 +14331,7 @@
       ${councilHero({ me, dept: myDept, isReadOnly, pendingCount })}
       ${isReadOnly ? h`<div class="readonly-bar">${icon("lock")}<div>${st.meta.viewYear}학년도 기록을 읽기 전용으로 보고 있어요. 새 기록은 지금 학년도에서만 남길 수 있습니다.</div><button class="btn btn-secondary btn-sm" data-action="year-current">${st.meta.currentYear}학년도로</button></div>` : ""}
 
-      <div class="stack-16 council-shared">
+      <div class="stack-16 council-shared council-home-grid">
           <a class="cq-btn is-meal is-wide is-hero" href="#/council/lunch">
             <img class="cq-watermark" src="assets/sahs-emblem.png" alt="" aria-hidden="true" draggable="false">
             <span class="cq-ic">${icon("meal")}</span>
@@ -14336,7 +14344,7 @@
             </span>
             <span class="cq-go"><span>기록하기</span>${icon("arrowRight")}</span>
           </a>
-          <section class="card">
+          <section class="card council-sched-card">
             <div class="card-head">
               <div><h2 class="section-title">학생회 일정</h2><div class="section-desc">학사일정을 바탕에 깔고 그 위에 학생회 일정을 얹어 함께 봅니다.</div></div>
               <a class="sec-link" href="#/council/schedule">전체 ${icon("chevronRight")}</a>

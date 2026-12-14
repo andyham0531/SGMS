@@ -386,10 +386,12 @@
     const notices = store.unreadNotices();
     const unread = me ? store.totalUnread() : 0;
     /* 학생회 임원은 머리끝 오른쪽 프로필이 공간 전환 토글이 된다.
-       학생 홈은 홈 머리끝에 같은 토글이 있으므로 여기서는 겹치지 않게 둔다.
+       학생 홈은 좁은 화면에서 홈 머리끝에 같은 토글이 있으므로 거기서는 겹치지 않게 두지 않고,
+       넓은 화면(1024px~)은 홈 머리끝을 감추므로 이 토글이 그 자리를 맡는다(2026-12-14).
+       좁은 화면에서 홈일 때만 CSS 로 숨긴다(css/tablet.css).
        선생님은 학생·학생회 공간을 오가지 않으므로 전환 알약 없이
        일반 학생과 똑같은 프로필 버튼(아바타)만 둔다. */
-    const spacePill = me && store.isCouncilMember() && !store.isTeacher() && S.router.current().name !== "home";
+    const spacePill = me && store.isCouncilMember() && !store.isTeacher();
     return h`
       <header class="topbar">
         <div class="topbar-left">
@@ -603,11 +605,11 @@
   }
 
   /* ── 사이드바 드로어 (좁은 화면) ───────────────────────────
-     1024px 이하에서는 왼쪽 사이드바가 화면 밖에 있다가 머리끝 `=` 버튼이나
+     1023px 이하에서는 왼쪽 사이드바가 화면 밖에 있다가 머리끝 `=` 버튼이나
      왼쪽 끝에서의 오른쪽 드래그로 들어온다. 딤드 배경을 누르거나 왼쪽으로
      밀면 다시 들어간다. 화면을 다시 그리지 않고 클래스만 바꿔 부드럽게 움직인다. */
   let drawerOpen = false;
-  const isNarrow = () => !!(window.matchMedia && window.matchMedia("(max-width: 1024px)").matches);
+  const isNarrow = () => !!(window.matchMedia && window.matchMedia("(max-width: 1023px)").matches);
   function drawerWidth() {
     const el = document.querySelector(".sidebar");
     return el ? el.getBoundingClientRect().width || 288 : 288;

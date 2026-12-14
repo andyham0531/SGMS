@@ -1803,7 +1803,7 @@ body.drawer-lock { overflow: hidden; }
 .group-screen .page-head .page-sub { flex: 1; min-width: 0; margin: 0; }
 .group-screen .page-head .page-title,
 .group-screen .page-head .page-eyebrow { display: none; }
-@media (max-width: 1024px) {
+@media (max-width: 1023px) {
   .seg-bar { margin: 0 0 14px; }
   .seg-item { height: 34px; font-size: 12.5px; padding: 0 6px; }
   .group-screen .content { padding-top: 12px; max-width: none; }
@@ -1818,10 +1818,12 @@ body.drawer-lock { overflow: hidden; }
   .footer-grid { grid-template-columns: 1.4fr repeat(3, 1fr); gap: 20px; }
 }
 
-@media (max-width: 1024px) {
-  /* 좁은 화면(태블릿·폰·카톡 인앱) — 왼쪽 사이드바는 화면 밖에 있다가 들어오는 드로어다.
+@media (max-width: 1023px) {
+  /* 좁은 화면(태블릿 세로·폰·카톡 인앱) — 왼쪽 사이드바는 화면 밖에 있다가 들어오는 드로어다.
      머리끝 `=` 버튼이나 화면 왼쪽 끝에서의 오른쪽 드래그로 열고,
-     딤드 배경을 누르거나 왼쪽으로 밀면 닫힌다(2026-12-13에 복원). */
+     딤드 배경을 누르거나 왼쪽으로 밀면 닫힌다(2026-12-13에 복원).
+     2026-12-14: 경계를 1024 → 1023px 로 한 칸 옮겼다. 아이패드 10.2·12.9 가로(1024px)가
+     폰처럼 드로어로 떨어지지 않고, 사이드바가 늘 보이는 쪽(가로 태블릿·데스크톱)에 서게 한다. */
   .sidebar {
     width: min(288px, 86vw);
     transform: translateX(-100%);
@@ -1965,7 +1967,7 @@ body.drawer-lock { overflow: hidden; }
 }
 .app-shell.is-doc-focus > .main { margin-left: 0; }
 .app-shell.is-doc-focus .content { max-width: none; padding: 22px 28px 0; }
-@media (max-width: 1024px) {
+@media (max-width: 1023px) {
   .app-shell.is-doc-focus .content { padding: 20px 20px 0; }
 }
 @media (max-width: 640px) {
@@ -7312,20 +7314,20 @@ body.council-mode .rec-score.is-pen { color: #ffa8a0; }
 .ig-step-s { margin-top: 2px; font-size: 11px; color: var(--gray-40); line-height: 1.55; word-break: keep-all; }
 .ig-step-s b { color: var(--ink-2); }
 
-/* 단계 한 줄의 머리 — 이모티콘 · 아이콘 · 제목 (2026-12-14: 예시 그림을 걷어 낸 자리) */
-.ig-step-h { display: flex; align-items: flex-start; gap: 6px; }
-/* 이모티콘은 «스티커»처럼 한 칸 차지하게 두어, 글자 사이에 섞인 기호처럼 보이지 않게 한다. */
-.ig-emo {
-  flex: none; width: 24px; height: 24px;
+/* 단계 한 줄의 머리 — 아이콘 · 제목 (2026-12-14: 예시 그림을 걷어 낸 자리)
+   2026-12-14 밤: 컬러 이모티콘(📋 · 📤 · ➕ · 📲) 자리를 앱의 단색 라인 아이콘 칸으로 바꿨다.
+   이모티콘은 기기·앱마다 색과 모양이 달라 앱의 다른 아이콘과 결이 튀었다. */
+.ig-step-h { display: flex; align-items: flex-start; gap: 8px; }
+/* 아이콘은 한 칸짜리 «스티커»로 두어 글자 사이에 섞인 기호처럼 보이지 않게 한다. */
+.ig-si {
+  flex: none; width: 24px; height: 24px; margin-top: -1px;
   display: grid; place-items: center;
   border-radius: 7px;
   background: var(--surface-3);
-  font-size: 14px; line-height: 1;
+  color: var(--brand-700);
 }
-/* 그림 이모티콘 옆에 붙는 앱 아이콘 — 이모티콘과 다른 모양일 때만 쓴다. */
-.ig-si { flex: none; margin-top: 4px; color: var(--brand-700); opacity: 0.85; }
-.ig-si svg { width: 13px; height: 13px; display: block; }
-/* 제목이 길어도 이모티콘·아이콘 자리는 지키고 글자만 줄바꿈한다. */
+.ig-si svg { width: 14px; height: 14px; display: block; }
+/* 제목이 길어도 아이콘 자리는 지키고 글자만 줄바꿈한다. */
 .ig-step-h .ig-step-t { flex: 1; min-width: 0; }
 
 /* 단계 목록 안에 들어가는 [앱 주소 복사하기] — 바로 다음 동작이라 손 닿는 자리에 둔다. */
@@ -8697,6 +8699,105 @@ a.tc-card:hover { transform: translateY(-2px); box-shadow: var(--shadow-md); bor
   .to-ic svg { width: 16px; height: 16px; }
 }
 
+/* css/tablet.css */
+/* ============================================================
+   SGMS v2 — 태블릿·데스크톱(아이패드) 레이아웃 · 2026-12-14
+   넓은 화면에서 홈 화면이 760px 한 줄로만 쌓이던 것을 펼친다.
+
+   · 1023px 이하(폰·아이패드 세로)는 손대지 않는다 — 지금 모양 그대로.
+   · 1024px~ (사이드바가 늘 보이는 가로 태블릿·데스크톱)
+       학생 홈의 본문 머리글(교표 + 이름 알약)을 감춘다. 왼쪽 사이드바와
+       위쪽 바가 이미 같은 말을 하고 있어 첫 화면만 66px 잡아먹고 있었다.
+   · 1100px~ 학생 홈 — 인사 배너는 전체 폭, 그 아래를 두 칸으로:
+       왼쪽 = 진행 중인 투표 · 알림 · 오늘의 급식, 오른쪽 = 내 반 주간 시간표.
+   · 1000px~ 학생회 홈 — 인사 히어로는 전체 폭, 그 아래를 두 칸으로:
+       왼쪽 = 학생회 일정, 오른쪽 = 급식선도 · 오늘의 선도.
+   ============================================================ */
+
+/* ── 학생 홈 ─────────────────────────────────────────────── */
+/* 폰·아이패드 세로 — 지금까지처럼 한 줄로 쌓는다.
+   (예전에는 급식·시간표가 .home-cards 그리드 안에서 gap 으로 붙어 있었는데,
+    이제 시간표 카드가 그 바깥으로 나와 두 칸 배치에 쓰인다 → 간격을 직접 준다.) */
+.home-dash { display: block; }
+.home-dash > .hw-card { margin-top: 12px; }
+
+@media (min-width: 861px) {
+  .home-dash > .hw-card { margin-top: 14px; }
+}
+
+@media (min-width: 1024px) {
+  /* 위쪽 바(교과 · 홈 + 이름 알약)와 사이드바가 이미 다 말한다 — 본문 머리글은 겹친다. */
+  .home-screen .home-head { display: none; }
+  /* 본문 폭·좌우 여백을 학생회 홈(.council-shared · 940px)과 똑같이 맞춘다 —
+     같은 앱 안에서 학생 홈만 760px 로 좁아 양옆이 비어 보이던 것을 맞춘다. */
+  .home-screen { max-width: 940px; }
+  /* 학생회 홈 인사 히어로의 2px 위 여백을 없애 본문이 시작하는 높이를 같게 맞춘다. */
+  .ch-hero { margin-top: 0; }
+}
+
+/* 좁은 화면의 학생 홈은 본문 머리글에 같은 전환 알약이 있다 — 위쪽 바의 것을 겹치지 않게 숨긴다. */
+@media (max-width: 1023px) {
+  body[data-appscreen="home"] .topbar .profile-switch { display: none; }
+}
+
+@media (min-width: 1100px) {
+  .home-dash {
+    display: grid;
+    /* 오른쪽 시간표가 이 폭에서 다섯 열을 한 줄로 그릴 수 있어야 교시 칸이 낮게 유지된다.
+       왼쪽은 급식 카드·배너가 들어갈 만큼만(약 320px) 준다. */
+    grid-template-columns: minmax(0, 0.74fr) minmax(0, 1.26fr);
+    gap: 16px;
+    align-items: start;
+  }
+  .home-dash > .hero-slot { grid-column: 1 / -1; grid-row: 1; }
+  .home-dash > .home-dash-main { grid-column: 1; grid-row: 2; min-width: 0; }
+  .home-dash > .hw-card { grid-column: 2; grid-row: 2; margin-top: 0; min-width: 0; }
+  /* 왼쪽 칸이 좁으니 급식 메뉴는 한 줄로 — 두 칸으로 나누면 단어가 잘린다. */
+  .home-dash-main .hc-menu { grid-template-columns: minmax(0, 1fr); }
+  /* 투표 제목·알림 안내는 좁은 칸에서 «…»으로 잘리면 무슨 말인지 알 수 없다 — 두 줄까지 접는다. */
+  .home-dash-main .hv-title {
+    white-space: normal; overflow: hidden; text-overflow: clip;
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+  }
+  .home-dash-main .pn-text b, .home-dash-main .pn-text span {
+    white-space: normal; overflow: hidden; text-overflow: clip;
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+  }
+  /* 인사 배너 바로 아래가 첫 카드일 때(투표·알림 배너 없음) 위 여백이 겹치지 않게. */
+  .home-dash-main > .home-cards:first-child { margin-top: 0; }
+  /* 주간 시간표 7교시가 820px 높이의 첫 화면 안에 들어오도록 교시 칸을 조금 낮춘다. */
+  .home-dash > .hw-card .hwg-cell { min-height: 50px; }
+  .home-dash > .hw-card .hwg-row + .hwg-row { margin-top: 5px; }
+  .home-dash > .hw-card .hw-empty { padding: 30px 8px 34px; }
+}
+
+/* 넓은 화면에서 학생회 홈 카드들이 왼쪽으로 붙지 않게 — 학생 홈(.app-screen 은 가운데 정렬)과
+   같은 중심선에 선다. 940px 상한이 걸리는 1081px~ 에서만 의미가 있다. */
+@media (min-width: 1081px) {
+  .council-shared { margin-left: auto; margin-right: auto; }
+}
+
+/* ── 학생회 홈 ───────────────────────────────────────────── */
+/* 인사 히어로 아래 카드들을 두 칸 대시보드로 — 일정(왼쪽) · 급식선도/오늘의 선도(오른쪽).
+   왼쪽은 두 줄을 걸쳐 서고, 오른쪽은 위아래로 나뉜다. */
+@media (min-width: 1000px) {
+  .council-home-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 16px;
+    align-items: start;
+  }
+  .council-home-grid > .council-sched-card { grid-column: 1; grid-row: 1 / span 2; min-width: 0; }
+  .council-home-grid > .cq-btn.is-meal { grid-column: 2; grid-row: 1; min-width: 0; }
+  .council-home-grid > .duty-today-card { grid-column: 2; grid-row: 2; min-width: 0; }
+  .council-home-grid > .cq-btn.is-vote { grid-column: 1 / -1; grid-row: 3; min-width: 0; }
+
+  /* 「등록된 학생회 일정이 없어요」 빈 상자 — 반 칸을 다 먹지 않게 낮춘다. */
+  .council-home-grid .empty { padding: 20px 14px 22px; }
+  .council-home-grid .empty-icon { width: 38px; height: 38px; margin-bottom: 8px; }
+  .council-home-grid .empty-icon svg { width: 17px; height: 17px; }
+}
+
 /* css/dark.css */
 /* ============================================================
    서울미술고등학교+ — 화면 테마: 어두운 테마 보정 (2026-12-12)
@@ -8849,6 +8950,16 @@ html[data-theme="dark"] .ch-chip,
 html[data-theme="dark"] .cal-cell,
 html[data-theme="dark"] .dt-fri-step,
 html[data-theme="dark"] .vo-mark { background: var(--surface); }
+
+/* 학생 홈의 「진행 중인 투표」 배너 — 밝은 그라데이션 그대로라 어두운 테마에서
+   밝은 글씨(--ink)가 흰 바탕에 겹쳐 제목이 보이지 않았다(2026-12-14 발견). */
+html[data-theme="dark"] .home-vote {
+  background: linear-gradient(135deg, #1c2131, #171b26);
+  border-color: #2f3a5c;
+}
+html[data-theme="dark"] .home-vote:hover { border-color: #3d4a72; }
+html[data-theme="dark"] .home-vote.is-done { background: var(--surface); border-color: var(--line); }
+html[data-theme="dark"] .hvg-all { color: var(--gray-70); }
 
 html[data-theme="dark"] .cal-cell.has-event { background: #1e2330; }
 html[data-theme="dark"] .cal-cell.has-school,
