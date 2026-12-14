@@ -143,15 +143,9 @@
       ${UI.pageHead({
         eyebrow: "학생회 워크스페이스",
         title: "운영 관리",
-        sub: "가입 승인 · 결재함 · 구성원 · 학년도를 이 한 곳에서 처리합니다.",
         actions: h`${store.canApprove() && reviewQueue.length ? h`<span class="badge badge-warn">가입 승인 ${reviewQueue.length}명</span>` : ""}${docWait ? h`<span class="badge badge-info">결재 대기 ${docWait}건</span>` : ""}${store.canReviewPoster() && store.pendingPosters().length ? h`<span class="badge badge-info">선생님 승인 · 포스터 ${store.pendingPosters().length}건</span>` : ""}`,
       })}
-      <div class="tabs tabs-wrap mb-20">
-        ${tabs.map((t) => h`
-          <a class="tab ${active === t.id ? "is-active" : ""}" href="#/admin/${t.id}">
-            ${t.label}${t.count != null ? h`<span class="tab-count">${t.count}</span>` : ""}
-          </a>`)}
-      </div>
+      <!-- 탭 줄은 위의 상단 세그먼트(운영 관리: 가입 승인 · 결재함 · 구성원 · 명렬표)가 맡는다. -->
 
       ${active === "approvals" ? renderApprovals(reviewQueue) : ""}
       ${active === "review" ? h`
@@ -224,7 +218,7 @@
       <div class="split-main mt-16">
         <section class="card">
           <div class="card-head">
-            <div><h2 class="section-title">가입 승인 대기</h2><div class="section-desc">승인하면 부서와 직책을 함께 배정합니다.</div></div>
+            <h2 class="section-title">가입 승인 대기</h2>
             <span class="badge badge-warn">${pending.length}건</span>
           </div>
           <div class="card-body" style="padding-top:10px">
@@ -233,15 +227,6 @@
         </section>
 
         <div class="stack-16">
-          <section class="card card-pad">
-            <div class="kicker">승인 절차</div>
-            <div class="timeline mt-8">
-              <div class="timeline-item"><b style="font-size:12px">1. 가입 신청</b><div class="faint" style="font-size:11.5px">재학생 학번·학생증 / 교사 이메일</div></div>
-              <div class="timeline-item"><b style="font-size:12px">2. 확인과 승인</b><div class="faint" style="font-size:11.5px">부서와 직책을 정해 승인해요</div></div>
-              <div class="timeline-item ok"><b style="font-size:12px">3. 워크스페이스 사용</b><div class="faint" style="font-size:11.5px">부서 화면 자동 오픈</div></div>
-            </div>
-          </section>
-          <div class="callout">${icon("lock")}<div>가입 승인은 부장단과 선생님이 처리해요. 선생님 가입은 회장단과 기존 선생님이 승인해요.</div></div>
           <section class="card card-pad">
             <div class="kicker">이번 주 처리</div>
             <div class="stack-16 mt-8">
@@ -255,7 +240,7 @@
 
       ${store.canReviewPoster() ? h`
         <div class="sec-head mt-24 tech-only">
-          <div><h2>선생님 승인 — 포스터</h2><div class="sec-sub">문예부가 올린 포스터는 선생님만 승인·반려할 수 있어요. 가입·부서 승인과 따로 처리됩니다.</div></div>
+          <h2>선생님 승인 — 포스터</h2>
           <span class="badge ${store.pendingPosters().length ? "badge-info" : "badge-neutral"}">${store.pendingPosters().length}건</span>
         </div>
         <section class="card teacher-approve">
@@ -365,17 +350,18 @@
           </tbody>
         </table>
       </div>
-      <div class="callout mt-16">${icon("users")}<div>${store.roleLabel("student")}은 학생 앱만 쓰고, 학생회 부서를 배정하면 워크스페이스·선도·승인 기능이 함께 열립니다. 학년도가 바뀌면 새 명렬표를 올리고 부서를 일괄 교체할 수 있어요.</div></div>
     `;
   }
 
   function renderYears() {
     const st = store.state;
     const size = Object.keys(st.roster).length;
+    /* 미니멀리즘(2026-12-14) — 설명·체크리스트·경고 문구를 걷어내고
+       학년도 숫자 · 명렬표 수 · 버튼만 남겼다. */
     return h`
       <section class="card card-pad">
         <div class="sec-head">
-          <div><h2>지금 학년도</h2><div class="sec-sub">학년도 전환과 지난 기록 보기는 아카이브에서 합니다.</div></div>
+          <h2>지금 학년도</h2>
           <span class="badge badge-ok">운영 중</span>
         </div>
         <div class="year-current-row">
@@ -384,53 +370,33 @@
             <div>현재 학년도 · 운영 중</div>
             <div class="faint">부서 ${st.departments.length}개 · 명렬표 ${size}명</div>
           </div>
-          <a class="btn btn-secondary btn-sm" href="#/archive">${icon("archive")} 지난 학년도 기록 보기</a>
+          <a class="btn btn-secondary btn-sm" href="#/archive">${icon("archive")} 지난 학년도 기록</a>
         </div>
       </section>
 
       <div class="split-main mt-16">
         <section class="card card-pad">
           <div class="sec-head">
-            <div><h2>새 학년도 준비</h2><div class="sec-sub">진급 전에 다음 학년도 데이터를 미리 준비합니다.</div></div>
+            <h2>새 학년도 준비</h2>
             <span class="badge badge-info">미리보기</span>
           </div>
-          <div class="grid grid-2 mt-12">
-            <div class="box-soft">
-              <div class="kicker" style="color:var(--ok)">이어지는 것</div>
-              <ul class="rule-list mt-8">
-                <li>부서 구조와 권한 템플릿</li>
-                <li>기획서 · 예산 · 체육제 기록</li>
-                <li>아카이브 파일 (읽기 전용)</li>
-                <li>학생회 공용 계정</li>
-              </ul>
-            </div>
-            <div class="box-soft">
-              <div class="kicker" style="color:var(--warn)">새로 시작하는 것</div>
-              <ul class="rule-list mt-8">
-                <li>명렬표 (새 학년도)</li>
-                <li>부서원 · 직책</li>
-                <li>급식 · 아침 선도 기록</li>
-                <li>예산 집행 내역</li>
-              </ul>
-            </div>
-          </div>
-          <div class="row gap-8 mt-16">
+          <div class="row gap-8 mt-12">
             <button class="btn" data-action="new-year-prepare">${icon("refresh")} 새 학년도 준비하기</button>
             <button class="btn btn-secondary" data-action="archive-open">${icon("archive")} 지난 기록 보기</button>
           </div>
-          <div class="callout callout-warn mt-16">${icon("alert")}<div>학년도 전환은 <b>되돌릴 수 없는 작업</b>입니다. 지난 학년도 기록은 아카이브에 보관됩니다.</div></div>
         </section>
 
         <div class="stack-16">
           <section class="card card-pad">
-            <div class="kicker">명렬표</div>
-            <div class="row" style="justify-content:space-between;margin-top:8px">
-              <div><div class="num-lg">${size}<span style="font-size:13px;color:var(--gray-40)">명</span></div><div class="faint" style="font-size:11px">명렬표에 등록된 학생</div></div>
+            <div class="sec-head">
+              <h2>명렬표</h2>
               <span class="badge badge-ok">최신</span>
+            </div>
+            <div class="row" style="justify-content:space-between;margin-top:4px">
+              <div><div class="num-lg">${size}<span style="font-size:13px;color:var(--gray-40)">명</span></div></div>
             </div>
             <a class="btn btn-secondary btn-sm btn-block mt-12" href="#/admin/roster">${icon("upload")} 명렬표 관리</a>
           </section>
-          <div class="callout">${icon("info")}<div>명렬표는 앱 안에만 저장하고, 임원·선생님만 조회할 수 있어요.</div></div>
         </div>
       </div>
     `;
@@ -547,7 +513,7 @@
         <div class="card-head">
           <div>
             <h2 class="section-title">저장된 명렬표</h2>
-            <div class="section-desc">지금 저장된 ${size}명입니다. 이름·학번을 바로 고치거나 지우고, 빠진 학생을 넣을 수 있어요. 바꾸면 바로 저장됩니다.</div>
+            <div class="section-desc">${size}명 저장됨</div>
           </div>
           <span class="badge ${size ? "badge-ok" : "badge-warn"}">${size}명</span>
         </div>
@@ -558,7 +524,7 @@
               <input class="input rm-add-name" id="rosterAddName" maxlength="20" autocomplete="off" placeholder="이름" value="${m.addName}" aria-label="추가할 학생 이름">
               <button class="btn btn-sm rm-add-btn" data-action="roster-add">${icon("plus")} 추가</button>
             </div>
-            <div class="helper mt-8" id="rosterAddHint">전학생·빠진 학생을 엑셀 없이 한 명씩 넣습니다. <b>학번 5자리</b>와 이름을 적고 <b>추가</b>를 누르세요.</div>
+            <div class="helper mt-8" id="rosterAddHint">학번 5자리와 이름을 적고 <b>추가</b>를 누르세요.</div>
           </div>
 
           <div class="rm-tools">
@@ -621,7 +587,6 @@
       ${UI.pageHead({
         eyebrow: "관리자 콘솔",
         title: "명렬표 관리",
-        sub: "저장된 명렬표를 바로 고치고, 엑셀을 올려 한 번에 교체할 수 있습니다. 저장하면 가입 신청 시 이름이 자동으로 채워집니다.",
         actions: h`<a class="btn btn-secondary btn-sm" href="#/admin/years">${icon("arrowLeft")} 학년도</a>`,
       })}
       <div class="grid grid-stats">
@@ -643,7 +608,7 @@
               <span class="s" data-default="명렬표.xlsx · 명렬표.xls · 명렬표.csv">명렬표.xlsx · 명렬표.xls · 명렬표.csv</span>
               <input type="file" id="rosterFile" accept=".xlsx,.xls,.xlsm,.csv,.json,.txt,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,text/csv" hidden data-action="roster-file">
             </label>
-            <div class="helper mt-8">‘학번’과 ‘이름’ 열이 있는 파일을 올려 주세요. 없으면 ‘학년·반·번호’ 열로 학번을 만들어요.</div>
+            <div class="helper mt-8">‘학번’과 ‘이름’ 열이 있는 파일을 올려 주세요.</div>
 
             <div class="field mt-16">
               <div class="roster-label-row">
@@ -653,7 +618,7 @@
               <textarea class="textarea roster-text" id="rosterText" rows="8" spellcheck="false" aria-label="정리된 명렬표 CSV" placeholder="엑셀을 올리면 여기에 ‘학번,이름’으로 정리됩니다.
 20101,김도윤
 20102,서예준">${csvText}</textarea>
-              <div class="helper mt-8">저장 전에 여기서 직접 고칠 수 있습니다. 한 줄에 <b>학번,이름</b> 하나씩. 위의 <b>현재 명렬표 불러와 일괄 수정</b>을 누르면 지금 명렬표가 여기에 채워집니다.</div>
+              <div class="helper mt-8">한 줄에 <b>학번,이름</b> 하나씩.</div>
             </div>
 
             <div class="roster-actions mt-12">
@@ -663,7 +628,7 @@
               <button class="btn btn-ghost btn-sm" data-action="roster-download-csv">${icon("file")} CSV</button>
               <button class="btn btn-ghost btn-sm" data-action="roster-download">${icon("download")} 현재 명렬표 (.xlsx)</button>
             </div>
-            <div class="helper mt-8">‘현재 명렬표’는 엑셀(.xlsx)로 내려받습니다. 비어 있으면 머리글만 있는 빈 양식이 내려갑니다.</div>
+
           </section>
 
           ${previewMap ? h`
@@ -712,7 +677,6 @@
           </section>
           <section class="card card-pad">
             <div class="kicker">엑셀 양식</div>
-            <div class="helper mt-8">‘학번’·‘이름’ 열과 작성 안내 시트가 담긴 빈 양식입니다. 받아서 채운 뒤 그대로 올리면 됩니다.</div>
             <button class="btn btn-secondary btn-sm btn-block mt-12" data-action="roster-template">${icon("sheet")} 양식(.xlsx) 받기</button>
           </section>
           <section class="card card-pad">
@@ -724,9 +688,7 @@
 
             </div>
             <button class="btn btn-secondary btn-sm btn-block mt-12" data-action="roster-load-current">${icon("edit")} 일괄 수정으로 불러오기</button>
-            <div class="callout mt-12">${icon("lock")}<div>명렬표는 로그인한 임원과 선생님만 볼 수 있어요. 공개된 곳에는 올리지 않아요.</div></div>
           </section>
-          <div class="callout">${icon("info")}<div>저장하면 가입 신청 화면의 자동완성과 선도부 기록 조회에 즉시 반영됩니다.</div></div>
         </div>
       </div>
     `;

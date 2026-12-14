@@ -89,11 +89,7 @@
     const mine = store.dept(me?.deptId);
     const list = canAll ? store.state.departments : [mine].filter(Boolean);
     return h`
-      ${UI.pageHead({
-        eyebrow: "학생회",
-        title: "부서",
-        sub: canAll ? "부서를 고르면 그 부서 워크스페이스가 열립니다." : "내 부서 워크스페이스로 이동합니다.",
-      })}
+      ${UI.pageHead({ eyebrow: "학생회", title: "부서" })}
       <div class="dept-hub-grid">
         ${list.map((d) => h`
           <a class="dept-hub-card" href="#/dept/${d.id}" data-dept="${d.id}">
@@ -121,7 +117,6 @@
               <h1>${dept.name}</h1>
               ${readOnly ? h`<span class="badge badge-warn">읽기 전용</span>` : h`<span class="badge badge-ok"><span class="dot"></span>운영 중</span>`}
             </div>
-            <p class="dept-hero-desc">${dept.desc}</p>
             <div class="dept-hero-meta">
               <span class="dept-meta-item">${icon("user")} ${(lead ? lead.name : store.deptLeadName(dept.id)) ? (lead ? lead.name : store.deptLeadName(dept.id)) + " " + store.leadTitle(dept.id) : "부서장 미정"}</span>
               <span class="dept-meta-item">${icon("users")} ${members.length}명</span>
@@ -141,12 +136,9 @@
     return h`
       <div class="tool-grid">
         ${tools.map((t) => h`
-          <a class="tool-tile" href="#/dept/${dept.id}/${t.id}" data-dept="${dept.id}">
+          <a class="tool-tile is-bare" href="#/dept/${dept.id}/${t.id}" data-dept="${dept.id}">
             <span class="tool-ic">${icon(t.icon)}</span>
-            <span class="tool-text">
-              <span class="tool-label">${t.label}</span>
-              <span class="tool-desc">${t.desc}</span>
-            </span>
+            <span class="tool-label">${t.label}</span>
             ${icon("chevronRight")}
           </a>`)}
       </div>`;
@@ -217,7 +209,6 @@
         <div class="tool-head-row">
           <div class="tool-head-text">
             <h1 class="tool-title">${tool.label}</h1>
-            <p class="tool-sub">${tool.desc}</p>
           </div>
           <div class="tool-head-tools">
             ${tools.filter((t) => t.id !== tool.id).map((t) => h`
@@ -237,14 +228,14 @@
     }
 
     if (!me) {
-      return h`${UI.pageHead({ eyebrow: "학생회", title: dept.name, sub: dept.desc })}
+      return h`${UI.pageHead({ eyebrow: "학생회", title: dept.name })}
         <div class="card card-pad">${UI.empty("lock", "학생회 로그인이 필요해요", "부서 워크스페이스는 학생회 임원과 관리자만 열 수 있습니다.", `<a class="btn btn-secondary" href="#/login">학생회 로그인</a>`)}</div>`;
     }
     if (me.status === "pending") return S.views.pendingScreen();
     if (me.status !== "approved") return S.views.rejectedScreen();
 
     if (!store.canViewAll() && me.deptId !== dept.id) {
-      return h`${UI.pageHead({ eyebrow: "학생회", title: dept.name, sub: dept.desc })}
+      return h`${UI.pageHead({ eyebrow: "학생회", title: dept.name })}
         <div class="card card-pad">
           ${UI.empty("lock", "이 부서는 부서원만 열 수 있어요", "다른 부서의 화면은 부서장·관리자에게 문의해 주세요.", `<a class="btn btn-secondary" href="#/dept/${me.deptId || ""}">내 부서로</a>`)}
         </div>`;
@@ -263,10 +254,9 @@
         ${module && module.hub ? module.hub(editable, dept) : h`
           <div class="tool-hub-head">
             <h2>부서 도구</h2>
-            <span class="faint" style="font-size:11.5px">필요한 도구만 열어서 씁니다 · ${tools.length}개</span>
           </div>
           ${toolGrid(dept, tools)}`}
-        ${store.canViewAll() ? h`<div class="tool-hub-foot"><a class="sec-link" href="#/dept">${icon("layers")} 다른 부서 보기</a></div>` : ""}
+        <!-- 「다른 부서 둘러보기」는 위 상단 세그먼트가 맡는다(2026-12-14). -->
       `;
     }
 
@@ -276,7 +266,7 @@
       ? { id: tool, label: doc.title, desc: doc.desc }
       : toolOf(dept.id, tool);
     if (!toolDef) {
-      return h`${UI.pageHead({ eyebrow: dept.name, title: "없는 도구예요", sub: "부서 홈에서 도구를 다시 골라 주세요." })}
+      return h`${UI.pageHead({ eyebrow: dept.name, title: "없는 도구예요" })}
         <div class="card card-pad">${UI.empty("alert", "이 도구는 없어요", "주소를 확인하거나 부서 홈으로 돌아가 주세요.", `<a class="btn btn-secondary" href="#/dept/${dept.id}">${dept.name} 홈으로</a>`)}</div>`;
     }
 

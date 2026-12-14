@@ -513,6 +513,12 @@
 /* 드로어가 열려 있는 동안 뒤 화면이 같이 스크롤되지 않게 */
 body.drawer-lock { overflow: hidden; }
 
+/* iOS 사파리 — 화면 왼쪽에서 오른쪽으로 쓸면 브라우저의 「뒤로가기」 제스처가
+   먼저 발동해 해시 주소가 옛 화면(#/messages · #/dept/seondo)으로 튀다.
+   2026-12-14 실기기 녹화 제보(“손으로 넘기면 사이드바만 뜨개 해줘, 막 이상한데로 움직임”).
+   가로 방향 바운스·스와이프 탐색을 끄고, 화면 옆으로 넘기는 동작은 사이드바 드로어만 받는다. */
+html, body, #app, .app-shell { overscroll-behavior-x: none; }
+
 /* ── 묶음 세그먼트 — 학교생활 · 소통 · 학교소식 안의 서브탭 (2026-12-13) ──
    토스·피클처럼 회색 트랙 위에 알약이 올라가는 모양.
    2026-12-13 밤: 켜진 칸은 흰 알약이 아니라 「학교 대표 파랑(DIC-2412s·1 계열
@@ -572,6 +578,11 @@ body.drawer-lock { overflow: hidden; }
 .group-screen .page-head .page-sub { flex: 1; min-width: 0; margin: 0; }
 .group-screen .page-head .page-title,
 .group-screen .page-head .page-eyebrow { display: none; }
+/* 학생회 · 선생님 묶음 화면(2026-12-14) — 운영 관리·가입 승인처럼 두 단 레이아웃을 쓰는
+   화면이 있어 학생 화면(824px)보다 한 단계 넓게 둔다(학생회 홈 카드 폭과 같은 940px). */
+.group-screen.group-wide .content { max-width: 940px; }
+/* 다섯 칸이 넘는 묶음(운영 관리)은 좁은 화면에서 글자가 잘리지 않게 조금 조밀하게 */
+.seg-bar.is-dense .seg-item { padding: 0 6px; font-size: 12.5px; gap: 4px; }
 @media (max-width: 1023px) {
   .seg-bar { margin: 0 0 14px; }
   .seg-item { height: 34px; font-size: 12.5px; padding: 0 6px; }

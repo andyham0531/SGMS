@@ -56,22 +56,6 @@
       <div class="card card-pad">${UI.empty("lock", "선생님 계정으로 로그인해 주세요", sub, `<a class="btn btn-secondary" href="#/home">학생 홈으로</a>`)}</div>`;
   }
 
-  /* 선도 벌점 관리 — 아침선도와 급식선도를 한 화면의 두 탭으로 묶었다(2026-12-14 단순화).
-     사이드바·하단 탭은 「선도 벌점 관리」 하나만 두고, 여기서 아침/급식만 오간다. */
-  function dutyTabs(active) {
-    const items = [
-      { id: "morning", label: "아침선도 벌점", href: "#/teacher-morning", count: store.morningPendingRecords().length },
-      { id: "lunch", label: "급식선도", href: "#/teacher-lunch", count: store.lunchList().filter((r) => Math.floor((r.count || 0) / 2) > 0).length },
-    ];
-    return h`
-      <div class="tabs mb-20">
-        ${items.map((t) => h`
-          <a class="tab ${active === t.id ? "is-active" : ""}" href="${t.href}" aria-current="${active === t.id ? "page" : "false"}">
-            ${t.label}${t.count ? h`<span class="tab-count">${t.count}</span>` : ""}
-          </a>`)}
-      </div>`;
-  }
-
   /* ============================================================
      선생님 홈 — 세 가지 큰 버튼
      ============================================================ */
@@ -247,12 +231,10 @@
       ${UI.pageHead({
         eyebrow: "선생님 · 선도 벌점 관리",
         title: "아침선도 벌점",
-        sub: "선도부가 남긴 아침선도 기록이에요. 벌점을 부여하면 학생의 내 벌점에 바로 들어가요.",
         actions: h`
           <button class="btn btn-secondary btn-sm" data-action="morning-print">${icon("file")} 인쇄</button>
           <button class="btn btn-sm" data-action="morning-copy">${icon("copy")} 목록 복사</button>`,
       })}
-      ${dutyTabs("morning")}
 
       ${!rows.length
         ? h`<div class="card card-pad">${UI.empty(
@@ -307,10 +289,7 @@
           </div>
         </section>`}
 
-      <div class="callout callout-muted mt-16">
-        ${icon("info")}
-        <div>벌점을 부여하면 그 기록은 이 목록에서 빠지고 학생의 <b>내 벌점</b>에 들어가요. 선도부의 원본 기록은 그대로 남습니다.</div>
-      </div>`;
+    `;
   };
 
   /* ============================================================
@@ -338,9 +317,7 @@
       ${UI.pageHead({
         eyebrow: "선생님 · 선도 벌점 관리",
         title: "급식선도",
-        sub: "학생별 누적 횟수입니다. 2회 이상이면 “벌점 부여”로 바로 벌점을 줄 수 있어요.",
       })}
-      ${dutyTabs("lunch")}
 
       ${!rows.length
         ? h`<div class="card card-pad">${UI.empty(
@@ -398,11 +375,7 @@
           </div>
         </section>`}
 
-      <div class="callout callout-muted mt-16">
-        ${icon("info")}
-        <div>벌점을 부여하면 학생의 <b>내 벌점</b>에 바로 들어가고, 남는 횟수만 목록에 남아요.
-        기록 입력·횟수 조정은 선도부의 급식선도 화면에서 합니다.</div>
-      </div>`;
+    `;
   };
 
   S.teacher = { docWaitCount, copyTextOf, printSheet, shortDate, timeLabel };

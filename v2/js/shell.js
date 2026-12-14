@@ -59,6 +59,132 @@
   const groupDef = (id) => STUDENT_GROUPS.find((g) => g.id === id) || null;
   const tabsOf = (g) => (g && g.tabs ? g.tabs : []);
 
+  /* ── 학생회 · 선생님 워크스페이스의 묶음 (2026-12-14) ────────────
+     “학생 페이지들처럼 위에서 묶어 고르게 해 달라”는 요청(#13771)에 따라
+     학생 화면의 상단 세그먼트(.seg-bar)를 두 워크스페이스에도 그대로 쓴다.
+     화면 주소는 하나도 바꾸지 않는다 — 묶음은 “지금 어느 묶음 안인가”만 알려 주고,
+     사이드바·하단 탭·알림·주소로 바로 들어와도 그 자리가 함께 켜진다.
+     tab.count 는 알약 안의 수 배지, tab.show=false 면 그 계정에 열리지 않는 칸이라 감춘다. */
+  const opsFallback = () => (store.canApprove() ? "approvals" : store.canViewAll() ? "review" : "members");
+
+  function councilGroups() {
+    const me = store.me();
+    const myDept = me ? store.dept(me.deptId) : null;
+    const pendingCount = store.canApprove() ? store.reviewQueueCount() : 0;
+    const canDocs = store.canViewAll();
+    const reviewCount = canDocs && S.reviewWaitCount ? S.reviewWaitCount() : 0;
+    /* 학생회 홈 묶음 — 홈 · 학생회 일정 · 급식선도는 모두 학생회 홈의 화면이다. */
+    const homeTab = (id, label, param) => ({
+      id, label, href: param ? `#/council/${param}` : "#/council",
+      on: (r) => r.name === "council" && (r.param || "") === param,
+    });
+    return [
+      {
+        id: "council-home", label: "학생회 홈",
+        match: (r) => r.name === "council",
+        tabs: [homeTab("home", "학생회 홈", ""), homeTab("schedule", "전체 일정", "schedule"), homeTab("lunch", "급식선도", "lunch")],
+      },
+      {
+        /* 내 부서 — 내 부서 화면과 부서 허브(다른 부서 둘러보기).
+           문서 작성·편집(isDocFocus)은 그 문서에만 집중하는 편집기라 묶지 않는다. */
+        id: "council-dept", label: "내 부서",
+        match: (r) => r.name === "dept" && !isDocFocus(r),
+        tabs: [
+          { id: "mine", label: "내 부서", href: myDept ? `#/dept/${myDept.id}` : "#/dept",
+            on: (r) => !!myDept && r.param === myDept.id },
+          { id: "others", label: "다른 부서 둘러보기", href: "#/dept",
+            on: (r) => !myDept || r.param !== myDept.id },
+        ],
+      },
+      {
+        /* 운영 관리 — 관리자 콘솔의 탭과 같은 순서. 콘솔 안의 탭 줄은 이 묶음이 맡으므로 지웠다. */
+        id: "council-ops", label: "운영 관리",
+        match: (r) => r.name === "admin" || r.name === "teacher",
+        tabs: [
+          { id: "approvals", label: "가입 승인", href: "#/admin/approvals", show: store.canApprove(), count: pendingCount,
+            on: (r) => r.name === "admin" && (r.param === "approvals" || (!r.param && opsFallback() === "approvals")) },
+          { id: "review", label: "결재함", href: "#/admin/review", show: canDocs, count: reviewCount,
+            on: (r) => r.name === "teacher" || (r.name === "admin" && (r.param === "review" || (!r.param && opsFallback() === "review"))) },
+          { id: "members", label: "구성원", href: "#/admin/members", show: true,
+            on: (r) => r.name === "admin" && (r.param === "members" || (!r.param && opsFallback() === "members")) },
+          { id: "years", label: "명렬표", href: "#/admin/years", show: store.canApprove(),
+            on: (r) => r.name === "admin" && (r.param === "years" || r.param === "roster" || (!r.param && opsFallback() === "years")) },
+          { id: "submissions", label: "제출물", href: "#/admin/submissions", show: store.isExecOfficer(),
+            on: (r) => r.name === "admin" && r.param === "submissions" },
+        ],
+      },
+    ];
+  }
+
+  function teacherGroups(route) {
+    const pendingCount = store.reviewQueueCount();
+    const docCount = (S.teacher && S.teacher.docWaitCount ? S.teacher.docWaitCount() : { total: 0 }).total;
+    const morningDue = store.morningPendingRecords().length;
+    const lunchDue = store.lunchList().filter((r) => Math.floor((r.count || 0) / 2) > 0).length;
+    const r0 = route || S.router.parse();
+    const adminOn = (r, keys) => r.name === "admin" && (keys.includes(r.param) || (!r.param && keys.includes(opsFallback())));
+    return [
+      {
+        id: "teacher-duty", label: "선도 벌점",
+        match: (r) => r.name === "teacher-morning" || r.name === "teacher-lunch",
+        tabs: [
+          { id: "morning", label: "아침선도 벌점", href: "#/teacher-morning", count: morningDue, on: (r) => r.name === "teacher-morning" },
+          { id: "lunch", label: "급식선도", href: "#/teacher-lunch", count: lunchDue, on: (r) => r.name === "teacher-lunch" },
+        ],
+      },
+      {
+        id: "teacher-approve", label: "승인 · 결재",
+        match: (r) => r.name === "teacher" || adminOn(r, ["approvals", "review"]),
+        tabs: [
+          { id: "docs", label: "서류 결재", href: "#/teacher", count: docCount,
+            on: (r) => r.name === "teacher" || adminOn(r, ["review"]) },
+          { id: "users", label: "가입 승인", href: "#/admin/approvals", count: pendingCount,
+            on: (r) => adminOn(r, ["approvals"]) },
+        ],
+      },
+      {
+        /* 학교 현황 — 명렬표 · 공지사항 · 학교 투표 · 학생회 아카이브.
+           학년도 화면은 명렬표의 부모 화면이라 같은 칸을 켜 두고,
+           구성원 관리는 이 계정에서 거의 쓰지 않는 화면이라 그 화면에 있을 때만 칸을 붙인다. */
+        id: "teacher-school", label: "학교 현황",
+        match: (r) => ["notices", "votes", "archive"].includes(r.name) || adminOn(r, ["roster", "years", "members"]),
+        tabs: [
+          { id: "roster", label: "명렬표", href: "#/admin/roster", on: (r) => adminOn(r, ["roster", "years"]) },
+          { id: "members", label: "구성원", href: "#/admin/members", show: !!(r0.name === "admin" && r0.param === "members"),
+            on: (r) => adminOn(r, ["members"]) },
+          { id: "notices", label: "공지사항", href: "#/notices", on: (r) => r.name === "notices" },
+          { id: "votes", label: "학교 투표", href: "#/votes", on: (r) => r.name === "votes" },
+          { id: "archive", label: "아카이브", href: "#/archive", on: (r) => r.name === "archive" },
+        ],
+      },
+    ];
+  }
+
+  /* 지금 화면이 어는 묶음의 어느 칸인가 — 학생·학생회·선생님을 한 기준으로 푼다.
+     묶음이 없거나(메시지·아카이브·내 정보 …) 켤 칸이 하나뿐이면 세그먼트를 그리지 않는다. */
+  function segGroup(route) {
+    const r = route || S.router.parse();
+    const m = mode();
+    if (m === "student") {
+      const here = GROUP_OF[r.name];
+      if (!here || !here.tab) return null;
+      const g = groupDef(here.group);
+      if (!g || !g.tabs) return null;
+      return {
+        label: g.label,
+        active: here.tab,
+        tabs: tabsOf(g).map((t) => ({ id: t.id, label: t.label, href: S.router.href(t.route) })),
+      };
+    }
+    const groups = m === "teacher" ? teacherGroups(r) : councilGroups();
+    const g = groups.find((x) => x.match(r));
+    if (!g) return null;
+    const tabs = g.tabs.filter((t) => t.show === undefined || t.show);
+    if (tabs.length < 2) return null;
+    const hit = tabs.find((t) => t.on(r));
+    return { label: g.label, active: hit ? hit.id : "", tabs };
+  }
+
   const COUNCIL_ROUTES = ["council", "messages", "archive", "dept", "admin", "teacher"];
   /* 학생회 워크스페이스에서 사이드바·하단 바·학생회 홈으로 바로 여는 화면들.
      2026-12-14부터 이 화면들은 학생 화면처럼 「← 뒤로가기」 서브 헤더 대신
@@ -107,6 +233,13 @@
 
   function isTabScreen(route) {
     const r = route || S.router.parse();
+    /* 학생회 · 선생님 묶음 화면(2026-12-14) — 상단 세그먼트가 있는 화면은
+       학생 화면처럼 「← 뒤로가기」 서브 헤더 대신 상단 바(.topbar)와 묶음 바를 쓴다.
+       문서 작성·편집(isDocFocus)만 문서에 집중하는 편집기라 뺀다. */
+    if (mode() !== "student") {
+      if (isDocFocus(r)) return false;
+      if (segGroup(r)) return true;
+    }
     /* 홈 세 곳과 학생회 홈 — 브랜드 상단 바(.topbar). */
     if (r.name === "home") return true;
     if (r.name === "teacher-home") return true;
@@ -379,7 +512,7 @@
         ${count ? h`<span class="nav-count accent">${count}</span>` : ""}
       </a>`;
     const schoolItems = [
-      { label: "명렬표", icon: "users", href: "#/admin/roster", active: route.name === "admin" && route.param === "roster" },
+      { label: "명렬표", icon: "users", href: "#/admin/roster", active: route.name === "admin" && (route.param === "roster" || route.param === "years") },
       { label: "가입 승인", icon: "userPlus", href: "#/admin/approvals", active: route.name === "admin" && route.param === "approvals", count: pendingUsers, accent: true },
       { label: "공지사항", icon: "megaphone", href: "#/notices", active: route.name === "notices" },
       { label: "학교 투표", icon: "vote", href: "#/votes", active: route.name === "votes" },
@@ -389,7 +522,7 @@
       <div class="nav-section">
         <div class="nav-section-label">선생님</div>
         ${item("선생님 홈", "home", "#/teacher-home", 0, route.name === "teacher-home")}
-        ${item("승인 · 결재", "checkCircle", "#/teacher", pendingUsers + docWait, route.name === "teacher")}
+        ${item("승인 · 결재", "checkCircle", "#/teacher", pendingUsers + docWait, route.name === "teacher" || (route.name === "admin" && (route.param === "approvals" || route.param === "review")))}
         ${item("선도 벌점 관리", "sun", "#/teacher-morning", dueRows + lunchDue, onDuty)}
         ${item("메시지", "chat", "#/messages", unread, route.name === "messages")}
       </div>
@@ -576,7 +709,9 @@
         { id: "teacher-morning", label: "선도 벌점", icon: "sun", href: "#/teacher-morning", count: dueRows + lunchDue },
         { id: "messages", label: "메시지", icon: "chat", href: "#/messages", count: store.totalUnread() },
       ];
-      const activeId = route.name === "teacher-lunch" ? "teacher-morning" : route.name;
+      /* 가입 승인·결재함(관리자 콘솔 안)도 「결재·승인」 한 자리다 — 하단 탭이 같이 켜진다. */
+      const adminApprove = route.name === "admin" && (route.param === "approvals" || route.param === "review");
+      const activeId = route.name === "teacher-lunch" ? "teacher-morning" : adminApprove ? "teacher" : route.name;
       return h`
         <nav class="bottom-nav" aria-label="하단 메뉴">
           <div class="bottom-nav-inner">
@@ -646,24 +781,24 @@
   }
 
   /* ── 묶음의 세그먼트(서브탭) ──────────────────────────────
-     「학교생활 · 소통 · 학교소식」 안에서 급식/시간표/학사일정 처럼
-     바로 옆 화면으로 건너뛰는 한 줄. 탭은 링크라 주소가 그대로 남고,
-     기존 주소(#/meals 등)로 들어와도 같은 자리가 켜진다. */
+     「학교생활 · 소통 · 학교소식」안에서 급식/시간표/학사일정 처럼
+     바로 옆 화면으로 건너뛰는 한 줄. 학생회(홈 · 내 부서 · 운영 관리)와
+     선생님(선도 벌점 · 승인·결재 · 학교 현황)도 같은 모양을 쓴다.
+     탭은 링크라 주소가 그대로 남고, 기존 주소로 들어와도 같은 자리가 켜진다. */
   function groupBar() {
-    if (mode() !== "student") return "";
-    const route = S.router.current();
-    const here = GROUP_OF[route.name];
-    if (!here || !here.tab) return "";
-    const g = groupDef(here.group);
-    if (!g || !g.tabs) return "";
-    const tabs = tabsOf(g);
+    const seg = segGroup();
+    if (!seg) return "";
+    /* 다섯 칸이 넘으면 좁은 화면(390px)에서 글자가 잘리므로 조금 조밀하게 그리고,
+       수 배지는 그때만 감춘다(칸 이름이 먼저다 — 수는 그 화면 안에 그대로 보인다). */
+    const dense = seg.tabs.length >= 5;
     return h`
-      <nav class="seg-bar" aria-label="${g.label}">
+      <nav class="seg-bar ${dense ? "is-dense" : ""}" aria-label="${seg.label}">
         <div class="seg-track" role="tablist">
-          ${tabs.map((t) => h`
-            <a class="seg-item ${t.id === here.tab ? "is-active" : ""}" role="tab" href="${S.router.href(t.route)}"
-              aria-selected="${t.id === here.tab ? "true" : "false"}">
+          ${seg.tabs.map((t) => h`
+            <a class="seg-item ${t.id === seg.active ? "is-active" : ""}" role="tab" href="${t.href}"
+              aria-selected="${t.id === seg.active ? "true" : "false"}">
               <span>${t.label}</span>
+              ${t.count && !dense ? h`<span class="seg-count">${t.count > 99 ? "99+" : t.count}</span>` : ""}
             </a>`)}
         </div>
       </nav>`;
@@ -701,16 +836,18 @@
 
   /* 터치 드래그 — 손가락을 따라 사이드바가 움직인다.
      · 세로로 더 많이 움직인 터치(스크롤)와 가로 스크롤 영역에서 시작한 터치는 건드리지 않는다.
-     · 왼쪽 30px 안에서 시작한 오른쪽 드래그만 연다(본문 탭·스와이프와 겹치지 않게).
+     · 왼쪽 70px 안에서 시작한 오른쪽 드래그만 연다(2026-12-14 — 30px은 너무 좁아서
+       손가락이 살짝 떨어지면 드로어 대신 사파리 뒤로가기가 먹혔다. 실기기 제보).
      · 열린 뒤에는 사이드바·딤드 배경을 왼쪽으로 밀어 닫는다. */
   let drag = null;
+  const EDGE_OPEN = 70;   /* 드로어를 끌어오기 시작할 수 있는 왼쪽 여백(px) */
   const HSCROLL = ".mw-days, .chip-row, .seg-track, .table-wrap, .home-trip, .chan-swipe, .cal-grid, .ttg-card, .hero-news";
   function drawerTouchStart(e) {
     if (!isNarrow() || drag || e.touches.length !== 1) return;
     const t = e.touches[0];
     const target = e.target;
     if (!drawerOpen) {
-      if (t.clientX > 30) return;
+      if (t.clientX > EDGE_OPEN) return;
       if (target.closest && target.closest(HSCROLL)) return;
       drag = { dir: 1, x0: t.clientX, y0: t.clientY, dx: 0, t0: Date.now(), started: false };
     } else {
@@ -729,6 +866,9 @@
       if (Math.abs(dx) <= Math.abs(dy) * 1.5) { drag = null; return; }
       if (dx * drag.dir <= 0) { drag = null; return; }
       drag.started = true;
+      /* 드래그로 판정된 순간 바로 브라우저의 가로 스와이프(뒤로가기)·바운스를 막는다.
+         이 한 줄이 늦으면 iOS 사파리가 먼저 제스처를 가로채 화면이 옆으로 튄다. */
+      if (e.cancelable) e.preventDefault();
       const app = U.byId("app");
       if (app) {
         app.classList.add("is-dragging");
@@ -854,12 +994,13 @@
       S.shell.active = opts.active || "home";
       const app = U.byId("app");
       const routeNow = S.router.current();
-      const here = GROUP_OF[routeNow.name];
-      const inGroup = mode() === "student" && !!(here && here.tab);
+      const seg = segGroup(routeNow);
+      const inGroup = !!seg;
       /* 좁은 화면의 사이드바 드로어 — 열린 상태면 다시 그려도 그대로 열려 있게. */
       app.className = "app-shell"
         + (drawerOpen && isNarrow() ? " drawer-open" : "")
         + (inGroup ? " group-screen" : "")
+        + (seg && mode() !== "student" ? " group-wide" : "")
         + (isDocFocus(routeNow) ? " is-doc-focus" : "");
       const tabScreen = opts.tabScreen !== false;
       /* 같은 화면을 데이터 변화로 다시 그릴 때는 입장 애니메이션을 다시 돌리지 않는다
