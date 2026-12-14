@@ -32,8 +32,8 @@
     umbrella: "우산 대여", ask: "인권 Ask", community: "커뮤니티", "my-record": "내 벌점", notices: "공지사항",
     "school-news": "학교 소식", votes: "학교 투표", me: "내 정보",
     council: "학생회 워크스페이스", messages: "메시지", archive: "아카이브",
-    admin: "관리자 콘솔", teacher: "결재함", guide: "서울미술고등학교+ 안내",
-    "teacher-home": "선생님 홈", "teacher-morning": "아침선도 벌점", "teacher-lunch": "급식선도",
+    admin: "운영 관리", teacher: "결재함", guide: "서울미술고등학교+ 안내",
+    "teacher-home": "선생님 홈", "teacher-morning": "선도 벌점 관리", "teacher-lunch": "급식선도",
     login: "로그인", welcome: "로그인", pending: "승인 대기",
   };
 
@@ -284,10 +284,17 @@
       }
     }
 
-    /* #/messages — 방을 고르지 않고 들어오면 기본 방(학생은 「학생만 톡」 · 선생님은 「전체 톡」)을 연다.
+    /* #/messages — 방을 고르지 않고 들어오면 기본 방(학생회 임원은 「학생만 톡」 · 선생님은 「전체 톡」)을 연다.
        단, 대화 화면에서 방 목록으로 돌아온 경우(S.ui.msgList)에는 목록을 그대로 보여 준다.
        주소로 방을 콕 집어 들어온 경우(#/messages/dept-planning)는 그 방을 그대로 연다. */
     if (route.name === "messages") {
+      /* 메시지는 학생회 임원·선생님만 쓰는 화면이다. 승인된 일반 학생이 주소로 들어오면
+         빈 방을 보여 주지 않고 학생 홈으로 돌려보낸다(2026-12-14). */
+      if (me && me.status === "approved" && store.roleKind(me) === "student") {
+        UI.toast("메시지는 학생회 임원만 쓸 수 있어요", "warn");
+        S.router.go("home", { replace: true });
+        return;
+      }
       if (route.param) S.ui.msgList = false;
       else if (!S.ui.msgList) {
         const ch = store.defaultChannel ? store.defaultChannel() : null;
@@ -737,6 +744,17 @@
   A["open-drawer"] = () => S.shell.openDrawer();
   A["close-drawer"] = () => S.shell.closeDrawer();
   A["toggle-drawer"] = () => S.shell.toggleDrawer();
+  /* 사이드바 접이식 메뉴(다른 부서 둘러보기 · 학교 현황) — 누를 때마다 펼치고 접는다. */
+  A["nav-fold"] = (arg) => {
+    const key = String(arg || "").trim();
+    if (!key) return;
+    S.ui.folds = S.ui.folds || {};
+    S.ui.folds[key] = !S.ui.folds[key];
+    /* 화면 본문은 그대로라 S.app.refresh() 는 다시 그리지 않는다(같은 내용이면 건드리지 않음).
+       접히는 건 사이드바뿐이므로 사이드바만 새로 그린다. */
+    if (S.shell.refreshSidebar) S.shell.refreshSidebar();
+    else S.app.refresh();
+  };
   /* 서브 헤더 “← 뒤로가기” — 이전 화면으로, 기록이 없으면 상위 화면으로 */
   A["nav-back"] = () => {
     const route = S.router.parse();

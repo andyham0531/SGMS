@@ -3436,6 +3436,7 @@ body.council-mode .ps-card,
 body.council-mode .pp-card,
 body.council-mode .pa-card,
 body.council-mode .cal-card,
+body.council-mode .review-card,
 body.council-mode .tool-tile,
 body.council-mode .cs-up-item,
 body.council-mode .doc-bar,
@@ -3551,6 +3552,10 @@ body.council-mode .side-council-card {
 }
 body.council-mode .side-council-card p { color: #b7bfe5; }
 body.council-mode .back-student { color: #c8cff8; }
+/* 단순화된 사이드바 — 굵은 「내 부서」와 접힌 목록도 어두운 판 위 색으로 */
+body.council-mode .nav-item.nav-mine { color: #ffffff; }
+body.council-mode .nav-item.nav-mine:hover { background: #232a58; }
+body.council-mode .nav-sub { border-left-color: rgba(255, 255, 255, 0.14); }
 body.council-mode .side-pending { background: #2a3169; border-color: #3a4285; color: #dfe3f8; }
 
 body.council-mode .bottom-nav {
@@ -4473,6 +4478,104 @@ body.council-mode .cq-btn.is-vote .cq-go { color: #4d5798; }
 .cq-text b { font-size: 13.5px; font-weight: 800; letter-spacing: -0.01em; color: var(--ink); }
 .cq-text em { font-style: normal; font-size: 11px; color: var(--gray-40); }
 .cq-btn > svg { width: 16px; height: 16px; flex: none; color: var(--gray-35); }
+
+/* ============================================================
+   학생회 홈 — 오늘 내 할 일 · 내 부서 도구 · 콤팩트 카드 (2026-12-14)
+   홈을 “오늘 내가 할 일” 위주로 다이어트하며 새로 들어간 부품.
+   모두 흰 카드(.card) 안이나 그 바로 아래에 놓이므로 토큰 그대로 쓴다.
+   ============================================================ */
+.ch-todo { padding: 2px 0 6px; }
+.ch-todo-head {
+  display: flex; align-items: flex-start; justify-content: space-between; gap: 12px;
+  padding: 14px 16px 6px;
+}
+.ch-todo-headtext { min-width: 0; }
+.ch-todo-title { font-size: 16px; font-weight: 800; letter-spacing: -0.02em; color: var(--ink); }
+.ch-todo-sub { margin-top: 3px; font-size: 11.5px; color: var(--gray-40); }
+.ch-todo-badge {
+  flex: none; min-width: 46px; height: 24px; padding: 0 10px;
+  display: inline-flex; align-items: center; justify-content: center;
+  border-radius: 99px; background: var(--surface-3); color: var(--gray-70);
+  font-size: 11.5px; font-weight: 800; font-variant-numeric: tabular-nums;
+}
+.ch-todo-badge.is-due { background: #fdf0e6; color: #a8541f; }
+.ch-todo-list { padding: 0 8px 4px; }
+.ch-todo-row {
+  display: flex; align-items: center; gap: 11px;
+  padding: 10px 8px; border-radius: 12px;
+  color: inherit; text-decoration: none;
+}
+.ch-todo-row + .ch-todo-row { border-top: 1px solid var(--line-soft); }
+.ch-todo-row.is-link { transition: background .14s ease; }
+.ch-todo-row.is-link:hover { background: var(--surface-2); }
+.ch-todo-row > svg { width: 15px; height: 15px; flex: none; color: var(--gray-35); }
+.ch-todo-ic {
+  width: 34px; height: 34px; flex: none;
+  display: grid; place-items: center; border-radius: 11px;
+  background: var(--brand-100); color: var(--brand-700);
+}
+.ch-todo-ic svg { width: 17px; height: 17px; }
+.ch-todo-ic.is-sun { background: #fdf6e3; color: #a97b18; }
+.ch-todo-ic.is-meal { background: #fdf0e6; color: #b0642f; }
+.ch-todo-ic.is-approve { background: #e9f4ef; color: #1f7a5a; }
+.ch-todo-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.ch-todo-t { font-size: 13px; font-weight: 700; color: var(--ink); }
+.ch-todo-m {
+  font-size: 11.5px; color: var(--gray-40);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.ch-todo-state {
+  flex: none; padding: 3px 9px; border-radius: 99px;
+  background: var(--surface-3); color: var(--gray-70);
+  font-size: 11px; font-weight: 700; white-space: nowrap;
+}
+.ch-todo-state.is-on { background: var(--brand-fill); color: #fff; }
+.ch-todo-state.is-count { background: #fdf0e6; color: #a8541f; }
+.ch-todo-none {
+  display: flex; align-items: center; gap: 7px;
+  padding: 8px 10px 4px; font-size: 11.5px; color: var(--gray-40);
+}
+.ch-todo-none svg { width: 14px; height: 14px; flex: none; color: #1f7a5a; }
+
+/* 내 부서 도구 — 좁은 화면에서도 두 칸을 지킨다(도구가 여섯 개까지만 보이므로) */
+.tool-grid.is-compact { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.tool-grid.is-compact .tool-tile { padding: 13px 14px; border-radius: 15px; gap: 11px; }
+.tool-grid.is-compact .tool-ic { width: 38px; height: 38px; border-radius: 12px; }
+.tool-grid.is-compact .tool-ic svg { width: 18px; height: 18px; }
+.tool-grid.is-compact .tool-label { font-size: 13px; }
+.tool-grid.is-compact .tool-desc {
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+  overflow: hidden; font-size: 11px;
+}
+.ch-tools .sec-head { margin-bottom: 10px; }
+
+/* 운영 관리 탭 — 네 개가 한 줄에 안 들어가면 잘리지 않고 다음 줄로 내려간다 */
+.tabs.tabs-wrap { flex-wrap: wrap; }
+@media (max-width: 430px) {
+  .tabs.tabs-wrap .tab { padding: 10px 9px 11px; font-size: 12.5px; }
+}
+
+/* 아래 두 카드 — 넓은 화면은 일정 + 투표, 좁은 화면은 한 줄씩 */
+.ch-cols {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
+  gap: 16px; align-items: start;
+}
+.ch-mini-col { display: flex; flex-direction: column; gap: 12px; }
+.ch-mini-body { padding-top: 4px; }
+.ch-mini-col .cq-btn.is-vote { padding: 13px 14px; }
+.ch-mini-col .cq-btn.is-vote .cq-text em { font-size: 10.5px; }
+@media (max-width: 860px) {
+  .ch-cols { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+}
+@media (max-width: 520px) {
+  .tool-grid.is-compact .tool-desc { display: none; }
+  .tool-grid.is-compact .tool-tile { padding: 12px; gap: 9px; }
+  .tool-grid.is-compact .tool-ic { width: 34px; height: 34px; border-radius: 11px; }
+  .ch-todo-head { padding: 13px 14px 4px; }
+  .ch-todo-row { padding: 9px 6px; gap: 9px; }
+  .ch-todo-m { font-size: 11px; }
+}
 
 /* 급식선도 — 학생회 홈에서 가장 먼저 눈에 들어오는 버튼 */
 .cq-btn.is-hero {

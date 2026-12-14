@@ -13,7 +13,7 @@
     const me = store.me();
     if (!me || me.status !== "approved") return S.views.council();
     if (!store.canViewAll()) {
-      return h`${UI.pageHead({ eyebrow: "학생회", title: "관리자 콘솔" })}
+      return h`${UI.pageHead({ eyebrow: "학생회", title: "운영 관리" })}
         <div class="card card-pad">${UI.empty("lock", "관리자만 열 수 있어요", "전교회장·전교부회장·부서장(부장단)·선생님 계정으로 로그인해 주세요.")}</div>`;
     }
     return null;
@@ -109,25 +109,32 @@
     const reaffirmed = store.reapplyQueue().filter((u) => !pending.some((p) => p.id === u.id));
     const reviewQueue = [...reaffirmed, ...pending];
     const members = store.directory();
+    /* 결재 대기 서류 — 결재함의 「검토 대기」와 같은 수. */
+    const docWait = S.reviewWaitCount ? S.reviewWaitCount() : 0;
     const tabs = [
-      { id: "approvals", label: "승인 대기", count: reviewQueue.length, show: store.canApprove() },
-      { id: "members", label: "구성원", count: members.length, show: true },
+      { id: "approvals", label: "가입 승인", count: reviewQueue.length, show: store.canApprove() },
+      { id: "review", label: "결재함", count: docWait, show: store.canViewAll() },
+      { id: "members", label: "구성원 관리", count: members.length, show: true },
       { id: "years", label: "학년도 · 명렬표", count: null, show: store.canApprove() },
       { id: "submissions", label: "전 부서 제출물", count: store.isExecOfficer() ? store.submissions().length : null, show: store.isExecOfficer() },
     ].filter((t) => t.show);
     const asked = String(tab || "").trim();
     const allowed = !asked || tabs.some((t) => t.id === asked);
-    const active = allowed ? (asked || tabs[0].id) : "";
+    /* #/admin — 「운영 관리」로 들어오면 가장 먼저 볼 것(처리할 일)부터 연다.
+       승인 대기 → 결재함 → 구성원 순서로, 그 계정에 열리는 첫 탭을 고른다. */
+    const fallback = tabs[0].id;
+    const active = allowed ? (asked || fallback) : "";
     /* 주소로 들어온 탭이 이 계정에 열리지 않는 탭이면 다른 탭 내용을 대신 보여 주지 않는다. */
     if (!allowed) {
       const reason = {
         approvals: "가입 승인은 부장단과 선생님만 처리할 수 있어요.",
+        review: "결재함은 학생회 임원과 선생님만 볼 수 있어요.",
         years: "학년도 전환과 명렬표 관리는 부장단과 선생님만 할 수 있어요.",
         submissions: "전 부서 제출물은 회장단만 볼 수 있어요.",
         members: "구성원 관리는 학생회 전체를 볼 수 있는 계정만 열 수 있어요.",
       }[asked] || "이 계정에는 열리지 않는 화면이에요.";
       return h`
-        ${UI.pageHead({ eyebrow: "학생회 워크스페이스", title: "관리자 콘솔", sub: "이 화면은 볼 수 있는 권한이 없어요." })}
+        ${UI.pageHead({ eyebrow: "학생회 워크스페이스", title: "운영 관리", sub: "이 화면은 볼 수 있는 권한이 없어요." })}
         <div class="card card-pad">${UI.empty("lock", "열 수 없는 화면이에요", reason,
           `<a class="btn btn-secondary" href="#/council">학생회 홈으로</a>`)}</div>`;
     }
@@ -135,11 +142,11 @@
     return h`
       ${UI.pageHead({
         eyebrow: "학생회 워크스페이스",
-        title: "관리자 콘솔",
-        sub: "가입 승인과 부서 배정, 학년도 전환, 명렬표를 웹에서 관리합니다.",
-        actions: h`${store.canApprove() && reviewQueue.length ? h`<span class="badge badge-warn">가입 승인 ${reviewQueue.length}명</span>` : ""}${store.canReviewPoster() && store.pendingPosters().length ? h`<span class="badge badge-info">선생님 승인 · 포스터 ${store.pendingPosters().length}건</span>` : ""}`,
+        title: "운영 관리",
+        sub: "가입 승인 · 결재함 · 구성원 · 학년도를 이 한 곳에서 처리합니다.",
+        actions: h`${store.canApprove() && reviewQueue.length ? h`<span class="badge badge-warn">가입 승인 ${reviewQueue.length}명</span>` : ""}${docWait ? h`<span class="badge badge-info">결재 대기 ${docWait}건</span>` : ""}${store.canReviewPoster() && store.pendingPosters().length ? h`<span class="badge badge-info">선생님 승인 · 포스터 ${store.pendingPosters().length}건</span>` : ""}`,
       })}
-      <div class="tabs mb-20">
+      <div class="tabs tabs-wrap mb-20">
         ${tabs.map((t) => h`
           <a class="tab ${active === t.id ? "is-active" : ""}" href="#/admin/${t.id}">
             ${t.label}${t.count != null ? h`<span class="tab-count">${t.count}</span>` : ""}
@@ -147,6 +154,9 @@
       </div>
 
       ${active === "approvals" ? renderApprovals(reviewQueue) : ""}
+      ${active === "review" ? h`
+        ${S.reviewPanel ? S.reviewPanel("inbox") : ""}
+        <div class="tool-hub-foot"><a class="sec-link" href="#/teacher">처리 완료 · 임시 저장까지 보기 ${icon("arrowRight")}</a></div>` : ""}
       ${active === "members" ? renderMembers(members) : ""}
       ${active === "years" ? renderYears() : ""}
       ${active === "submissions" && store.isExecOfficer() ? S.views.execSubmissionsPanel({ compact: true }) : ""}

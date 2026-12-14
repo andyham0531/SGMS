@@ -616,11 +616,14 @@
     },
     /* 채널이 보이는 범위 — 전체는 모두, 부서 채널은 내 소속 부서만(선생님은 전체),
        1:1·프로젝트 그룹방은 참여자만. 다른 부서 채널은 목록에도 열리지 않는다.
-       학생만 있는 방(studentsOnly)은 선생님에게 보이지 않는다. */
+       학생만 있는 방(studentsOnly)은 선생님에게 보이지 않는다.
+       일반 학생은 메시지를 아예 쓰지 않는다 — 학생회 임원·선생님 전용 화면이다.
+       (승인된 일반 학생까지 방 목록·참여 인원에 섮히던 문제를 막는 방어선, 2026-12-14) */
     canSeeChannel(channel) {
       const c = channel;
       const me = this.me();
       if (!c || !me) return false;
+      if (this.roleKind(me) === "student") return false;
       if (c.type === "all") return c.studentsOnly ? me.role !== "teacher" : true;
       if (c.type === "dept") {
         if (me.role === "teacher") return true;
@@ -2718,8 +2721,12 @@
       if (!channel) return [];
       if (channel.type === "all") {
         const list = this.approvedUsers();
-        /* 학생만 있는 방 — 선생님은 구성원도 아니다(알림도 가지 않는다). */
-        return channel.studentsOnly ? list.filter((u) => u.role !== "teacher") : list;
+        /* 「학생만 톡」(studentsOnly) — 선생님도, 일반 학생도 구성원이 아니다. 학생회 임원만.
+           「전체 톡」 — 학생회 임원 + 선생님. 승인된 일반 학생은 두 방 어느 쪽에도 넣지 않는다.
+           (일반 학생 손영주가 「학생만 톡」 참여 인원에 뜨던 문제, 2026-12-14) */
+        return channel.studentsOnly
+          ? list.filter((u) => this.roleKind(u) === "council")
+          : list.filter((u) => this.roleKind(u) !== "student");
       }
       if (channel.type === "dept") return this.usersInDept(channel.deptId);
       return this.participants(channel).map((id) => this.user(id)).filter(Boolean);

@@ -147,6 +147,29 @@
 }
 .nav-item.dept-item { padding-left: 9px; }
 
+/* ── 단순화된 사이드바 (2026-12-14) ─────────────────────
+   「내 부서」 한 줄은 딱 하나뿐이라 굵게, 나머지 부서는 「다른 부서 둘러보기」로 접어 둔다.
+   접힌 메뉴(다른 부서 · 학교 현황)는 누를 때마다 펼쳐지고 화살표가 돌아간다. */
+.nav-item.nav-mine { font-weight: 700; color: var(--ink-2); }
+.nav-item.nav-mine .dept-dot { width: 8px; height: 8px; margin: 0 4px; }
+.nav-item.nav-mine:hover { background: var(--surface-3); }
+.nav-fold { color: var(--gray-40); }
+.nav-fold > svg:last-child {
+  width: 14px; height: 14px; flex: none; margin-left: 2px;
+  transition: transform .18s ease;
+}
+.nav-fold.is-open > svg:last-child { transform: rotate(180deg); }
+.nav-fold.is-open { color: var(--gray-70); }
+.nav-sub {
+  margin: 2px 0 6px 16px;
+  padding-left: 6px;
+  border-left: 1px solid var(--line);
+}
+.nav-sub .nav-item { min-height: 33px; font-size: 12.5px; padding: 6px 8px; }
+.nav-sub .nav-item svg { width: 15px; height: 15px; }
+.nav-sub .nav-item .dept-dot { width: 6px; height: 6px; margin: 0 5px 0 1px; }
+.nav-sub .nav-item.is-active::before { display: none; }
+
 .sidebar-tip {
   margin: 12px 4px 4px;
   padding: 11px 12px;
@@ -495,6 +518,9 @@ body.drawer-lock { overflow: hidden; }
    2026-12-13 밤: 켜진 칸은 흰 알약이 아니라 「학교 대표 파랑(DIC-2412s·1 계열
    --brand-fill) 채움 + 흰 글씨」로 바꿨다(급식 화면 날짜 상자의 `금 11` 파랑과 같은 톤).
    흰 글씨 대비 — 라이트 #32387a 10.2:1 · 다크 #4d5798 6.7:1. */
+/* 2026-12-14: 트랙이 페이지 바탕과 거의 같아 "위에 선택하는 것이 잘 안 보인다"는 제보.
+   트랙 전체를 은은한 연한 파랑으로 채우고 테두리를 주어 누를 수 있는 바임을 분명히 했다.
+   켜지지 않은 칸도 짙은 남색 글씨로 또렷하게 — 켜진 칸(브랜드 파랑 + 흰 글씨)만 확 도드라진다. */
 .seg-bar { max-width: 560px; margin: 2px auto 18px; }
 .seg-track {
   display: grid;
@@ -503,19 +529,19 @@ body.drawer-lock { overflow: hidden; }
   gap: 4px;
   padding: 4px;
   border-radius: 14px;
-  background: var(--surface-3);
-  border: 1px solid var(--line);
+  background: rgba(50, 56, 122, 0.10);
+  border: 1px solid rgba(50, 56, 122, 0.18);
 }
 .seg-item {
   display: flex; align-items: center; justify-content: center; gap: 5px;
   height: 36px; padding: 0 10px;
   border-radius: 11px;
-  color: var(--gray-40);
+  color: #3d4575;
   font-size: 13px; font-weight: 600; letter-spacing: -0.01em;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   transition: background .16s ease, color .16s ease, box-shadow .16s ease;
 }
-.seg-item:hover { color: var(--ink-2); }
+.seg-item:hover { color: #232a58; background: rgba(50, 56, 122, 0.08); }
 .seg-item.is-active {
   background: var(--brand-fill);
   color: #fff;

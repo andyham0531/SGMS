@@ -240,6 +240,109 @@
       </section>`;
   }
 
+  /* 오늘 내 할 일 — 오늘 내가 아침·급식 선도 당번인지, 운영에서 처리할 건이 몇 건인지
+     한 카드에 모은다(2026-12-14 학생회 홈 다이어트). 아래 두 줄은 오늘의 당번,
+     그 다음 줄들이 결재·승인 대기다 — 누를 곳에만 화살표를 단다. */
+  function todayTodoCard({ me, pendingCount, docCount, plan }) {
+    const morning = plan.morning;
+    const lunch = plan.lunch;
+    const myMorning = morning.leaders.some((u) => u.id === me.id);
+    const myLunch = lunch.members.some((u) => u.id === me.id);
+    const canApprove = store.canApprove();
+    const canDocs = store.canViewAll();
+    const nextMonday = `${U.dateLabel(plan.nextMonday)} (월)`;
+    const nextLunch = plan.nextServing;
+    const nextLunchLabel = nextLunch
+      ? `${Number(nextLunch.date.slice(5, 7))}/${Number(nextLunch.date.slice(8, 10))} ${nextLunch.pair}`
+      : "다음 수업일";
+    const myDuty = (morning.active && myMorning ? 1 : 0) + (lunch.serving && myLunch ? 1 : 0);
+    const wait = (canApprove ? pendingCount : 0) + (canDocs ? docCount : 0);
+    const total = myDuty + wait;
+
+    const morningState = morning.active ? (myMorning ? "내가 섭니다" : "선도부 당번") : "월요일";
+    const lunchWho = lunch.members.length
+      ? lunch.members.map((m) => m.name).join(" · ")
+      : lunch.grade + "학년 2명";
+    const lunchState = lunch.serving ? (myLunch ? "내가 섭니다" : "다른 조") : "오늘 없음";
+
+    return h`
+      <section class="card ch-todo" aria-label="오늘 내 할 일">
+        <div class="ch-todo-head">
+          <div class="ch-todo-headtext">
+            <h2 class="ch-todo-title">오늘 내 할 일</h2>
+            <div class="ch-todo-sub">${U.dateFull(new Date())} · ${plan.week.grade}학년 주</div>
+          </div>
+          <span class="ch-todo-badge ${total ? "is-due" : ""}">${total ? total + "건" : "없음"}</span>
+        </div>
+        <div class="ch-todo-list">
+          <div class="ch-todo-row ${morning.active && myMorning ? "is-on" : ""}">
+            <span class="ch-todo-ic is-sun">${icon("sun")}</span>
+            <span class="ch-todo-body">
+              <span class="ch-todo-t">아침선도</span>
+              <span class="ch-todo-m">${morning.active
+                ? `${morning.start} – ${morning.end} · ${morning.place}`
+                : `다음 ${nextMonday} · ${morning.start} – ${morning.end}`}</span>
+            </span>
+            <span class="ch-todo-state ${morning.active && myMorning ? "is-on" : ""}">${morningState}</span>
+          </div>
+          <div class="ch-todo-row ${lunch.serving && myLunch ? "is-on" : ""}">
+            <span class="ch-todo-ic is-meal">${icon("meal")}</span>
+            <span class="ch-todo-body">
+              <span class="ch-todo-t">급식선도${lunch.serving && lunch.pair ? " · " + lunch.pair : ""}</span>
+              <span class="ch-todo-m">${lunch.serving
+                ? `${lunch.start} – ${lunch.end} · ${lunchWho}`
+                : `${lunch.weekend ? "주말이에요" : "오늘은 급식선도가 없어요"}${nextLunch ? ` · 다음 ${nextLunchLabel}` : ""}`}</span>
+            </span>
+            <span class="ch-todo-state ${lunch.serving && myLunch ? "is-on" : ""}">${lunchState}</span>
+          </div>
+          ${canApprove && pendingCount ? h`
+            <a class="ch-todo-row is-link" href="#/admin/approvals">
+              <span class="ch-todo-ic is-approve">${icon("userPlus")}</span>
+              <span class="ch-todo-body">
+                <span class="ch-todo-t">가입 · 인증 승인</span>
+                <span class="ch-todo-m">승인을 기다리는 신청이 있어요</span>
+              </span>
+              <span class="ch-todo-state is-count">${pendingCount}건</span>
+              ${icon("chevronRight")}
+            </a>` : ""}
+          ${canDocs && docCount ? h`
+            <a class="ch-todo-row is-link" href="#/admin/review">
+              <span class="ch-todo-ic is-doc">${icon("checkCircle")}</span>
+              <span class="ch-todo-body">
+                <span class="ch-todo-t">결재 대기 서류</span>
+                <span class="ch-todo-m">기획안 · 예산안 · 포스터 · 체육 보고서</span>
+              </span>
+              <span class="ch-todo-state is-count">${docCount}건</span>
+              ${icon("chevronRight")}
+            </a>` : ""}
+          ${!total ? h`<div class="ch-todo-none">${icon("checkCircle")}오늘은 급하지 않은 일만 있어요. 선도 일정은 위에서 확인할 수 있어요.</div>` : ""}
+        </div>
+      </section>`;
+  }
+
+  /* 내 부서 핵심 도구 — 부서 허브의 도구 중 앞의 네 개만 학생회 홈에 모은다. */
+  function deptToolsBlock(dept) {
+    const tools = ((S.deptTools || {})[dept.id] || []).slice(0, 4);
+    if (!tools.length) return "";
+    return h`
+      <section class="ch-tools">
+        <div class="sec-head">
+          <div><h2>${dept.name} 도구</h2><div class="sec-sub">자주 쓰는 ${tools.length}개만 모았어요.</div></div>
+          <a class="sec-link" href="#/dept/${dept.id}">부서 홈 ${icon("chevronRight")}</a>
+        </div>
+        <div class="tool-grid is-compact">
+          ${tools.map((t) => h`
+            <a class="tool-tile" href="#/dept/${dept.id}/${t.id}" data-dept="${dept.id}">
+              <span class="tool-ic">${icon(t.icon)}</span>
+              <span class="tool-text">
+                <span class="tool-label">${t.label}</span>
+                <span class="tool-desc">${t.desc}</span>
+              </span>
+            </a>`)}
+        </div>
+      </section>`;
+  }
+
   S.views.council = function () {
     const me = store.me();
     if (!me) {
@@ -254,65 +357,41 @@
     if (me.status === "rejected") return S.views.rejectedScreen();
 
     const st = store.state;
-    /* 가입 승인 배지 — 관리자 콘솔 승인 대기 탭과 같은 수(신규 + 재신청). */
     const pendingCount = store.reviewQueueCount();
+    const docWait = (S.teacher && S.teacher.docWaitCount ? S.teacher.docWaitCount() : { total: 0 });
     const myDept = store.dept(me.deptId);
     const isReadOnly = store.isReadOnly();
-    const canWrite = !isReadOnly && !store.isTeacher();
-    const today = U.ymd(new Date());
-    const todayRecords = st.seondo.records.filter((r) => r.date === today);
-    /* 학생회 일정 — 기존 SGMS 웹(schedule_events)에서 그대로 옮긴 실제 일정.
-       예정된 일정이 있으면 그것부터, 없으면 최근 지난 일정을 보여 준다. */
     const schedule = store.councilEventsSplit();
     const shownEvents = schedule.upcoming.length
-      ? schedule.upcoming.slice(0, 4)
-      : schedule.past.slice(0, 4);
-    const dutyPlan = S.duty.todayPlan();
-    const lunch = dutyPlan.lunch;
-    const lunchWho = lunch.members.length
-      ? lunch.members.map((m) => m.name).join(" · ")
-      : lunch.grade + "학년 · 2명";
-    const nextLunch = dutyPlan.nextServing;
-    const canAll = store.canViewAll();
+      ? schedule.upcoming.slice(0, 3)
+      : schedule.past.slice(0, 3);
+    const plan = S.duty.todayPlan();
+    const vote = S.votes && S.votes.isManager() ? voteShortcut() : "";
+    /* 아래는 학생회 전체 일정과 학교 투표 바로가기 — 둘 다 콤팩트 카드 한 장이다. */
+    const scheduleCard = h`
+      <section class="card ch-mini">
+        <div class="card-head">
+          <div><h2 class="section-title">학생회 일정</h2><div class="section-desc">다가오는 ${shownEvents.length}건</div></div>
+          <a class="sec-link" href="#/council/schedule">전체 ${icon("chevronRight")}</a>
+        </div>
+        <div class="card-body ch-mini-body">
+          ${shownEvents.length
+            ? shownEvents.map((e) => scheduleRow(e, { past: !schedule.upcoming.length }))
+            : UI.empty("calendar", "등록된 학생회 일정이 없어요", "새 일정이 잡히면 여기에 가장 먼저 보여요.")}
+        </div>
+      </section>`;
 
     return h`
-      ${councilHero({ me, dept: myDept, isReadOnly, pendingCount })}
+      ${councilHero({ me, dept: myDept, isReadOnly, pendingCount: 0 })}
       ${isReadOnly ? h`<div class="readonly-bar">${icon("lock")}<div>${st.meta.viewYear}학년도 기록을 읽기 전용으로 보고 있어요. 새 기록은 지금 학년도에서만 남길 수 있습니다.</div><button class="btn btn-secondary btn-sm" data-action="year-current">${st.meta.currentYear}학년도로</button></div>` : ""}
 
       <div class="stack-16 council-shared">
-          <a class="cq-btn is-meal is-wide is-hero" href="#/council/lunch">
-            <img class="cq-watermark" src="assets/sahs-emblem.png" alt="" aria-hidden="true" draggable="false">
-            <span class="cq-ic">${icon("meal")}</span>
-            <span class="cq-text">
-              <span class="cq-today">${lunch.serving ? "오늘 " + lunch.pair : lunch.weekend ? "주말 · 다음 수업일" : "급식 없음"}</span>
-              <b>급식선도</b>
-              <em>${lunch.serving
-                ? `${lunch.start} – ${lunch.end} · ${lunchWho}`
-                : `${lunch.mealNote ? lunch.mealNote + " · " : ""}오늘은 급식선도가 없어요.${nextLunch ? ` 다음은 ${Number(nextLunch.date.slice(5, 7))}/${Number(nextLunch.date.slice(8, 10))} ${nextLunch.pair}` : " 다음 수업일에 다시 열립니다."}`}</em>
-            </span>
-            <span class="cq-go"><span>기록하기</span>${icon("arrowRight")}</span>
-          </a>
-          <section class="card">
-            <div class="card-head">
-              <div><h2 class="section-title">학생회 일정</h2><div class="section-desc">학사일정을 바탕에 깔고 그 위에 학생회 일정을 얹어 함께 봅니다.</div></div>
-              <a class="sec-link" href="#/council/schedule">전체 ${icon("chevronRight")}</a>
-            </div>
-            <div class="card-body" style="padding-top:6px">
-              ${shownEvents.length
-                ? shownEvents.map((e) => scheduleRow(e, { past: !schedule.upcoming.length }))
-                : UI.empty("calendar", "등록된 학생회 일정이 없어요", "새 일정이 잡히면 여기에 가장 먼저 보여요.")}
-            </div>
-            <div class="panel-foot">
-              <span class="faint" style="font-size:11px">학생회 일정 ${store.councilEvents().length}건</span>
-              <span class="grow"></span>
-              <a class="sec-link" href="#/council/schedule">학생회 일정 전체 ${icon("arrowRight")}</a>
-            </div>
-          </section>
+        ${todayTodoCard({ me, pendingCount, docCount: docWait.total, plan })}
 
-          ${S.duty.widgets.todayCard()}
+        ${myDept ? deptToolsBlock(myDept) : ""}
 
-          ${S.votes && S.votes.isManager() ? voteShortcut() : ""}
-        </div>
+        ${vote ? h`<div class="ch-cols">${scheduleCard}<div class="ch-mini-col">${vote}</div></div>` : scheduleCard}
+      </div>
     `;
   };
 
@@ -491,18 +570,8 @@
       </div>`;
   }
 
-  S.views.teacher = function () {
-    const me = store.me();
-    if (!me || me.status !== "approved") return S.views.council();
-    if (!store.canViewAll()) {
-      return h`
-        ${UI.pageHead({ eyebrow: "학생회", title: "결재함", sub: "결재함은 선생님과 학생회 관리자만 볼 수 있어요." })}
-        <div class="card card-pad">${UI.empty("lock", "접근 권한이 없습니다", "선생님 또는 관리자 계정으로 로그인해 주세요.")}</div>`;
-    }
-    const route = S.router.current();
-    const tab = route.tab || route.param || "inbox";
-    const isExec = store.isExecOfficer();
-
+  /* ── 결재함 목록 — 결재함 화면과 운영 관리의 「결재함」 탭이 같은 것을 쓴다 ── */
+  function reviewLists(tab) {
     const proposals = store.state.planning.proposals;
     const proposalsWaiting = proposals.filter((p) => p.status === "submitted");
     const proposalsDone = proposals.filter((p) => ["approved", "revision"].includes(p.status));
@@ -518,42 +587,25 @@
     const sportsWaiting = store.pendingSportsReports();
     const sportsDone = store.sportsReports().filter((r) => ["approved", "revision"].includes(r.status));
 
-    const waitCount = proposalsWaiting.length + ordersWaiting.length + postersWaiting.length + sportsWaiting.length;
-    const doneCount = proposalsDone.length + ordersDone.length + postersDone.length + sportsDone.length;
-    const tabDefs = [
-      ["inbox", "검토 대기", waitCount],
-      ["done", "처리 완료", doneCount],
-      ["drafts", "임시 저장", drafts.length],
-    ];
-    if (isExec) tabDefs.push(["submissions", "전 부서 제출물", store.submissions().length]);
+    return {
+      proposals, proposalsWaiting, proposalsDone, drafts,
+      orders, ordersWaiting, ordersDone,
+      postersWaiting, postersDone,
+      sportsWaiting, sportsDone,
+      waitCount: proposalsWaiting.length + ordersWaiting.length + postersWaiting.length + sportsWaiting.length,
+      doneCount: proposalsDone.length + ordersDone.length + postersDone.length + sportsDone.length,
+      lists: tab === "done"
+        ? { proposal: proposalsDone, order: ordersDone, poster: postersDone, sports: sportsDone }
+        : tab === "drafts"
+          ? { proposal: drafts, order: [], poster: [], sports: [] }
+          : { proposal: proposalsWaiting, order: ordersWaiting, poster: postersWaiting, sports: sportsWaiting },
+    };
+  }
 
-    const head = h`
-      ${UI.pageHead({
-        eyebrow: "학생회 워크스페이스",
-        title: "결재함",
-        sub: isExec
-          ? "기획안 · 예산안 · 포스터 · 체육대회 보고서를 이 순서로 확인하고 검토 의견을 남깁니다."
-          : "부서에서 올린 기획안 · 예산안 · 포스터 · 체육 보고서를 확인하고 승인하거나 수정을 요청합니다.",
-        actions: h`<span class="badge badge-info">${store.isTeacher() ? "교사 계정" : isExec ? "회장단 · 관리자" : "부장단"}</span>`,
-      })}
-      <div class="tabs mt-20">
-        ${tabDefs.map(([id, label, count]) => h`
-          <button class="tab ${tab === id ? "is-active" : ""}" data-action="teacher-tab" data-arg="${id}">
-            ${label}<span class="tab-count">${count}</span>
-          </button>`)}
-      </div>`;
-
-    /* 회장단 — 모든 부서의 제출물을 부서별 · 상태별로 */
-    if (isExec && tab === "submissions") {
-      return h`${head}${S.views.execSubmissionsPanel({ compact: true })}`;
-    }
-
-    /* 탭별 목록 — 섹션은 언제나 정해진 순서로만 놓는다. */
-    const lists = tab === "done"
-      ? { proposal: proposalsDone, order: ordersDone, poster: postersDone, sports: sportsDone }
-      : tab === "drafts"
-        ? { proposal: drafts, order: [], poster: [], sports: [] }
-        : { proposal: proposalsWaiting, order: ordersWaiting, poster: postersWaiting, sports: sportsWaiting };
+  /* 목록 본문만 — 결재함 머리 없이 그리는 부분(운영 관리 탭이 이걸 가져다 쓴다). */
+  function reviewBody(tab) {
+    const r = reviewLists(tab);
+    const lists = r.lists;
     const shown = REVIEW_ORDER.reduce((n, k) => n + lists[k].length, 0);
 
     const emptyCard = h`<div class="card card-pad">${UI.empty(
@@ -581,16 +633,70 @@
       lists.sports.length ? h`
         ${reviewSectionHead("체육대회 보고서", "체육부가 올린 대회 운영 보고서입니다. 파일로 내려받아 그대로 쓸 수 있습니다.", lists.sports.length)}
         <section class="card"><div class="card-body" style="padding-top:6px">
-          ${lists.sports.map((r) => sportsReviewRow(r, { waiting: tab !== "done" }))}
+          ${lists.sports.map((r2) => sportsReviewRow(r2, { waiting: tab !== "done" }))}
         </div></section>` : "",
     ].filter(Boolean);
+
+    return h`${shown ? sections : emptyCard}`;
+  }
+
+  /* 운영 관리(관리자 콘솔)의 「결재함」 탭이 쓰는 목록 — 결재함 화면과 같은 기준. */
+  S.reviewPanel = function (tab) {
+    const me = store.me();
+    if (!me || me.status !== "approved" || !store.canViewAll()) return "";
+    return reviewBody(tab || "inbox");
+  };
+  S.reviewWaitCount = () => reviewLists("inbox").waitCount;
+
+  S.views.teacher = function () {
+    const me = store.me();
+    if (!me || me.status !== "approved") return S.views.council();
+    if (!store.canViewAll()) {
+      return h`
+        ${UI.pageHead({ eyebrow: "학생회", title: "결재함", sub: "결재함은 선생님과 학생회 관리자만 볼 수 있어요." })}
+        <div class="card card-pad">${UI.empty("lock", "접근 권한이 없습니다", "선생님 또는 관리자 계정으로 로그인해 주세요.")}</div>`;
+    }
+    const route = S.router.current();
+    const tab = route.tab || route.param || "inbox";
+    const isExec = store.isExecOfficer();
+    const r = reviewLists(tab);
+
+    const tabDefs = [
+      ["inbox", "검토 대기", r.waitCount],
+      ["done", "처리 완료", r.doneCount],
+      ["drafts", "임시 저장", r.drafts.length],
+    ];
+    if (isExec) tabDefs.push(["submissions", "전 부서 제출물", store.submissions().length]);
+
+    const head = h`
+      ${UI.pageHead({
+        eyebrow: "학생회 워크스페이스",
+        title: "결재함",
+        sub: isExec
+          ? "기획안 · 예산안 · 포스터 · 체육대회 보고서를 이 순서로 확인하고 검토 의견을 남깁니다."
+          : "부서에서 올린 기획안 · 예산안 · 포스터 · 체육 보고서를 확인하고 승인하거나 수정을 요청합니다.",
+        actions: h`
+          <span class="badge badge-info">${store.isTeacher() ? "교사 계정" : isExec ? "회장단 · 관리자" : "부장단"}</span>
+          ${store.canApprove() && store.reviewQueueCount() ? h`<a class="btn btn-secondary btn-sm" href="#/admin/approvals">${icon("userPlus")} 가입 승인 ${store.reviewQueueCount()}명</a>` : ""}`,
+      })}
+      <div class="tabs mt-20">
+        ${tabDefs.map(([id, label, count]) => h`
+          <button class="tab ${tab === id ? "is-active" : ""}" data-action="teacher-tab" data-arg="${id}">
+            ${label}<span class="tab-count">${count}</span>
+          </button>`)}
+      </div>`;
+
+    /* 회장단 — 모든 부서의 제출물을 부서별 · 상태별로 */
+    if (isExec && tab === "submissions") {
+      return h`${head}${S.views.execSubmissionsPanel({ compact: true })}`;
+    }
 
     return h`
       ${head}
 
       <div class="split-main mt-16">
         <div class="stack-16">
-          ${shown ? sections : emptyCard}
+          ${reviewBody(tab)}
 
           <section class="card card-pad">
             <div class="kicker">결재 처리 기준</div>

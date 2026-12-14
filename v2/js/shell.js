@@ -99,11 +99,11 @@
     notices: "공지사항", "school-news": "가정통신문 · 수상 소식", umbrella: "우산 대여", ask: "인권 Ask",
     community: "커뮤니티", "my-record": "내 벌점", archive: "아카이브", teacher: "결재함",
     votes: "학교 투표",
-    guide: "서울미술고등학교+ 안내", dept: "부서", admin: "관리자", council: "학생회", messages: "메시지",
+    guide: "서울미술고등학교+ 안내", dept: "부서", admin: "운영 관리", council: "학생회", messages: "메시지",
     me: "내 정보",
-    meals: "오늘의 급식", "teacher-home": "선생님 홈", "teacher-morning": "아침선도 벌점", "teacher-lunch": "급식선도",
+    meals: "오늘의 급식", "teacher-home": "선생님 홈", "teacher-morning": "선도 벌점 관리", "teacher-lunch": "급식선도",
   };
-  const ADMIN_TITLES = { approvals: "가입 · 인증 승인", members: "구성원 관리", years: "학년도 · 명렬표", roster: "명렬표" };
+  const ADMIN_TITLES = { approvals: "가입 · 인증 승인", review: "결재함", members: "구성원 관리", years: "학년도 · 명렬표", roster: "명렬표" };
 
   function isTabScreen(route) {
     const r = route || S.router.parse();
@@ -190,16 +190,28 @@
       </a>`;
   }
 
-  function deptNavItem(d) {
-    const route = S.router.current();
-    const active = route.name === "dept" && route.param === d.id;
-    const locked = !store.canViewAll() && store.me()?.deptId !== d.id;
+  /* ── 접이식 메뉴 ───────────────────────────────────────
+     자주 쓰지 않는 메뉴(다른 부서 · 학교 현황)는 한 줄로 접어 두고 누르면 펼친다.
+     펼친 상태는 S.ui.folds 에 남겨, 화면을 다시 그려도 그대로 유지된다.
+     지금 열려 있는 화면이 그 안에 있으면 처음부터 펼쳐 둔다(지금 어디인지 보이게). */
+  function navFold({ key, label, ic, items }) {
+    const folds = (S.ui.folds = S.ui.folds || {});
+    const open = folds[key] === undefined ? items.some((i) => i.active) : !!folds[key];
     return h`
-      <a class="nav-item dept-item ${active ? "is-active" : ""}" href="#/dept/${d.id}" data-dept="${d.id}">
-        <span class="dept-dot" style="--dc:${d.color}"></span>
-        <span class="nav-label">${d.name}</span>
-        ${locked ? h`<span class="nav-lock" style="color:var(--gray-40);display:flex">${U.raw(icon("lock"))}</span>` : ""}
-      </a>`;
+      <button type="button" class="nav-item nav-fold ${open ? "is-open" : ""}" data-action="nav-fold" data-arg="${key}"
+        aria-expanded="${open ? "true" : "false"}" aria-controls="navfold-${key}">
+        ${icon(ic)}<span class="nav-label">${label}</span>${icon("chevronDown")}
+      </button>
+      ${open ? h`
+        <div class="nav-sub" id="navfold-${key}">
+          ${items.map((i) => h`
+            <a class="nav-item nav-sub-item ${i.active ? "is-active" : ""}" href="${i.href}"${i.dept ? h` data-dept="${i.dept}"` : ""}>
+              ${i.dot ? h`<span class="dept-dot" style="--dc:${i.dot}"></span>` : icon(i.icon)}
+              <span class="nav-label">${i.label}</span>
+              ${i.count ? h`<span class="nav-count ${i.accent ? "accent" : ""}">${i.count}</span>` : ""}
+              ${i.lock ? h`<span class="nav-lock" style="color:var(--gray-40);display:flex">${U.raw(icon("lock"))}</span>` : ""}
+            </a>`)}
+        </div>` : ""}`;
   }
 
   function brandBlock() {
@@ -285,11 +297,34 @@
       </div>`;
   }
 
+  /* ── 학생회 사이드바 (2026-12-14 단순화) ─────────────────
+     “복잡하다”는 말을 듣고 16개에서 다섯 갈래로 줄였다.
+       워크스페이스: 학생회 홈 · 메시지 · 아카이브
+       내 부서: 내 부서 하나만 굵게 + 「다른 부서 둘러보기」(접이식, 8개 부서)
+       운영: 운영 관리 한 곳(승인 · 결재 · 구성원 · 학년도를 안에서 탭으로)
+       맨 아래: 내 정보 · 학생 앱으로 돌아가기
+     배지(운영 관리)는 승인 대기 + 결재 대기 서류를 합친 수다. */
   function councilSidebar() {
     const route = S.router.current();
-    /* 배지는 관리자 콘솔 「승인 대기」 탭과 같은 수 — 재신청 건도 포함한다. */
-    const pending = store.reviewQueueCount();
+    const me = store.me();
+    const canAll = store.canViewAll();
+    /* 배지는 운영 관리 안의 탭과 같은 수 — 승인 대기(재신청 포함) + 결재 대기 서류. */
+    const pending = store.canApprove() ? store.reviewQueueCount() : 0;
+    const docs = canAll && S.teacher && S.teacher.docWaitCount ? S.teacher.docWaitCount().total : 0;
+    const opsCount = pending + docs;
     const unread = store.totalUnread();
+    const myDept = store.deptOf(me);
+    const opsActive = route.name === "admin" || route.name === "teacher";
+    const deptActive = route.name === "dept" && !!myDept && route.param === myDept.id;
+    const deptItems = (store.state.departments || []).map((d) => ({
+      label: d.name + (myDept && myDept.id === d.id ? " · 내 부서" : ""),
+      href: "#/dept/" + d.id,
+      dept: d.id,
+      dot: d.color,
+      active: route.name === "dept" && route.param === d.id,
+      lock: !canAll && !(myDept && myDept.id === d.id),
+    }));
+    const votesOn = S.votes && S.votes.isManager();
     return h`
       <div class="nav-section">
         <div class="nav-section-label">워크스페이스</div>
@@ -298,63 +333,72 @@
         <a class="nav-item ${route.name === "archive" ? "is-active" : ""}" href="#/archive">${icon("archive")}<span class="nav-label">아카이브</span></a>
       </div>
       <div class="nav-section">
-        <div class="nav-section-label">${store.canViewAll() ? "부서" : "내 부서"}</div>
-        ${(store.canViewAll() ? store.state.departments : [store.dept(store.me()?.deptId)].filter(Boolean)).map(deptNavItem)}
+        <div class="nav-section-label">내 부서</div>
+        ${myDept ? h`
+          <a class="nav-item nav-mine ${deptActive ? "is-active" : ""}" href="#/dept/${myDept.id}" data-dept="${myDept.id}">
+            <span class="dept-dot" style="--dc:${myDept.color}"></span>
+            <span class="nav-label">${myDept.name}</span>
+          </a>` : h`
+          <a class="nav-item nav-mine ${route.name === "dept" && !route.param ? "is-active" : ""}" href="#/dept">
+            ${icon("building")}<span class="nav-label">부서 고르기</span>
+          </a>`}
+        ${navFold({ key: "council-depts", label: "다른 부서 둘러보기", ic: "building", items: deptItems })}
       </div>
+      ${canAll || votesOn ? h`
       <div class="nav-section">
         <div class="nav-section-label">운영</div>
-        ${store.canApprove() ? h`
-          <a class="nav-item ${route.name === "admin" && route.param === "approvals" ? "is-active" : ""}" href="#/admin/approvals">
-            ${icon("userPlus")}<span class="nav-label">가입 · 인증 승인</span>
-            ${pending ? h`<span class="nav-count accent">${pending}</span>` : ""}
+        ${canAll ? h`
+          <a class="nav-item ${opsActive ? "is-active" : ""}" href="#/admin">
+            ${icon("settings")}<span class="nav-label">운영 관리</span>
+            ${opsCount ? h`<span class="nav-count accent">${opsCount}</span>` : ""}
           </a>` : ""}
-        ${store.canViewAll() ? h`
-          <a class="nav-item ${route.name === "admin" && route.param === "members" ? "is-active" : ""}" href="#/admin/members">${icon("users")}<span class="nav-label">구성원 관리</span></a>` : ""}
-        ${S.votes && S.votes.isManager() ? h`
+        ${votesOn ? h`
           <a class="nav-item ${route.name === "votes" ? "is-active" : ""}" href="#/votes">${icon("vote")}<span class="nav-label">학교 투표</span></a>` : ""}
-        ${store.canApprove() ? h`
-          <a class="nav-item ${route.name === "admin" && route.param === "years" ? "is-active" : ""}" href="#/admin/years">${icon("refresh")}<span class="nav-label">학년도 · 명렬표</span></a>` : ""}
-        <a class="nav-item ${route.name === "teacher" ? "is-active" : ""}" href="#/teacher">${icon("checkCircle")}<span class="nav-label">결재함</span></a>
-      </div>
+      </div>` : ""}
       <div class="nav-section">
         <a class="nav-item ${route.name === "me" ? "is-active" : ""}" href="#/me/council">${icon("user")}<span class="nav-label">내 정보</span></a>
         <a class="nav-item back-student" href="#/home">${icon("arrowLeft")}<span class="nav-label">학생 앱으로 돌아가기</span></a>
       </div>`;
   }
 
-  /* 선생님 사이드바 — 선생님 홈 · 승인/결재 · 아침선도 벌점 · 급식선도.
-     배지에는 “결재 대기 + 가입 신청”과 “벌점 대상” 수를 바로 보여 준다. */
+  /* ── 선생님 사이드바 (2026-12-14 단순화) ─────────────────
+     10개에서 다섯 줄로 줄였다. 아침선도와 급식선도는 「선도 벌점 관리」 한 화면으로 묶고,
+     명렬표·공지사항·학교 투표·아카이브는 「학교 현황」 하나로 접어 두었다.
+     배지: 승인·결재 = 가입 신청 + 결재 대기 서류, 선도 벌점 = 부여할 아침·급식 벌점. */
   function teacherSidebar() {
     const route = S.router.current();
-    /* 승인·결재 배지 — 신규 신청 + 재신청(관리자 콘솔 승인 대기 탭과 같은 수) */
     const pendingUsers = store.reviewQueueCount();
     const docWait = (S.teacher && S.teacher.docWaitCount ? S.teacher.docWaitCount() : { total: 0 }).total;
     const dueRows = store.morningPendingRecords().length;
-    const lunchRows = store.lunchList();
-    const lunchDue = lunchRows.filter((r) => Math.floor((r.count || 0) / 2) > 0).length;
+    const lunchDue = store.lunchList().filter((r) => Math.floor((r.count || 0) / 2) > 0).length;
     const unread = store.totalUnread();
-    const isLunch = route.name === "teacher-lunch";
-    const item = (id, label, ic, href, count, active) => h`
+    const onDuty = route.name === "teacher-morning" || route.name === "teacher-lunch";
+    const item = (label, ic, href, count, active) => h`
       <a class="nav-item ${active ? "is-active" : ""}" href="${href}" aria-current="${active ? "page" : "false"}">
         ${icon(ic)}<span class="nav-label">${label}</span>
         ${count ? h`<span class="nav-count accent">${count}</span>` : ""}
       </a>`;
+    const schoolItems = [
+      { label: "명렬표", icon: "users", href: "#/admin/roster", active: route.name === "admin" && route.param === "roster" },
+      { label: "가입 승인", icon: "userPlus", href: "#/admin/approvals", active: route.name === "admin" && route.param === "approvals", count: pendingUsers, accent: true },
+      { label: "공지사항", icon: "megaphone", href: "#/notices", active: route.name === "notices" },
+      { label: "학교 투표", icon: "vote", href: "#/votes", active: route.name === "votes" },
+      { label: "학생회 아카이브", icon: "archive", href: "#/archive", active: route.name === "archive" },
+    ];
     return h`
       <div class="nav-section">
         <div class="nav-section-label">선생님</div>
-        ${item("teacher-home", "선생님 홈", "home", "#/teacher-home", 0, route.name === "teacher-home")}
-        ${item("teacher", "승인 · 결재", "checkCircle", "#/teacher", pendingUsers + docWait, route.name === "teacher")}
-        ${item("teacher-morning", "아침선도 벌점", "sun", "#/teacher-morning", dueRows, route.name === "teacher-morning")}
-        ${item("teacher-lunch", "급식선도", "meal", "#/teacher-lunch", lunchDue, isLunch)}
-        ${item("messages", "메시지", "chat", "#/messages", unread, route.name === "messages")}
+        ${item("선생님 홈", "home", "#/teacher-home", 0, route.name === "teacher-home")}
+        ${item("승인 · 결재", "checkCircle", "#/teacher", pendingUsers + docWait, route.name === "teacher")}
+        ${item("선도 벌점 관리", "sun", "#/teacher-morning", dueRows + lunchDue, onDuty)}
+        ${item("메시지", "chat", "#/messages", unread, route.name === "messages")}
       </div>
       <div class="nav-section">
-        <div class="nav-section-label">학생 화면</div>
-        <a class="nav-item ${route.name === "admin" && route.param === "approvals" ? "is-active" : ""}" href="#/admin/approvals">${icon("userPlus")}<span class="nav-label">가입 승인</span>${pendingUsers ? h`<span class="nav-count accent">${pendingUsers}</span>` : ""}</a>
-        <a class="nav-item ${route.name === "notices" ? "is-active" : ""}" href="#/notices">${icon("megaphone")}<span class="nav-label">공지사항</span></a>
-        <a class="nav-item ${route.name === "votes" ? "is-active" : ""}" href="#/votes">${icon("vote")}<span class="nav-label">학교 투표</span></a>
-        <a class="nav-item ${route.name === "admin" && route.param === "years" ? "is-active" : ""}" href="#/admin/roster">${icon("users")}<span class="nav-label">명렬표</span></a>
-        <a class="nav-item ${route.name === "archive" ? "is-active" : ""}" href="#/archive">${icon("archive")}<span class="nav-label">아카이브</span></a>
+        <div class="nav-section-label">학교</div>
+        ${navFold({ key: "teacher-school", label: "학교 현황", ic: "school", items: schoolItems })}
+      </div>
+      <div class="nav-section">
+        <a class="nav-item ${route.name === "me" ? "is-active" : ""}" href="#/me">${icon("user")}<span class="nav-label">내 정보</span></a>
       </div>`;
   }
 
@@ -518,47 +562,42 @@
   function bottomNav() {
     const m = mode();
     const myDept = store.dept(store.me()?.deptId);
-    /* 선생님 탭: 선생님 홈 · 메시지 · 승인/결재 · 아침 벌점 · 급식선도 · 내 정보 */
+    const route = S.router.current();
+    /* 선생님 탭 (2026-12-14): 홈 · 결재·승인 · 선도 벌점 · 메시지 · 전체 — 다섯 칸.
+       아침 벌점과 급식선도는 「선도 벌점」 하나로 묶었다(같은 화면의 두 탭). */
     if (m === "teacher") {
       const dueRows = store.morningPendingRecords().length;
       const pendingUsers = store.reviewQueueCount();
       const docWait = (S.teacher && S.teacher.docWaitCount ? S.teacher.docWaitCount() : { total: 0 }).total;
-      const route = S.router.current();
       const lunchDue = store.lunchList().filter((r) => Math.floor((r.count || 0) / 2) > 0).length;
       const items = [
         { id: "teacher-home", label: "홈", icon: "home", href: "#/teacher-home" },
+        { id: "teacher", label: "결재·승인", icon: "checkCircle", href: "#/teacher", count: pendingUsers + docWait },
+        { id: "teacher-morning", label: "선도 벌점", icon: "sun", href: "#/teacher-morning", count: dueRows + lunchDue },
         { id: "messages", label: "메시지", icon: "chat", href: "#/messages", count: store.totalUnread() },
-        { id: "teacher", label: "승인·결재", icon: "checkCircle", href: "#/teacher", count: pendingUsers + docWait },
-        { id: "teacher-morning", label: "아침 벌점", icon: "sun", href: "#/teacher-morning", count: dueRows },
-        { id: "teacher-lunch", label: "급식선도", icon: "meal", href: "#/teacher-lunch", count: lunchDue },
-        { id: "me", label: "내 정보", icon: "user", href: "#/me" },
       ];
-      const activeId = route.name;
+      const activeId = route.name === "teacher-lunch" ? "teacher-morning" : route.name;
       return h`
         <nav class="bottom-nav" aria-label="하단 메뉴">
           <div class="bottom-nav-inner">
             ${items.map((i) => h`<a class="bnav-item ${activeId === i.id ? "is-active" : ""}" href="${i.href}" aria-current="${activeId === i.id ? "page" : "false"}">
               ${icon(i.icon)}<span>${i.label}</span>${i.count ? h`<span class="bnav-badge">${i.count > 99 ? "99+" : i.count}</span>` : ""}</a>`)}
+            <button type="button" class="bnav-item" data-action="open-drawer">
+              ${icon("menu")}<span>전체</span>
+            </button>
           </div>
         </nav>`;
     }
-    /* 학생회 탭: 홈 · 메시지 · 내 부서(가운데) · 승인(권한자만) · 전체(사이드바 열기).
-       2026-12-14에 5번째 칸을 「내 정보」에서 ffdd5b4 이전의 「전체」로 되돌렸다.
-       「내 정보」는 드로어(넓은 화면은 사이드바)의 맨 아래 「내 정보」에서 연다 —
-       계정 메뉴의 「프로필 보기」는 아직 처리 코드가 없어 그 길로는 열리지 않는다. */
+    /* 학생회 탭 (2026-12-14): 홈 · 내 부서 · 메시지 · 아카이브 · 전체 — 다섯 칸.
+       승인은 운영 관리 안으로 들어갔고, 「내 정보」는 드로어(넓은 화면은 사이드바) 맨 아래에서 연다. */
     const councilItems = [
       { id: "council", label: "홈", icon: "layers", href: "#/council" },
-      { id: "messages", label: "메시지", icon: "chat", href: "#/messages" },
       myDept
         ? { id: myDept.id, label: "내 부서", icon: myDept.icon, href: "#/dept/" + myDept.id }
         : { id: "_hub", label: "내 부서", icon: "building", href: "#/dept" },
+      { id: "messages", label: "메시지", icon: "chat", href: "#/messages" },
+      { id: "archive", label: "아카이브", icon: "archive", href: "#/archive" },
     ];
-    if (store.canApprove()) {
-      councilItems.push({ id: "admin", label: "승인", icon: "userPlus", href: "#/admin/approvals" });
-    } else {
-      /* 승인 권한이 없는 차장단은 네 번째 자리를 학생회 일정으로 채운다. */
-      councilItems.push({ id: "council-schedule", label: "일정", icon: "calendar", href: "#/council/schedule" });
-    }
     /* 학생 탭: 홈 · 학교생활 · 소통 · 학교소식 · 내 정보 (2026-12-13).
        앞의 네 칸 중 셋은 화면 위쪽 세그먼트로 급식/시간표/학사일정처럼 하위 기능을 오간다.
        예전 개별 주소(#/meals·#/community…)는 그대로 살아 있고, 그 주소로 들어와도
@@ -574,9 +613,10 @@
     const items = m === "council"
       ? councilItems
       : studentItems.map((g) => ({ id: g.id, label: g.label, icon: g.icon, href: g.href, count: g.count }));
-    /* 학생회 일정 화면에서는 4번째 탭(일정)이 켜지고 홈은 꺼진다. */
-    const onSchedule = S.router.current().name === "council" && S.router.current().param === "schedule";
-    const activeId = m === "council" ? (onSchedule ? "council-schedule" : S.shell.active) : studentActive;
+    /* 학생회 일정·급식선도는 학생회 홈의 화면이다 — 홈 칸이 켜진다(S.shell.active 가 council). */
+    const activeId = m === "council"
+      ? (S.shell.active === "admin" || S.shell.active === "teacher" ? "" : S.shell.active)
+      : studentActive;
     return h`
       <nav class="bottom-nav ${m === "student" ? "is-student" : ""}" aria-label="하단 메뉴">
         <div class="bottom-nav-inner">
@@ -742,6 +782,19 @@
     routeTitle,
     parentPath,
     isDocFocus,
+
+    /* 사이드바만 다시 그리기 — 접이식 메뉴(다른 부서 둘러보기 · 학교 현황)를 펼칠 때.
+       화면 본문은 그대로라 통째로 다시 그리면 오히려 스크롤·입력칸이 튄다. */
+    refreshSidebar() {
+      const el = document.querySelector(".sidebar");
+      if (!el) return;
+      const tmp = document.createElement("div");
+      tmp.innerHTML = sidebar();
+      const next = tmp.firstElementChild;
+      if (!next) return;
+      el.replaceWith(next);
+      paintDrawer();
+    },
 
     /* 서브 헤더 한 줄 — 본문 첫 머리(제목·액션)를 서브 헤더로 옮기고
        본문에 남는 중복 제목 줄은 지운다. 화면마다 머리 구조가 달라
