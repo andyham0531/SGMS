@@ -17995,19 +17995,6 @@
             </section>
             <div class="stack-16">
               <section class="card card-pad">
-                <div class="kicker">FAQ 분류</div>
-                <div class="chip-row mt-8">
-                  ${(function () {
-                    const byCat = {};
-                    all.forEach((f) => { const k = f.category || "기타"; byCat[k] = (byCat[k] || 0) + 1; });
-                    const list = Object.keys(byCat).sort((a, b) => byCat[b] - byCat[a]).slice(0, 6);
-                    return list.length
-                      ? list.map((k) => h`<span class="pill">${k} <b style="color:var(--brand-700)">${byCat[k]}</b></span>`)
-                      : h`<span class="faint" style="font-size:11.5px">아직 올린 FAQ가 없어요</span>`;
-                  })()}
-                </div>
-              </section>
-              <section class="card card-pad">
                 <div class="kicker">답변 원칙</div>
                 <ul class="rule-list mt-8">
                   <li>사실을 확인한 뒤 답변</li>
