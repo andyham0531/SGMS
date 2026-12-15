@@ -18549,10 +18549,10 @@
     return String(store.authorText(rep) || "").trim();
   }
 
-  /* 진짜 .xlsx 생성기 — 첨부한 공식 양식과 열 너비 · 행 높이 · 폰트 · 테두리 · 수식까지 동일 */
+  /* 진짜 .xlsx 생성기 — 담은 항목 수에 딱 맞춰 행 · 테두리 · 합계 행을 맞춘다. */
   function orderXlsx(rep) {
     const rows = rep.rows || [];
-    const slotCount = Math.max(10, rows.length);
+    const slotCount = Math.max(1, rows.length);
     const sumRow = 3 + slotCount;
     const defaultBuyer = buyerLabel(rep);
     const title = store.orderTitle(rep);
@@ -18695,7 +18695,7 @@
 
   function orderDoc(rep) {
     const rows = rep.rows || [];
-    const slotCount = Math.max(10, rows.length);
+    const slotCount = Math.max(1, rows.length);
     const defaultBuyer = buyerLabel(rep);
     const slots = Array.from({ length: slotCount }, (_, i) => rows[i] || null);
     return h`
