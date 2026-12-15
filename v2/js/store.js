@@ -640,6 +640,15 @@
       this.ensureBase();
       return state.channels.filter((c) => this.canSeeChannel(c));
     },
+    /* 선생님과의 1:1 대화만 — 「소통 → 선생님 메시지」가 보여 주는 목록(2026-12-16).
+       일반 학생은 이것이 전부이고, 학생회 임원은 워크스페이스 메시지와 따로 센다. */
+    teacherDms() {
+      return this.channelsForMe().filter((c) => c.type === "dm" && !!this.teacherOfDm(c));
+    },
+    /* 그 목록의 안 읽은 수 — 소통 탭·선생님 메시지 칸 배지가 이 값을 쓴다. */
+    teacherDmUnread() {
+      return this.teacherDms().reduce((n, c) => n + this.unread(c.id), 0);
+    },
     unread(channelId) {
       const list = state.messages[channelId] || [];
       const since = state.readAt?.[channelId] || 0;

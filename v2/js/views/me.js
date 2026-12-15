@@ -62,7 +62,10 @@
     const kind = me ? store.roleKind(me) : "";
     const canInstall = !(S.install && S.install.isStandalone && S.install.isStandalone());
     const alertsOn = store.messageAlerts();
-    const unread = me ? store.totalUnread() : 0;
+    /* 학생 화면의 안 읽은 메시지는 선생님과의 1:1 뿐이다 — 학생회 공간은 워크스페이스 메시지.
+       (머리끝 「메시지 N」 알약이 그 자리로 간다, 2026-12-16) */
+    const dmOnly = !teacher && !councilSpace;
+    const unread = me ? (dmOnly ? store.teacherDmUnread() : store.totalUnread()) : 0;
 
     /* ── 프로필 ─────────────────────────────────────────── */
     const hero = guest
@@ -225,7 +228,7 @@
             <h1 class="app-bar-title">내 정보</h1>
             <span class="app-bar-sub">${teacher ? "선생님 계정" : councilSpace ? "학생회 계정" : "내 계정과 알림 설정"}</span>
           </div>
-          ${unread ? h`<a class="pill-ghost" href="#/messages">${icon("chat")} 메시지 ${unread > 99 ? "99+" : unread}</a>` : ""}
+          ${unread ? h`<a class="pill-ghost" href="#/${dmOnly ? "teacher-dm" : "messages"}">${icon("chat")} 메시지 ${unread > 99 ? "99+" : unread}</a>` : ""}
         </div>
 
         ${hero}

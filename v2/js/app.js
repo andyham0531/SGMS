@@ -31,7 +31,7 @@
     home: "학생 홈", meals: "오늘의 급식", timetable: "시간표", calendar: "학사일정",
     umbrella: "우산 대여", ask: "인권 Ask", community: "커뮤니티", "my-record": "내 벌점", notices: "공지사항",
     "school-news": "학교 소식", votes: "학교 투표", me: "내 정보",
-    council: "학생회 워크스페이스", messages: "메시지", archive: "아카이브",
+    council: "학생회 워크스페이스", messages: "메시지", "teacher-dm": "선생님 메시지", archive: "아카이브",
     admin: "운영 관리", teacher: "결재함", guide: "서울미술고등학교+ 안내",
     "teacher-home": "선생님 홈", "teacher-morning": "선도 벌점 관리", "teacher-lunch": "급식선도",
     login: "로그인", welcome: "로그인", pending: "승인 대기",
@@ -178,6 +178,7 @@
       return S.views.council();
     }
     if (route.name === "messages") return S.views.messages(route.param);
+    if (route.name === "teacher-dm") return S.views.messages(route.param);
     if (route.name === "archive") return S.views.archive();
     if (route.name === "teacher-home") return S.views.teacherHome();
     if (route.name === "teacher-morning") return S.views.teacherMorning();
@@ -284,6 +285,39 @@
       }
     }
 
+    /* #/teacher-dm — 「소통 → 선생님 메시지」. 학생·학생회 임원이 같은 화면을 쓴다
+       (선생님과의 1:1 만. 학생회 워크스페이스 메시지 #/messages 와는 다른 화면, 2026-12-16).
+       선생님 계정은 자기 메시지함에서 보므로 이 주소로 오면 그쪽으로 돌려보낸다. */
+    if (route.name === "teacher-dm") {
+      if (!me || me.status !== "approved") {
+        if (S.db && S.db.settled === false) {
+          S.shell.render(h`<div class="card card-pad">${UI.empty("lock", "확인 중이에요", "로그인 상태를 확인하고 있어요. 잠시만 기다려 주세요.")}</div>`,
+            { active: route.name, tabScreen: false });
+          return;
+        }
+        if (me && me.status === "pending") { S.router.go("pending", { replace: true }); return; }
+        if (me) {
+          UI.toast("승인된 계정만 메시지를 쓸 수 있어요", "warn");
+          S.router.go("home", { replace: true });
+          return;
+        }
+        S.ui.nextRoute = route.raw;
+        S.router.go("login", { replace: true });
+        return;
+      }
+      if (store.isTeacher()) {
+        S.router.go("messages" + (route.param ? "/" + route.param : ""), { replace: true });
+        return;
+      }
+      /* 방을 고르지 않고 들어오면 대화 목록부터. */
+      S.ui.msgList = !route.param;
+      /* 볼 수 없는 방(학생회 방 · 다른 사람 대화) 주소는 목록으로 돌린다. */
+      if (route.param) {
+        const ch0 = store.channel(route.param);
+        if (ch0 && (!store.canSeeChannel(ch0) || !store.teacherOfDm(ch0))) S.router.go("teacher-dm", { replace: true });
+      }
+    }
+
     /* #/messages — 승인된 계정이면 누구나 연다(일반 학생은 선생님과의 1:1 만 보인다).
        방을 고르지 않고 들어오면 학생회 임원·선생님은 기본 방(「학생만 톡」·「전체 톡」)을,
        일반 학생은 대화 목록을 연다. 주소로 방을 콕 집어 들어온 경우는 그 방을 그대로 연다. */
@@ -305,7 +339,16 @@
         S.router.go("login", { replace: true });
         return;
       }
-      if (route.param) S.ui.msgList = false;
+      if (route.param) {
+        S.ui.msgList = false;
+        /* 학생회 임원이 선생님과의 1:1 주소(#/messages/<id> — 알림·푸시 링크)로 들어오면
+           소통 탭의 그 대화(#/teacher-dm/<id>)로 보낸다 — 두 화면이 섞이지 않게.
+           선생님 계정은 자기 메시지함 그대로이므로 돌리지 않는다. */
+        if (store.isCouncilMember() && !store.isTeacher() && store.teacherOfDm(store.channel(route.param))) {
+          S.router.go("teacher-dm/" + route.param, { replace: true });
+          return;
+        }
+      }
       else if (store.isRegularStudent()) S.ui.msgList = true;   /* 일반 학생 — 대화 목록에서 시작 */
       else if (!S.ui.msgList) {
         const ch = store.defaultChannel ? store.defaultChannel() : null;
@@ -315,7 +358,7 @@
       }
     }
     /* 메시지를 벗어나면 목록 상태는 풀어 둔다 — 다시 들어올 때는 메인방부터. */
-    if (!sameRoute && route.name !== "messages") S.ui.msgList = false;
+    if (!sameRoute && route.name !== "messages" && route.name !== "teacher-dm") S.ui.msgList = false;
 
     /* 재학생 전용 화면(우산·인권 Ask·커뮤니티)로 비로그인 상태에서 바로 들어왔으면
        로그인 뒤 이 화면으로 돌아오게 적어 둔다(학생회실 앞 QR → #/umbrella). */
@@ -388,7 +431,7 @@
       app.innerHTML = content;
     } else {
       document.body.classList.remove("auth-mode");
-      const active = route.name === "dept" ? (route.param || "") : route.name === "admin" ? "admin" : route.name;
+      const active = route.name === "dept" ? (route.param || "") : route.name === "admin" ? "admin" : route.name === "teacher-dm" ? "messages" : route.name;
       const tabScreen = tabScreenNow;
       S.shell.render(content, { active: route.name === "home" ? "home" : active, tabScreen, animate: !sameRoute });
       document.body.classList.toggle("subbar-mode", !tabScreen);
@@ -435,7 +478,7 @@
     if (!sameRoute) window.scrollTo({ top: 0, behavior: "auto" });
     else window.scrollTo({ top: scrollY, behavior: "auto" });
 
-    if (route.name === "messages") {
+    if (route.name === "messages" || route.name === "teacher-dm") {
       const body = U.byId("chatBody");
       if (body) body.scrollTop = body.scrollHeight;
     }
@@ -3578,7 +3621,7 @@
     const me = store.me();
     if (!me || payload.sender?.id === me.id) return;
     const route = S.router.parse();
-    const viewing = route.name === "messages" && route.param === payload.channel.id;
+    const viewing = (route.name === "messages" || route.name === "teacher-dm") && route.param === payload.channel.id;
     S.app.refresh();                      /* 배지·알림 개수 갱신 */
     if (viewing) {
       store.markRead(payload.channel.id);
@@ -3587,10 +3630,13 @@
     if (!store.messageAlerts() || store.isChannelMuted(payload.channel.id)) return;
     const title = payload.channel.type === "dm" ? `${payload.sender?.name || "새"} 님` : store.channelTitle(payload.channel);
     const text = `${payload.sender?.name || "학생회"}: ${store.messagePreview ? store.messagePreview(payload.message) : payload.message.text}`;
+    /* 선생님과의 1:1은 「소통 → 선생님 메시지」로, 나머지는 학생회 메시지방으로 연다. */
+    const openAt = payload.channel.type === "dm" && store.teacherOfDm(payload.channel) && !store.isTeacher()
+      ? "teacher-dm/" : "messages/";
     UI.alertBanner({
       title: `${title} 새 메시지`,
       body: text,
-      onClick: () => S.router.go("messages/" + payload.channel.id),
+      onClick: () => S.router.go(openAt + payload.channel.id),
     });
     if ("Notification" in window && Notification.permission === "granted") {
       try {
@@ -3640,7 +3686,7 @@
       const picked = Array.from(files || []).filter(Boolean);
       if (!picked.length) return { added: 0 };
       const route = S.router.parse();
-      const chId = route.name === "messages" ? (route.param || st.channelId) : "";
+      const chId = (route.name === "messages" || route.name === "teacher-dm") ? (route.param || st.channelId) : "";
       if (!chId) {
         UI.toast("메시지방을 먼저 열어 주세요", "warn");
         return { added: 0 };
@@ -3809,10 +3855,10 @@
   A.chat = (arg) => sendMessage(arg);
   /* 모바일 대화 화면 왼쪽 화살표 — 방 목록으로 돌아간다.
      #/messages 로만 가면 render()가 “기본 방”으로 되돌려 보내 화살표가 듣지 않던 문제를
-     목록 표시 상태(S.ui.msgList)로 구분해 고친다. */
+     목록 표시 상태(S.ui.msgList)로 구분해 고쳤다. 선생님 메시지(#/teacher-dm)는 그 주소로. */
   A["chat-back"] = () => {
     S.ui.msgList = true;
-    S.router.go("messages");
+    S.router.go(S.router.current().name === "teacher-dm" ? "teacher-dm" : "messages");
   };
   A["chat-info"] = (arg) => S.views.chatInfoModal(arg);
   /* 선생님 — 학생 1:1 메시지 받기 켜고 끄기 */
@@ -4005,9 +4051,10 @@
       danger: true,
       onConfirm() {
         const route = S.router.parse();
-        const wasOpen = route.name === "messages" && route.param === ch.id;
+        const base = route.name === "teacher-dm" ? "teacher-dm" : "messages";
+        const wasOpen = (route.name === "messages" || route.name === "teacher-dm") && route.param === ch.id;
         store.removeChannel(ch.id);
-        if (wasOpen) S.router.go("messages");
+        if (wasOpen) S.router.go(base);
         S.app.refresh();
         UI.toast(group ? "그룹방을 삭제했어요" : "대화를 삭제했어요");
       },
@@ -4060,17 +4107,23 @@
   A["chat-pick-dm"] = (arg) => {
     const other = store.user(arg);
     if (!other) return;
+    const route = S.router.parse();
+    /* 선생님 메시지 화면에서는 선생님하고만 대화를 연다 — 학생끼리·학생회 임원끼리는 열지 않는다. */
+    const dmOnly = store.isRegularStudent() || route.name === "teacher-dm";
+    if (dmOnly && other.role !== "teacher") return UI.toast("선생님과만 대화를 열 수 있어요", "warn");
     const had = store.dmWith(other.id);
     const ch = store.createDm(other.id);
     /* 학생끼리, 또는 받기를 끈 선생님과는 새 대화를 열지 않는다. */
     if (!ch) return UI.toast("이 사람과는 대화를 열 수 없어요", "warn");
     S.ui.chatNew = null;
     UI.closeAll();
-    S.router.go("messages/" + ch.id);
+    S.router.go((route.name === "teacher-dm" ? "teacher-dm/" : "messages/") + ch.id);
     S.app.refresh();
     UI.toast(had ? `${other.name} 님과의 대화로 이동했어요` : `${other.name} 님과의 1:1 대화를 열었어요`);
   };
   A["chat-create-group"] = () => {
+    const routeNow = S.router.parse();
+    if (store.isRegularStudent() || routeNow.name === "teacher-dm") return;   /* 선생님과의 1:1 뿐이다 */
     const st = S.ui.chatNew || {};
     const name = (U.byId("chatGroupName")?.value || st.name || "").trim();
     const picks = U.qsa('input[name="chatPick"]:checked').map((b) => b.value);
@@ -5512,7 +5565,7 @@
     const el = e.target;
     if (!el || el.id !== "msgInput" || !S.chatDraft) return;
     const route = S.router.parse();
-    if (route.name !== "messages") return;
+    if (route.name !== "messages" && route.name !== "teacher-dm") return;
     S.chatDraft.set(route.param || S.chatAttach.channelId(), el.value);
   });
 
@@ -5530,7 +5583,7 @@
     const t = e.target;
     const inComposer = t && (t.id === "msgInput" || (t.closest && t.closest(".composer")));
     if (!inComposer) return;
-    if (S.router.parse().name !== "messages") return;
+    if (!["messages", "teacher-dm"].includes(S.router.parse().name)) return;
     const dt = e.clipboardData || window.clipboardData;
     if (!dt) return;
     const files = [];

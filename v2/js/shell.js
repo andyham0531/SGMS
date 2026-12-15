@@ -17,7 +17,7 @@
     { id: "umbrella", label: "우산 대여", icon: "umbrella", href: "#/umbrella" },
     { id: "ask", label: "인권 Ask", icon: "heart", href: "#/ask" },
     { id: "community", label: "커뮤니티", icon: "chat", href: "#/community" },
-    { id: "messages", label: "선생님 메시지", icon: "send", href: "#/messages", show: () => !store.isCouncilMember() },
+    { id: "messages", label: "선생님 메시지", icon: "send", href: "#/teacher-dm", show: () => !store.isTeacher() },
     { id: "votes", label: "학교 투표", icon: "vote", href: "#/votes" },
     { id: "my-record", label: "내 벌점", icon: "file", href: "#/my-record" },
     { id: "notices", label: "공지사항", icon: "megaphone", href: "#/notices" },
@@ -39,8 +39,9 @@
     { id: "talk", label: "소통", icon: "chat", href: "#/community", tabs: [
       { id: "community", label: "커뮤니티", route: "community" },
       { id: "ask", label: "인권 Ask", route: "ask" },
-      /* 선생님과의 1:1 메시지 — 일반 학생만 (학생회 임원은 워크스페이스 메시지를 쓴다) */
-      { id: "messages", label: "선생님 메시지", route: "messages", show: () => !store.isCouncilMember() },
+      /* 선생님과의 1:1 메시지 — 학생·학생회 임원 모두 같은 칸을 쓴다. 학생회 워크스페이스
+         메시지(#/messages)와는 다른 화면(#/teacher-dm)이라 두 곳이 섞이지 않는다(2026-12-16). */
+      { id: "messages", label: "선생님 메시지", route: "teacher-dm", show: () => !store.isTeacher() },
     ] },
     { id: "news", label: "학교소식", icon: "megaphone", href: "#/notices", tabs: [
       { id: "notices", label: "공지사항", route: "notices" },
@@ -55,6 +56,9 @@
   STUDENT_GROUPS.forEach((g) => (g.tabs || []).forEach((t) => { GROUP_OF[t.route] = { group: g.id, tab: t.id }; }));
   GROUP_OF["school-news"] = { group: "news", tab: null };
   GROUP_OF["my-record"] = { group: "me", tab: null };
+  /* 일반 학생의 기존 주소(#/messages)도 「소통」 탭의 선생님 메시지 자리를 켜 둔다 —
+     예전 알림·푸시 링크로 들어와도 하단 탭·세그먼트가 같이 켜지게. */
+  GROUP_OF["messages"] = { group: "talk", tab: "messages" };
   const groupDef = (id) => STUDENT_GROUPS.find((g) => g.id === id) || null;
   const tabsOf = (g) => (g && g.tabs ? g.tabs : []);
 
@@ -174,7 +178,7 @@
         active: here.tab,
         tabs: tabsOf(g).filter((t) => !t.show || t.show()).map((t) => ({
           id: t.id, label: t.label, href: S.router.href(t.route),
-          count: t.route === "messages" ? store.totalUnread() : 0,
+          count: t.route === "teacher-dm" ? store.teacherDmUnread() : 0,
         })),
       };
     }
@@ -227,7 +231,7 @@
     notices: "공지사항", "school-news": "가정통신문 · 수상 소식", umbrella: "우산 대여", ask: "인권 Ask",
     community: "커뮤니티", "my-record": "내 벌점", archive: "아카이브", teacher: "결재함",
     votes: "학교 투표",
-    guide: "서울미술고등학교+ 안내", dept: "부서", admin: "운영 관리", council: "학생회", messages: "메시지",
+    guide: "서울미술고등학교+ 안내", dept: "부서", admin: "운영 관리", council: "학생회", messages: "메시지", "teacher-dm": "선생님 메시지",
     me: "내 정보",
     meals: "오늘의 급식", "teacher-home": "선생님 홈", "teacher-morning": "선도 벌점 관리", "teacher-lunch": "급식선도",
   };
@@ -245,8 +249,9 @@
     /* 홈 세 곳과 학생회 홈 — 브랜드 상단 바(.topbar). */
     if (r.name === "home") return true;
     if (r.name === "teacher-home") return true;
-    /* 일반 학생의 선생님 메시지 — 소통 묶음의 한 칸이라 같은 상단 바를 쓴다. */
-    if (r.name === "messages" && mode() === "student") return true;
+    /* 선생님 메시지 — 소통 묶음의 한 칸이라 같은 상단 바를 쓴다.
+       (학생회 임원이 여는 #/teacher-dm · 일반 학생의 기존 주소 #/messages) */
+    if ((r.name === "teacher-dm" || r.name === "messages") && mode() === "student") return true;
     /* 학생회 홈 · 학생회 일정 · 급식선도는 모두 학생회 홈의 화면이다 — 상단 바를 쓴다. */
     if (r.name === "council" && (!r.param || mode() === "council")) return true;
     /* 내 정보는 하단 탭으로 바로 들어오는 화면이라 「← 뒤로가기」를 두지 않는다. */
@@ -561,7 +566,7 @@
       home: "학생 홈", meals: "오늘의 급식", timetable: "내 시간표", calendar: "학사일정 · D-Day",
       umbrella: "우산 대여", ask: "인권 Ask", community: "커뮤니티", "my-record": "내 벌점", notices: "공지사항",
       votes: "학교 투표",
-      council: "학생회 워크스페이스", messages: "메시지", archive: "아카이브", admin: "관리자 콘솔", dept: "부서",
+      council: "학생회 워크스페이스", messages: "메시지", "teacher-dm": "선생님 메시지", archive: "아카이브", admin: "관리자 콘솔", dept: "부서",
       teacher: "결재함", guide: "서울미술고등학교+ 안내", login: "로그인 · 회원가입", pending: store.me()?.signupRole === "teacher" ? "선생님 가입 승인" : "재학생 인증", welcome: "로그인 · 회원가입",
       me: "내 정보",
       "teacher-home": "선생님 홈", "teacher-morning": "아침선도 벌점", "teacher-lunch": "급식선도",
@@ -750,12 +755,11 @@
     const studentActive = S.router.current().name === "home"
       ? "home"
       : here ? here.group : S.shell.active;
-    /* 소통 탭 — 커뮤니티·인권 Ask·선생님 메시지. 일반 학생에게는 안 읽은 메시지 수를
-       소통 탭에 달아 준다(선생님 답장이 왔는지 홈에서도 바로 보이게).
-       학생회 임원의 메시지는 워크스페이스 메시지라 이 탭의 수에서 빼 둔다. */
+    /* 소통 탭 — 커뮤니티·인권 Ask·선생님 메시지. 학생·학생회 임원 모두 선생님과의 1:1
+       안 읽은 수를 소통 탭에 단다(학생회 워크스페이스 메시지는 다른 자리라 빼 둔다). */
     const studentItems = STUDENT_GROUPS.map((g) => ({
       ...g,
-      count: g.id === "talk" && !store.isCouncilMember() ? store.totalUnread() : 0,
+      count: g.id === "talk" && !store.isTeacher() ? store.teacherDmUnread() : 0,
     }));
     const items = m === "council"
       ? councilItems
