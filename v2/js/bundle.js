@@ -3957,6 +3957,14 @@
     teacherDmUnread() {
       return this.teacherDms().reduce((n, c) => n + this.unread(c.id), 0);
     },
+    /* 학생회 워크스페이스 메시지(#/messages)의 안 읽은 수 — 선생님과의 1:1 은
+       「소통 → 선생님 메시지」에서 따로 세므로 여기서 뺀다(2026-12-16).
+       선생님 계정은 그런 구분이 없으므로 totalUnread() 를 쓴다. */
+    councilUnread() {
+      return this.channelsForMe()
+        .filter((c) => !(c.type === "dm" && this.teacherOfDm(c)))
+        .reduce((n, c) => n + this.unread(c.id), 0);
+    },
     unread(channelId) {
       const list = state.messages[channelId] || [];
       const since = state.readAt?.[channelId] || 0;
@@ -10785,7 +10793,8 @@
     const pending = store.canApprove() ? store.reviewQueueCount() : 0;
     const docs = canAll && S.teacher && S.teacher.docWaitCount ? S.teacher.docWaitCount().total : 0;
     const opsCount = pending + docs;
-    const unread = store.totalUnread();
+    /* 워크스페이스 「메시지」 배지 — 선생님과의 1:1 은 소통 탭에서 따로 센다. */
+    const unread = store.councilUnread();
     const myDept = store.deptOf(me);
     const opsActive = route.name === "admin" || route.name === "teacher";
     const deptActive = route.name === "dept" && !!myDept && route.param === myDept.id;
@@ -11116,7 +11125,7 @@
         <div class="bottom-nav-inner">
           ${items.map((i) => {
             const n = m === "council"
-              ? (i.id === "messages" ? store.totalUnread() : i.id === "admin" ? opsCount : 0)
+              ? (i.id === "messages" ? store.councilUnread() : i.id === "admin" ? opsCount : 0)
               : (i.count || 0);
             return h`<a class="bnav-item ${activeId === i.id ? "is-active" : ""}" href="${i.href}" aria-current="${activeId === i.id ? "page" : "false"}">
             ${icon(i.icon)}<span>${i.label}</span>${n ? h`<span class="bnav-badge">${n > 99 ? "99+" : n}</span>` : ""}</a>`;
@@ -15757,7 +15766,7 @@
       <aside class="chan-side">
         <div class="chan-head">
           <span class="chan-title">${dmOnly ? "선생님 메시지" : "메시지"}</span>
-          <span class="badge badge-neutral">${dmOnly ? store.teacherDmUnread() : store.totalUnread()} 안읽음</span>
+          <span class="badge badge-neutral">${dmOnly ? store.teacherDmUnread() : store.isTeacher() ? store.totalUnread() : store.councilUnread()} 안읽음</span>
         </div>
         <div class="chan-actions">
           <button type="button" class="btn btn-secondary btn-sm btn-block chan-new" data-action="chat-new">

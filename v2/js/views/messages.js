@@ -163,7 +163,7 @@
       <aside class="chan-side">
         <div class="chan-head">
           <span class="chan-title">${dmOnly ? "선생님 메시지" : "메시지"}</span>
-          <span class="badge badge-neutral">${dmOnly ? store.teacherDmUnread() : store.totalUnread()} 안읽음</span>
+          <span class="badge badge-neutral">${dmOnly ? store.teacherDmUnread() : store.isTeacher() ? store.totalUnread() : store.councilUnread()} 안읽음</span>
         </div>
         <div class="chan-actions">
           <button type="button" class="btn btn-secondary btn-sm btn-block chan-new" data-action="chat-new">

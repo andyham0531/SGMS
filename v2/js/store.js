@@ -649,6 +649,14 @@
     teacherDmUnread() {
       return this.teacherDms().reduce((n, c) => n + this.unread(c.id), 0);
     },
+    /* 학생회 워크스페이스 메시지(#/messages)의 안 읽은 수 — 선생님과의 1:1 은
+       「소통 → 선생님 메시지」에서 따로 세므로 여기서 뺀다(2026-12-16).
+       선생님 계정은 그런 구분이 없으므로 totalUnread() 를 쓴다. */
+    councilUnread() {
+      return this.channelsForMe()
+        .filter((c) => !(c.type === "dm" && this.teacherOfDm(c)))
+        .reduce((n, c) => n + this.unread(c.id), 0);
+    },
     unread(channelId) {
       const list = state.messages[channelId] || [];
       const since = state.readAt?.[channelId] || 0;

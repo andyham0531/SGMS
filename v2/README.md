@@ -197,7 +197,8 @@ python3 build.py --check   # 번들만 만들고 지문은 그대로
     넘긴다(`js/app.js` render 의 `#/messages` 분기).
   - 학생끼리 1:1 은 여전히 없다 — `#/teacher-dm` 에서 `chat-pick-dm` 은 선생님만 통과한다.
 - **배지** — 「소통」 탭·「선생님 메시지」 칸·내 정보의 「메시지 N」 알약은 `store.teacherDmUnread()`
-  (선생님 1:1 기준), 학생회 하단 「메시지」·사이드바는 `store.totalUnread()`(워크스페이스 기준).
+  (선생님 1:1 기준), 학생회 하단 「메시지」·사이드바는 `store.councilUnread()`
+  (워크스페이스 방들만 — 선생님 1:1 은 뺀 수). 상단 종 아이콘은 예전처럼 알림 + 전체 메시지 수.
 - **보안 규칙은 그대로다** — 학생회는 `isCouncil()` 로 `v2_channels`·`v2_messages` 전체 권한이 있고,
   선생님과의 1:1 방 만들기는 `teacherId`·참여자 2명 조건을 이미 통과한다. 콘솔 재게시 불필요.
 

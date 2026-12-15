@@ -454,7 +454,8 @@
     const pending = store.canApprove() ? store.reviewQueueCount() : 0;
     const docs = canAll && S.teacher && S.teacher.docWaitCount ? S.teacher.docWaitCount().total : 0;
     const opsCount = pending + docs;
-    const unread = store.totalUnread();
+    /* 워크스페이스 「메시지」 배지 — 선생님과의 1:1 은 소통 탭에서 따로 센다. */
+    const unread = store.councilUnread();
     const myDept = store.deptOf(me);
     const opsActive = route.name === "admin" || route.name === "teacher";
     const deptActive = route.name === "dept" && !!myDept && route.param === myDept.id;
@@ -785,7 +786,7 @@
         <div class="bottom-nav-inner">
           ${items.map((i) => {
             const n = m === "council"
-              ? (i.id === "messages" ? store.totalUnread() : i.id === "admin" ? opsCount : 0)
+              ? (i.id === "messages" ? store.councilUnread() : i.id === "admin" ? opsCount : 0)
               : (i.count || 0);
             return h`<a class="bnav-item ${activeId === i.id ? "is-active" : ""}" href="${i.href}" aria-current="${activeId === i.id ? "page" : "false"}">
             ${icon(i.icon)}<span>${i.label}</span>${n ? h`<span class="bnav-badge">${n > 99 ? "99+" : n}</span>` : ""}</a>`;
