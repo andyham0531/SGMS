@@ -103,57 +103,18 @@
   }
   S.proposalDocMarkup = docMarkup;
 
-  /* ── 워드(.docx) 파일 만들기 ─────────────────────────────
-     예전에는 HTML 한 덩어리를 application/msword · .doc 으로 저장했다. 그 파일은
-     카카오톡 모바일 뷰어와 아이패드·아이폰 파일 앱이 열지 못했다(2026-12-15 제보).
-     바깥 라이브러리 없이 OOXML(Word 2007+) 문서를 zip(무압축 store)으로 직접 만든다.
-     [Content_Types].xml · _rels/.rels · word/document.xml(+styles.xml) 만 있으면
-     워드 · 한글 · 카카오톡 · iOS 파일 앱 · 구글 문서가 모두 연다. */
+  /* ── 한글(.hwpx) 파일 만들기 ─────────────────────────────
+     선생님께 제출하는 한글 기획안 양식과 1:1 동일한 OWPML(.hwpx) 파일을
+     외부 라이브러리 없이 순수 JS + zipStore 로 생성한다.
+     각 항목을 독립된 표 셀(<hp:tc>)로 배치하고 긴 글은 글자 크기(charPr)를
+     자동으로 줄여 1장 안에 밀림 없이 들어간다. */
 
   const XML_HEAD = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\r\n';
-  const NS_W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"';
-  const DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+  const HWPX_MIME = "application/hwp+zip";
   const xmlEsc = (v) => String(v == null ? "" : v)
-    .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-  /* 한 칸의 글 — 줄바꿈은 <w:br/> 로 남겨 엔터가 사라지지 않게 한다. */
-  const wRuns = (text, { bold = false, size = 20, font = "굴림체" } = {}) => {
-    const rpr = `<w:rPr><w:rFonts w:ascii="${font}" w:eastAsia="${font}" w:hAnsi="${font}" w:cs="${font}"/>`
-      + (bold ? "<w:b/>" : "")
-      + `<w:sz w:val="${size}"/><w:szCs w:val="${size}"/></w:rPr>`;
-    return String(text == null ? "" : text).replace(/\r\n/g, "\n").split("\n")
-      .map((line, i) => `<w:r>${rpr}${i ? "<w:br/>" : ""}<w:t xml:space="preserve">${xmlEsc(line)}</w:t></w:r>`)
-      .join("");
-  };
-  const wPara = (runs, { jc = "", before = 0, after = 0, line = 260 } = {}) => {
-    const ppr = (jc ? `<w:jc w:val="${jc}"/>` : "")
-      + `<w:spacing w:before="${before}" w:after="${after}" w:line="${line}" w:lineRule="auto"/>`;
-    return `<w:p><w:pPr>${ppr}</w:pPr>${runs}</w:p>`;
-  };
-  const wCell = (text, { w = 2000, fill = "", bold = false, size = 20, jc = "", valign = "center", line = 260 } = {}) =>
-    "<w:tc><w:tcPr>"
-    + `<w:tcW w:w="${w}" w:type="dxa"/>`
-    + (fill ? `<w:shd w:val="clear" w:color="auto" w:fill="${fill}"/>` : "")
-    + `<w:vAlign w:val="${valign}"/></w:tcPr>`
-    + wPara(wRuns(text, { bold, size }), { jc, line })
-    + "</w:tc>";
-  const wRow = (cells, { minH = 0 } = {}) =>
-    "<w:tr>" + (minH ? `<w:trPr><w:trHeight w:val="${minH}" w:hRule="atLeast"/></w:trPr>` : "") + cells.join("") + "</w:tr>";
-  const wTable = (rows, { w, widths, jc = "", outerSz = 12, innerSz = 4, borderless = false } = {}) =>
-    "<w:tbl><w:tblPr>"
-    + `<w:tblW w:w="${w}" w:type="dxa"/>`
-    + (jc ? `<w:jc w:val="${jc}"/>` : "")
-    + "<w:tblBorders>"
-    + (borderless
-      ? ["top", "left", "bottom", "right", "insideH", "insideV"].map((s2) => `<w:${s2} w:val="none"/>`).join("")
-      : ["top", "left", "bottom", "right"].map((s2) => `<w:${s2} w:val="single" w:sz="${outerSz}" w:space="0" w:color="000000"/>`).join("")
-        + ["insideH", "insideV"].map((s2) => `<w:${s2} w:val="single" w:sz="${innerSz}" w:space="0" w:color="000000"/>`).join(""))
-    + "</w:tblBorders>"
-    + '<w:tblLayout w:type="fixed"/></w:tblPr>'
-    + `<w:tblGrid>${widths.map((x) => `<w:gridCol w:w="${x}"/>`).join("")}</w:tblGrid>`
-    + rows.join("")
-    + "</w:tbl>";
+    .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
-  /* zip(무압축 store) — 기획안 한 장은 20~40KB라 압축 없이도 충분하고 구현이 짧다. */
+  /* zip(무압축 store) — 기획안·예산안 한 장은 15~40KB라 압축 없이도 충분하다. */
   const CRC_TABLE = (() => {
     const t = new Uint32Array(256);
     for (let n = 0; n < 256; n += 1) {
@@ -204,98 +165,205 @@
   S.utf8 = utf8;
   S.xmlEsc = xmlEsc;
 
-  const CONTENT_TYPES = XML_HEAD
-    + '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
-    + '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
-    + '<Default Extension="xml" ContentType="application/xml"/>'
-    + '<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>'
-    + '<Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/>'
-    + "</Types>";
-  const ROOT_RELS = XML_HEAD
-    + '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
-    + '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>'
-    + "</Relationships>";
-  const DOC_RELS = XML_HEAD
-    + '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
-    + '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>'
-    + "</Relationships>";
-  const STYLES = XML_HEAD
-    + `<w:styles ${NS_W}>`
-    + "<w:docDefaults><w:rPrDefault><w:rPr>"
-    + '<w:rFonts w:ascii="굴림체" w:eastAsia="굴림체" w:hAnsi="굴림체" w:cs="굴림체"/>'
-    + '<w:sz w:val="20"/><w:szCs w:val="20"/></w:rPr></w:rPrDefault>'
-    + '<w:pPrDefault><w:pPr><w:spacing w:after="0" w:line="260" w:lineRule="auto"/></w:pPr></w:pPrDefault>'
-    + "</w:docDefaults>"
-    + '<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/></w:style>'
-    + "</w:styles>";
+  const HWPX_NS =
+    'xmlns:ha="http://www.hancom.co.kr/hwpml/2011/app" '
+    + 'xmlns:hp="http://www.hancom.co.kr/hwpml/2011/paragraph" '
+    + 'xmlns:hp10="http://www.hancom.co.kr/hwpml/2016/paragraph" '
+    + 'xmlns:hs="http://www.hancom.co.kr/hwpml/2011/section" '
+    + 'xmlns:hc="http://www.hancom.co.kr/hwpml/2011/core" '
+    + 'xmlns:hh="http://www.hancom.co.kr/hwpml/2011/head" '
+    + 'xmlns:hhs="http://www.hancom.co.kr/hwpml/2011/history" '
+    + 'xmlns:hm="http://www.hancom.co.kr/hwpml/2011/master-page" '
+    + 'xmlns:hpf="http://www.hancom.co.kr/schema/2011/hpf" '
+    + 'xmlns:dc="http://purl.org/dc/elements/1.1/" '
+    + 'xmlns:opf="http://www.idpf.org/2007/opf/" '
+    + 'xmlns:ooxmlchart="http://www.hancom.co.kr/hwpml/2016/ooxmlchart" '
+    + 'xmlns:hwpunitchar="http://www.hancom.co.kr/hwpml/2016/HwpUnitChar" '
+    + 'xmlns:epub="http://www.idpf.org/2007/ops" '
+    + 'xmlns:config="urn:oasis:names:tc:opendocument:xmlns:config:1.0"';
 
-  /* 칸 높이를 넘지 않도록 긴 글은 half-pt 단위로 자동 축소한다. */
-  function fitHalfPt(text, charsPerLine, maxLines, baseHalfPt = 20, minHalfPt = 14) {
-    const lines = String(text || "").split("\n").reduce((n, l) => n + Math.max(1, Math.ceil(l.length / charsPerLine)), 0);
-    if (lines <= maxLines) return baseHalfPt;
-    const scaled = Math.floor((baseHalfPt * maxLines) / lines);
-    return Math.max(minHalfPt, Math.min(baseHalfPt, scaled));
-  }
+  const HWPX_VERSION = XML_HEAD
+    + '<hv:HCFVersion xmlns:hv="http://www.hancom.co.kr/hwpml/2011/version" '
+    + 'tagetApplication="WORDPROCESSOR" major="5" minor="1" micro="0" buildNumber="1" os="1" xmlVersion="1.5" '
+    + 'application="Hancom Office Hangul" appVersion="11, 0, 0, 3524 WIN32LEWindows_8"/>';
+  const HWPX_SETTINGS = XML_HEAD
+    + '<ha:HWPApplicationSetting xmlns:ha="http://www.hancom.co.kr/hwpml/2011/app" xmlns:config="urn:oasis:names:tc:opendocument:xmlns:config:1.0">'
+    + '<ha:CaretPosition listIDRef="0" paraIDRef="0" pos="0"/></ha:HWPApplicationSetting>';
+  const HWPX_CONTAINER = XML_HEAD
+    + '<ocf:container xmlns:ocf="urn:oasis:names:tc:opendocument:xmlns:container" xmlns:hpf="http://www.hancom.co.kr/schema/2011/hpf">'
+    + '<ocf:rootfiles>'
+    + '<ocf:rootfile full-path="Contents/content.hpf" media-type="application/hwpml-package+xml"/>'
+    + '<ocf:rootfile full-path="Preview/PrvText.txt" media-type="text/plain"/>'
+    + '<ocf:rootfile full-path="META-INF/container.rdf" media-type="application/rdf+xml"/>'
+    + '</ocf:rootfiles></ocf:container>';
+  const HWPX_MANIFEST = XML_HEAD + '<odf:manifest xmlns:odf="urn:oasis:names:tc:opendocument:xmlns:manifest:1.0"/>';
+  const HWPX_RDF = XML_HEAD
+    + '<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">'
+    + '<rdf:Description rdf:about=""><ns0:hasPart xmlns:ns0="http://www.hancom.co.kr/hwpml/2016/meta/pkg#" rdf:resource="Contents/header.xml"/></rdf:Description>'
+    + '<rdf:Description rdf:about="Contents/header.xml"><rdf:type rdf:resource="http://www.hancom.co.kr/hwpml/2016/meta/pkg#HeaderFile"/></rdf:Description>'
+    + '<rdf:Description rdf:about=""><ns0:hasPart xmlns:ns0="http://www.hancom.co.kr/hwpml/2016/meta/pkg#" rdf:resource="Contents/section0.xml"/></rdf:Description>'
+    + '<rdf:Description rdf:about="Contents/section0.xml"><rdf:type rdf:resource="http://www.hancom.co.kr/hwpml/2016/meta/pkg#SectionFile"/></rdf:Description>'
+    + '<rdf:Description rdf:about=""><rdf:type rdf:resource="http://www.hancom.co.kr/hwpml/2016/meta/pkg#Document"/></rdf:Description>'
+    + '</rdf:RDF>';
+  const HWPX_HPF = XML_HEAD
+    + `<opf:package ${HWPX_NS} version="" unique-identifier="" id="">`
+    + '<opf:metadata><opf:title/><opf:language>ko</opf:language>'
+    + '<opf:meta name="creator" content="text">SGMS</opf:meta>'
+    + '<opf:meta name="CreatedDate" content="text"/><opf:meta name="ModifiedDate" content="text"/></opf:metadata>'
+    + '<opf:manifest>'
+    + '<opf:item id="header" href="Contents/header.xml" media-type="application/xml"/>'
+    + '<opf:item id="section0" href="Contents/section0.xml" media-type="application/xml"/>'
+    + '<opf:item id="settings" href="settings.xml" media-type="application/xml"/>'
+    + '</opf:manifest><opf:spine><opf:itemref idref="header" linear="yes"/><opf:itemref idref="section0" linear="yes"/></opf:spine></opf:package>';
 
-  /* A4 한 장 · 여백 18mm — 한글 기획안 양식과 1:1 동일(흰 바탕 · 검은 선 · 굴림체 · 독립 셀) */
-  function docxDocument(f) {
-    const LABEL_W = 1450;
-    const VALUE_W = 8450;
-    const th = (label) => wCell(label, { w: LABEL_W, jc: "center", size: 20 });
-    const td = (value, opts = {}) => wCell(value, Object.assign({ w: VALUE_W, size: 20 }, opts));
-    const meta = wTable([
-      wRow([wCell("담당부서", { w: 1150, jc: "center", size: 18 }), wCell(f.deptName, { w: 1950, size: 18 })], { minH: 340 }),
-      wRow([wCell("작성자", { w: 1150, jc: "center", size: 18 }), wCell(f.writer, { w: 1950, size: 18 })], { minH: 340 }),
-      wRow([wCell("담당교사", { w: 1150, jc: "center", size: 18 }), wCell(f.teacher, { w: 1950, size: 18 })], { minH: 340 }),
-    ], { w: 3100, widths: [1150, 1950], jc: "right", outerSz: 8, innerSz: 4 });
-    const header = `<w:tbl><w:tblPr><w:tblW w:w="9900" w:type="dxa"/><w:tblBorders>`
-      + ["top", "left", "bottom", "right", "insideH", "insideV"].map((s2) => `<w:${s2} w:val="none"/>`).join("")
-      + `</w:tblBorders><w:tblLayout w:type="fixed"/></w:tblPr><w:tblGrid><w:gridCol w:w="6600"/><w:gridCol w:w="3300"/></w:tblGrid>`
-      + `<w:tr><w:tc><w:tcPr><w:tcW w:w="6600" w:type="dxa"/><w:vAlign w:val="center"/></w:tcPr>`
-      + wPara(wRuns("프로젝트 기획안", { size: 44 }), { jc: "left", after: 60 })
-      + `</w:tc><w:tc><w:tcPr><w:tcW w:w="3300" w:type="dxa"/><w:vAlign w:val="top"/></w:tcPr>${meta}<w:p/></w:tc></w:tr></w:tbl>`;
-    const pSz = fitHalfPt(f.purpose, 34, 2, 20, 15);
-    const cSz = fitHalfPt(f.content, 38, 18, 20, 14);
-    const eSz = fitHalfPt(f.effect, 34, 2, 20, 15);
-    const rSz = fitHalfPt(f.requests, 34, 2, 20, 15);
-    const main = wTable([
-      wRow([th("행사명"), td(f.title, { size: fitHalfPt(f.title, 34, 1, 20, 16) })], { minH: 540 }),
-      wRow([th("일시"), td(f.period)], { minH: 540 }),
-      wRow([th("장소"), td(f.place)], { minH: 540 }),
-      wRow([th("시행목적"), td(f.purpose, { size: pSz, line: pSz < 18 ? 220 : 250 })], { minH: 760 }),
-      wRow([th("일정\n및\n내용"), td(f.content, { valign: "top", size: cSz, line: cSz < 18 ? 220 : 250 })], { minH: 5200 }),
-      wRow([th("기대효과"), td(f.effect, { size: eSz, line: eSz < 18 ? 220 : 250 })], { minH: 760 }),
-      wRow([th("제안 및\n요구사항"), td(f.requests, { size: rSz, line: rSz < 18 ? 220 : 250 })], { minH: 820 }),
-      wRow([th("작성일자"), td(f.written)], { minH: 540 }),
-    ], { w: LABEL_W + VALUE_W, widths: [LABEL_W, VALUE_W], outerSz: 12, innerSz: 4 });
+  function hwpxHeader() {
+    const fonts = ["HANGUL", "LATIN", "HANJA", "JAPANESE", "OTHER", "SYMBOL", "USER"]
+      .map((l) => `<hh:fontface lang="${l}" fontCnt="1"><hh:font id="0" face="굴림체" type="TTF" isEmbedded="0"/></hh:fontface>`).join("");
+    const charPr = (id, height) =>
+      `<hh:charPr id="${id}" height="${height}" textColor="#000000" shadeColor="none" useFontSpace="0" useKerning="0" symMark="NONE" borderFillIDRef="1">`
+      + '<hh:fontRef hangul="0" latin="0" hanja="0" japanese="0" other="0" symbol="0" user="0"/>'
+      + '<hh:ratio hangul="100" latin="100" hanja="100" japanese="100" other="100" symbol="100" user="100"/>'
+      + '<hh:spacing hangul="0" latin="0" hanja="0" japanese="0" other="0" symbol="0" user="0"/>'
+      + '<hh:relSz hangul="100" latin="100" hanja="100" japanese="100" other="100" symbol="100" user="100"/>'
+      + '<hh:offset hangul="0" latin="0" hanja="0" japanese="0" other="0" symbol="0" user="0"/>'
+      + '<hh:underline type="NONE" shape="SOLID" color="#000000"/><hh:strikeout shape="NONE" color="#000000"/>'
+      + '<hh:outline type="NONE"/><hh:shadow type="NONE" color="#000000" offsetX="0" offsetY="0"/></hh:charPr>';
+    const paraPr = (id, align, linePct = 145) =>
+      `<hh:paraPr id="${id}" tabPrIDRef="0" condense="0" fontLineHeight="0" snapToGrid="1" suppressLineNumbers="0" checked="0">`
+      + `<hh:align horizontal="${align}" vertical="BASELINE"/><hh:heading type="NONE" idRef="0" level="0"/>`
+      + '<hh:breakSetting breakLatinWord="KEEP_WORD" breakNonLatinWord="KEEP_WORD" widowOrphan="0" keepWithNext="0" keepLines="0" pageBreakBefore="0" lineWrap="BREAK"/>'
+      + '<hh:autoSpacing eAsianEng="0" eAsianNum="0"/>'
+      + `<hh:margin><hc:intent value="0" unit="HWPUNIT"/><hc:left value="0" unit="HWPUNIT"/><hc:right value="0" unit="HWPUNIT"/><hc:prev value="0" unit="HWPUNIT"/><hc:next value="0" unit="HWPUNIT"/></hh:margin>`
+      + `<hh:lineSpacing type="PERCENT" value="${linePct}" unit="HWPUNIT"/>`
+      + '<hh:border borderFillIDRef="1" offsetLeft="0" offsetRight="0" offsetTop="0" offsetBottom="0" connect="0" ignoreMargin="0"/></hh:paraPr>';
     return XML_HEAD
-      + `<w:document ${NS_W}><w:body>`
-      + header
-      + wPara(wRuns("", { size: 10 }), { after: 60 })
-      + main
-      + wPara(wRuns(f.foot, { size: 22 }), { jc: "center", before: 220 })
-      + '<w:sectPr><w:pgSz w:w="11906" w:h="16838"/>'
-      + '<w:pgMar w:top="1020" w:right="1000" w:bottom="960" w:left="1000" w:header="720" w:footer="720" w:gutter="0"/>'
-      + "</w:sectPr></w:body></w:document>";
+      + `<hh:head ${HWPX_NS} version="1.2" secCnt="1"><hh:beginNum page="1" footnote="1" endnote="1" pic="1" tbl="1" equation="1"/><hh:refList>`
+      + `<hh:fontfaces itemCnt="7">${fonts}</hh:fontfaces>`
+      + '<hh:borderFills itemCnt="2">'
+      + '<hh:borderFill id="1" threeD="0" shadow="0" centerLine="NONE" breakCellSeparateLine="0"><hh:slash type="NONE" Crooked="0" isCounter="0"/><hh:backSlash type="NONE" Crooked="0" isCounter="0"/><hh:leftBorder type="NONE" width="0.1 mm" color="#000000"/><hh:rightBorder type="NONE" width="0.1 mm" color="#000000"/><hh:topBorder type="NONE" width="0.1 mm" color="#000000"/><hh:bottomBorder type="NONE" width="0.1 mm" color="#000000"/></hh:borderFill>'
+      + '<hh:borderFill id="2" threeD="0" shadow="0" centerLine="NONE" breakCellSeparateLine="0"><hh:slash type="NONE" Crooked="0" isCounter="0"/><hh:backSlash type="NONE" Crooked="0" isCounter="0"/><hh:leftBorder type="SOLID" width="0.15 mm" color="#000000"/><hh:rightBorder type="SOLID" width="0.15 mm" color="#000000"/><hh:topBorder type="SOLID" width="0.15 mm" color="#000000"/><hh:bottomBorder type="SOLID" width="0.15 mm" color="#000000"/></hh:borderFill>'
+      + '</hh:borderFills>'
+      + `<hh:charProperties itemCnt="6">${charPr(0, 1000)}${charPr(1, 2200)}${charPr(2, 900)}${charPr(3, 800)}${charPr(4, 700)}${charPr(5, 1100)}</hh:charProperties>`
+      + `<hh:paraProperties itemCnt="4">${paraPr(0, "LEFT", 145)}${paraPr(1, "CENTER", 145)}${paraPr(2, "LEFT", 125)}${paraPr(3, "RIGHT", 145)}</hh:paraProperties>`
+      + '<hh:styles itemCnt="1"><hh:style id="0" type="PARA" name="바탕글" engName="Normal" paraPrIDRef="0" charPrIDRef="0" nextStyleIDRef="0" langID="1042" lockForm="0"/></hh:styles>'
+      + '</hh:refList><hh:compatibleDocument targetProgram="HWP201X"><hh:layoutCompatibility/></hh:compatibleDocument>'
+      + '<hh:docOption><hh:linkinfo path="" pageInherit="0" footnoteInherit="0"/></hh:docOption><hh:trackchageConfig flags="56"/></hh:head>';
   }
 
-  function proposalDocx(f) {
+  /* 글자 길이에 맞춰 HWPX charPrIDRef (0=10pt, 2=9pt, 3=8pt, 4=7pt) 선택 */
+  function fitCharPr(text, charsPerLine, maxLines) {
+    const lines = String(text || "").split("\n").reduce((n, l) => n + Math.max(1, Math.ceil(l.length / charsPerLine)), 0);
+    if (lines <= maxLines) return 0;
+    const ratio = maxLines / lines;
+    if (ratio >= 0.88) return 2;
+    if (ratio >= 0.76) return 3;
+    return 4;
+  }
+
+  function hwpxSection(f) {
+    let pid = 10;
+    const nextP = () => pid++;
+    const pXml = (text, { paraPr = 0, charPr = 0 } = {}) =>
+      String(text == null ? "" : text).replace(/\r\n/g, "\n").split("\n")
+        .map((line) => `<hp:p id="${nextP()}" paraPrIDRef="${paraPr}" styleIDRef="0" pageBreak="0" columnBreak="0" merged="0"><hp:run charPrIDRef="${charPr}"><hp:t>${xmlEsc(line)}</hp:t></hp:run></hp:p>`)
+        .join("");
+    const tcXml = (col, row, w, h2, innerXml, { bf = 2, valign = "CENTER", margin = "340,340,120,120" } = {}) => {
+      const [ml, mr, mt, mb] = margin.split(",");
+      return `<hp:tc name="" header="0" hasMargin="0" protect="0" editable="0" dirty="0" borderFillIDRef="${bf}">`
+        + `<hp:subList id="" textDirection="HORIZONTAL" lineWrap="BREAK" vertAlign="${valign}" linkListIDRef="0" linkListNextIDRef="0" textWidth="0" textHeight="0" hasTextRef="0" hasNumRef="0">${innerXml}</hp:subList>`
+        + `<hp:cellAddr colAddr="${col}" rowAddr="${row}"/><hp:cellSpan colSpan="1" rowSpan="1"/>`
+        + `<hp:cellSz width="${w}" height="${h2}"/><hp:cellMargin left="${ml}" right="${mr}" top="${mt}" bottom="${mb}"/></hp:tc>`;
+    };
+    const tblXml = (id, rowsArr, totalW, totalH, colCnt, rowCnt, { bf = 2, outM = 0 } = {}) =>
+      `<hp:tbl id="${id}" zOrder="0" numberingType="NONE" textWrap="TOP_AND_BOTTOM" textFlow="BOTH_SIDES" lock="0" dropcapstyle="None" pageBreak="CELL" repeatHeader="0" rowCnt="${rowCnt}" colCnt="${colCnt}" cellSpacing="0" borderFillIDRef="${bf}" noAdjust="1">`
+      + `<hp:sz width="${totalW}" widthRelTo="ABSOLUTE" height="${totalH}" heightRelTo="ABSOLUTE" protect="0"/>`
+      + '<hp:pos treatAsChar="1" affectLSpacing="0" flowWithText="1" allowOverlap="0" holdAnchorAndSO="0" vertRelTo="PARA" horzRelTo="PARA" vertAlign="TOP" horzAlign="LEFT" vertOffset="0" horzOffset="0"/>'
+      + `<hp:outMargin left="${outM}" right="${outM}" top="${outM}" bottom="${outM}"/>`
+      + '<hp:inMargin left="340" right="340" top="120" bottom="120"/>'
+      + rowsArr.map((r) => `<hp:tr>${r}</hp:tr>`).join("")
+      + '</hp:tbl>';
+
+    /* 우측 상단 3행 메타표 (담당부서/작성자/담당교사) */
+    const metaRows = [
+      ["담당부서", f.deptName],
+      ["작성자", f.writer],
+      ["담당교사", f.teacher],
+    ].map(([k, v], r) =>
+      tcXml(0, r, 4600, 1500, pXml(k, { paraPr: 1, charPr: 2 }), { margin: "200,200,80,80" })
+      + tcXml(1, r, 8600, 1500, pXml(v, { paraPr: 0, charPr: 2 }), { margin: "220,200,80,80" })
+    );
+    const metaTbl = tblXml(2, metaRows, 13200, 4500, 2, 3, { bf: 2 });
+
+    /* 상단 헤더 (좌: 프로젝트 기획안 / 우: 3행 메타표) */
+    const headRow =
+      tcXml(0, 0, 31300, 4600, pXml("프로젝트 기획안", { paraPr: 0, charPr: 1 }), { bf: 1, valign: "CENTER", margin: "0,200,0,0" })
+      + tcXml(1, 0, 13200, 4600, `<hp:p id="${nextP()}" paraPrIDRef="3" styleIDRef="0" pageBreak="0" columnBreak="0" merged="0"><hp:run charPrIDRef="0">${metaTbl}</hp:run></hp:p>`, { bf: 1, valign: "TOP", margin: "0,0,0,0" });
+    const headTbl = tblXml(1, [headRow], 44500, 4600, 2, 1, { bf: 1 });
+
+    /* 본문 8행 표 — 독립된 표 셀 + 길이에 따른 글자 크기 자동 축소 */
+    const LW = 6400;
+    const VW = 38100;
+    const pCp = fitCharPr(f.purpose, 34, 2);
+    const cCp = fitCharPr(f.content, 38, 17);
+    const eCp = fitCharPr(f.effect, 34, 2);
+    const rCp = fitCharPr(f.requests, 34, 2);
+    const mainSpecs = [
+      ["행사명", f.title, 2600, "CENTER", fitCharPr(f.title, 34, 1)],
+      ["일시", f.period, 2600, "CENTER", 0],
+      ["장소", f.place, 2600, "CENTER", 0],
+      ["시행목적", f.purpose, 3600, "CENTER", pCp],
+      ["일정\n및\n내용", f.content, 28500, "TOP", cCp],
+      ["기대효과", f.effect, 3600, "CENTER", eCp],
+      ["제안 및\n요구사항", f.requests, 3800, "CENTER", rCp],
+      ["작성일자", f.written, 2600, "CENTER", 0],
+    ];
+    const mainRows = mainSpecs.map(([label, val, rh, valign, cp], r) =>
+      tcXml(0, r, LW, rh, pXml(label, { paraPr: 1, charPr: 0 }), { valign: "CENTER" })
+      + tcXml(1, r, VW, rh, pXml(val, { paraPr: cp >= 2 ? 2 : 0, charPr: cp }), { valign })
+    );
+    const mainTbl = tblXml(3, mainRows, LW + VW, 49900, 2, 8, { bf: 2 });
+
+    const secPr = '<hp:secPr id="" textDirection="HORIZONTAL" spaceColumns="0" tabStop="8000" tabStopVal="4000" tabStopUnit="HWPUNIT" outlineShapeIDRef="0" memoShapeIDRef="0" textVerticalWidthHead="0" masterPageCnt="0">'
+      + '<hp:grid lineGrid="0" charGrid="0" wonggojiFormat="0"/><hp:startNum pageStartsOn="BOTH" page="0" pic="0" tbl="0" equation="0"/>'
+      + '<hp:visibility hideFirstHeader="0" hideFirstFooter="0" hideFirstMasterPage="0" border="SHOW_ALL" fill="SHOW_ALL" hideFirstPageNum="0" hideFirstEmptyLine="0" showLineNumber="0"/>'
+      + '<hp:lineNumberShape restartType="0" countBy="0" distance="0" startNumber="0"/>'
+      + '<hp:pagePr landscape="WIDELY" width="59528" height="84188" gutterType="LEFT_ONLY"><hp:margin header="2800" footer="2800" gutter="0" left="7514" right="7514" top="4800" bottom="3800"/></hp:pagePr>'
+      + '<hp:footNotePr><hp:autoNumFormat type="DIGIT" userChar="" prefixChar="" suffixChar=")" supscript="0"/><hp:noteLine length="0" type="NONE" width="0.1 mm" color="#000000"/><hp:noteSpacing betweenNotes="0" belowLine="0" aboveLine="0"/><hp:numbering type="CONTINUOUS" newNum="0"/><hp:placement place="EACH_COLUMN" beneathText="0"/></hp:footNotePr>'
+      + '<hp:endNotePr><hp:autoNumFormat type="DIGIT" userChar="" prefixChar="" suffixChar=")" supscript="0"/><hp:noteLine length="0" type="NONE" width="0.1 mm" color="#000000"/><hp:noteSpacing betweenNotes="0" belowLine="0" aboveLine="0"/><hp:numbering type="CONTINUOUS" newNum="0"/><hp:placement place="END_OF_DOCUMENT" beneathText="0"/></hp:endNotePr>'
+      + '<hp:pageBorderFill type="BOTH" borderFillIDRef="1" textBorder="CONTENT" headerInside="0" footerInside="0" fillArea="PAPER"><hp:offset left="1417" right="1417" top="1417" bottom="1417"/></hp:pageBorderFill>'
+      + '</hp:secPr><hp:ctrl><hp:colPr id="" type="NEWSPAPER" layout="LEFT" colCount="1" sameSz="1" sameGap="0"/></hp:ctrl>';
+
+    return XML_HEAD
+      + `<hs:sec ${HWPX_NS}>`
+      + `<hp:p id="0" paraPrIDRef="0" styleIDRef="0" pageBreak="0" columnBreak="0" merged="0"><hp:run charPrIDRef="0">${secPr}</hp:run><hp:run charPrIDRef="0">${headTbl}</hp:run></hp:p>`
+      + `<hp:p id="1" paraPrIDRef="0" styleIDRef="0" pageBreak="0" columnBreak="0" merged="0"><hp:run charPrIDRef="0">${mainTbl}</hp:run></hp:p>`
+      + pXml(f.foot, { paraPr: 1, charPr: 5 })
+      + '</hs:sec>';
+  }
+
+  function proposalHwpx(f) {
+    const prv = [f.title, f.period, f.place, f.purpose, f.content, f.foot].filter(Boolean).join("\n");
     return zipStore([
-      { name: "[Content_Types].xml", data: utf8(CONTENT_TYPES) },
-      { name: "_rels/.rels", data: utf8(ROOT_RELS) },
-      { name: "word/document.xml", data: utf8(docxDocument(f)) },
-      { name: "word/_rels/document.xml.rels", data: utf8(DOC_RELS) },
-      { name: "word/styles.xml", data: utf8(STYLES) },
+      { name: "mimetype", data: utf8("application/hwp+zip") },
+      { name: "version.xml", data: utf8(HWPX_VERSION) },
+      { name: "settings.xml", data: utf8(HWPX_SETTINGS) },
+      { name: "META-INF/container.xml", data: utf8(HWPX_CONTAINER) },
+      { name: "META-INF/manifest.xml", data: utf8(HWPX_MANIFEST) },
+      { name: "META-INF/container.rdf", data: utf8(HWPX_RDF) },
+      { name: "Contents/content.hpf", data: utf8(HWPX_HPF) },
+      { name: "Contents/header.xml", data: utf8(hwpxHeader()) },
+      { name: "Contents/section0.xml", data: utf8(hwpxSection(f)) },
+      { name: "Preview/PrvText.txt", data: utf8(prv) },
     ]);
   }
 
-  /* 문서 내려받기 — 진짜 .docx 파일, 이름은 「프로젝트명_기획안.docx」 */
+  /* 문서 내려받기 — 진짜 한글(.hwpx) 파일, 이름은 「프로젝트명_기획안.hwpx」 */
   S.exportProposalDoc = function (p) {
     if (!p) return;
     const f = docFields(p);
     const name = String(f.title || "프로젝트 기획안")
       .replace(/[\\/:*?"<>|]/g, "-").replace(/\s+/g, " ").trim() || "프로젝트 기획안";
-    S.downloadFile(`${name}_기획안.docx`, proposalDocx(f), DOCX_MIME);
+    S.downloadFile(`${name}_기획안.hwpx`, proposalHwpx(f), HWPX_MIME);
   };
 
   const STATUS_ORDER = { draft: 0, revision: 1, submitted: 2, approved: 3 };
@@ -433,7 +501,7 @@
             hint: p.status === "revision" && p.feedback.length
               ? h`<span class="doc-bar-hint">${icon("quote")}<span>${p.feedback[p.feedback.length - 1].text}</span></span>` : "",
             actions: h`
-              <button class="btn btn-secondary btn-sm" data-action="proposal-doc" data-arg="${p.id}">${icon("download")} 워드(.docx)</button>
+              <button class="btn btn-secondary btn-sm" data-action="proposal-doc" data-arg="${p.id}">${icon("download")} 한글(.hwpx)</button>
               <button class="btn btn-secondary btn-sm" data-action="proposal-print" data-arg="${p.id}">${icon("file")} 인쇄 / PDF</button>
               ${!locked && (p.status === "draft" || p.status === "revision")
                 ? h`<button class="btn btn-sm" data-action="proposal-submit" data-arg="${p.id}">${icon("send")} 선생님께 제출</button>`

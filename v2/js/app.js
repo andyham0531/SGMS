@@ -3419,12 +3419,12 @@
     UI.toast("인쇄 창에서 'PDF로 저장'을 고르면 파일로 받을 수 있어요");
     setTimeout(() => A["doc-print-run"](), 350);
   };
-  /* 기획안 문서(워드 .docx) 내려받기 — 승인 완료(잠금) 상태에서도 받을 수 있다. */
+  /* 기획안 문서(한글 .hwpx) 내려받기 — 승인 완료(잠금) 상태에서도 받을 수 있다. */
   A["proposal-doc"] = (arg) => {
     const p = store.proposal(arg);
     if (!p) return UI.toast("기획서를 찾을 수 없어요", "warn");
     S.exportProposalDoc(p);
-    UI.toast("기획안 문서(.docx)를 내려받았어요");
+    UI.toast("기획안 한글 파일(.hwpx)을 내려받았어요");
   };
   /* 문서 한 장 인쇄 — 결재함처럼 그 문서 화면이 아닌 곳에서도 같은 서식으로 인쇄한다.
      form 을 넘기면 저장 전 입력값도 반영한다(기획안 작성 화면의 인쇄 / PDF). */

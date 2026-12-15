@@ -2943,7 +2943,6 @@ button.dw-day:hover { border-color: var(--brand-300); background: var(--brand-50
   border: 1px solid var(--line);
   border-radius: 8px;
   box-shadow: var(--shadow-card);
-.pform {
   color: #000;
   font-family: "Gulim", "굴림", "굴림체", "Malgun Gothic", sans-serif;
 }
