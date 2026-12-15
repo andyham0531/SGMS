@@ -208,24 +208,61 @@
       </section>`;
   }
 
-  /* 내 부서 핵심 도구 — 부서 허브의 도구 중 앞의 네 개만 학생회 홈에 모은다.
-     타일은 아이콘 + 이름만 둔다(설명 줄 제거 — 2026-12-14 미니멀리즘). */
-  function deptToolsBlock(dept) {
-    const tools = ((S.deptTools || {})[dept.id] || []).slice(0, 4);
-    if (!tools.length) return "";
+  /* 급식선도 요약 — 학생회 홈 맨 위(2026-12-15 사용자 지시: 「급식선도 → 학교 투표 → 일정」 순서).
+     오늘 당번 조·학년·시간·조원만 두고, 카드를 누르면 급식선도 기록(#/council/lunch)으로 간다.
+     급식이 없는 날(주말·고사·방학)은 “오늘은 없어요” 한 줄과 다음 당번만 남긴다. */
+  function lunchDutyCard() {
+    const plan = S.duty && S.duty.todayPlan ? S.duty.todayPlan() : null;
+    if (!plan) return "";
+    const l = plan.lunch;
+    const names = (l.members || []).map((u) => u.name).filter(Boolean);
+    const next = plan.nextServing;
+    const nextLabel = next
+      ? `${Number(next.date.slice(5, 7))}/${Number(next.date.slice(8, 10))}(${WEEK[next.day.getDay()]}) ${next.pair}`
+      : "";
+    const pair = l.serving ? `오늘 ${l.pair || "당번"} · ${l.grade}학년` : "오늘은 급식선도가 없어요";
+    const meta = l.serving
+      ? `${l.start} – ${l.end} · ${names.length ? names.join(" · ") : "조원 미배정"}`
+      : nextLabel ? `다음 ${nextLabel}` : l.mealNote || "";
     return h`
-      <section class="ch-tools">
-        <div class="sec-head">
-          <h2>${dept.name} 도구</h2>
-          <a class="sec-link" href="#/dept/${dept.id}">부서 홈 ${icon("chevronRight")}</a>
+      <a class="card ch-duty-card" href="#/council/lunch">
+        <span class="chd-ic">${icon("meal")}</span>
+        <span class="chd-text">
+          <span class="chd-line"><b>급식선도</b><span class="chd-pair">${pair}</span></span>
+          ${meta ? h`<span class="chd-sub">${meta}</span>` : ""}
+        </span>
+        <span class="chd-go">기록</span>
+        ${icon("chevronRight")}
+      </a>`;
+  }
+
+  /* 다가오는 학생회 일정 — 오늘 이후 최대 3건을 날짜 · 제목 한 줄로만.
+     누르면 그 날짜의 일정 창이 열리고, 「전체 일정」은 위 세그먼트의 일정 화면(#/council/schedule)으로 간다.
+     일정이 없으면 “예정된 학생회 일정이 없어요” 한 줄만 남긴다(설명 문구 없음 — 미니멀리즘). */
+  function upcomingEventsCard() {
+    const todayKey = U.ymd(new Date());
+    const day = (e) => String(e.date).slice(0, 10);
+    const upcoming = store.councilEvents().filter((e) => day(e) >= todayKey).slice(0, 3);
+    return h`
+      <section class="card ch-events">
+        <div class="ch-ev-head">
+          <h2>다가오는 일정</h2>
+          <a class="sec-link" href="#/council/schedule">전체 일정 ${icon("chevronRight")}</a>
         </div>
-        <div class="tool-grid is-compact">
-          ${tools.map((t) => h`
-            <a class="tool-tile is-bare" href="#/dept/${dept.id}/${t.id}" data-dept="${dept.id}">
-              <span class="tool-ic">${icon(t.icon)}</span>
-              <span class="tool-label">${t.label}</span>
-            </a>`)}
-        </div>
+        ${upcoming.length
+          ? h`<div class="ch-ev-list">
+              ${upcoming.map((e) => {
+                const key = day(e);
+                const d = new Date(key + "T00:00:00");
+                const isToday = key === todayKey;
+                return h`
+                  <button class="ch-ev-row" data-action="cs-jump" data-arg="${key}">
+                    <span class="ch-ev-date ${isToday ? "is-today" : ""}">${isToday ? "오늘" : `${d.getMonth() + 1}/${d.getDate()} (${WEEK[d.getDay()]})`}</span>
+                    <span class="ch-ev-title">${e.title}</span>
+                  </button>`;
+              })}
+            </div>`
+          : h`<p class="ch-ev-empty">예정된 학생회 일정이 없어요</p>`}
       </section>`;
   }
 
@@ -247,18 +284,19 @@
     const isReadOnly = store.isReadOnly();
     const vote = S.votes && S.votes.isManager() ? voteLine() : "";
 
-    /* 홈 다이어트(2026-12-14) — “홈화면이 아직도 너무 복잡해”.
-       인사 배너는 학생 홈 배너와 같은 높이로 줄이고, 학생회 일정 3건 카드와
-       「오늘 내 할 일」 카드는 걷어냈다(일정은 위 세그먼트의 「전체 일정」 탭,
-       승인·결재 건수는 사이드바·하단 바 배지, 선도는 「급식선도」 탭과 내 부서 도구에 있다).
-       남는 것은 인사 → 내 부서 도구 타일 → (권한이 있으면) 투표 1줄, 셋뿐이다. */
+    /* 홈 구성(2026-12-15) — 「학생회 홈」과 하단 「내 부서」가 똑같이 부서 도구 타일만 보이던
+       중복(사용자: “학생홈과 내부서가 같은 내용인데”, “그냥 기능이 똑같다고”)을 없앴다.
+       부서 도구 타일은 내 부서(#/dept/…)에만 두고, 홈은 이 순서로만 채운다 —
+         ① 급식선도(오늘 당번 조·시간·기록)  ② (권한이 있으면) 학교 투표 1줄  ③ 다가오는 일정 3건.
+       승인·결재 건수는 사이드바·하단 바 배지가 맡는다. */
     return h`
       ${isReadOnly ? h`<div class="readonly-bar">${icon("lock")}<div>${st.meta.viewYear}학년도 기록을 읽기 전용으로 보고 있어요. 새 기록은 지금 학년도에서만 남길 수 있습니다.</div><button class="btn btn-secondary btn-sm" data-action="year-current">${st.meta.currentYear}학년도로</button></div>` : ""}
 
       <div class="stack-16 council-shared">
         ${councilHero({ me, dept: myDept, isReadOnly })}
-        ${myDept ? deptToolsBlock(myDept) : ""}
+        ${lunchDutyCard()}
         ${vote}
+        ${upcomingEventsCard()}
       </div>
     `;
   };

@@ -5343,6 +5343,10 @@ button.dw-day:hover { border-color: var(--brand-300); background: var(--brand-50
 /* 학생회 홈 — 공유 도구(일정·선도)만 한 기둥으로 (2026-12-07) */
 .council-shared { max-width: 940px; }
 @media (max-width: 1080px) { .council-shared { max-width: None; max-width: none; } }
+/* 2026-12-15 — 홈이 「태 — 인사 → 급식선도 → 투표 → 일정」 카드 더미가 되면서
+   인사 배너의 아래 여백(14px)이 겹쳐 첫 간격만 30px로 벌어졌다.
+   홈 안에서는 배너 여백을 0으로 두고 스택 간격(16px) 하나로 모두 같은 리듬을 쓴다. */
+.council-shared .ch-hero { margin-bottom: 0; }
 
 
 /* ============================================================
@@ -6632,6 +6636,62 @@ body.council-mode .cq-btn.is-vote .cq-go { color: #4d5798; }
 @media (max-width: 520px) {
   .ch-vote-line .cvl-text { flex-direction: column; align-items: flex-start; gap: 0; }
 }
+
+/* ============================================================
+   학생회 홈 — 급식선도 요약 카드 (2026-12-15)
+   홈 맨 위에 오늘 당번 조·시간·조원을 두 줄로만. 카드를 누르면
+   급식선도 기록(#/council/lunch)이 열린다. 아래 투표 1줄(.ch-vote-line)과
+   같은 리듬으로 그려 홈이 한 카드 더 늘어난 듯 보이지 않게 한다.
+   ============================================================ */
+.ch-duty-card {
+  display: flex; align-items: center; gap: 10px;
+  padding: 11px 14px; border-radius: 14px;
+  color: var(--ink); text-decoration: none;
+  transition: border-color .14s ease, background .14s ease;
+}
+.ch-duty-card:hover { border-color: var(--brand-300); }
+.ch-duty-card .chd-ic {
+  width: 30px; height: 30px; flex: none;
+  display: grid; place-items: center; border-radius: 9px;
+  background: var(--brand-100); color: var(--brand-700);
+}
+.ch-duty-card .chd-ic svg { width: 16px; height: 16px; }
+.ch-duty-card .chd-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.ch-duty-card .chd-line { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.ch-duty-card .chd-line b { flex: none; font-size: 13px; font-weight: 800; letter-spacing: -0.01em; color: var(--ink); }
+.ch-duty-card .chd-pair {
+  min-width: 0; font-size: 11.5px; font-weight: 700; color: var(--brand-700);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.ch-duty-card .chd-sub {
+  font-size: 11.5px; color: var(--gray-40);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.ch-duty-card .chd-go {
+  flex: none; font-size: 11px; font-weight: 700; color: var(--brand-700);
+  padding: 3px 9px; border-radius: 99px; background: var(--brand-50);
+}
+.ch-duty-card > svg { width: 15px; height: 15px; flex: none; color: var(--gray-35); }
+
+/* ============================================================
+   학생회 홈 — 다가오는 일정 (최대 3건 · 날짜 + 제목 한 줄)
+   ============================================================ */
+.ch-events { padding: 12px 14px 8px; border-radius: 16px; }
+.ch-ev-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.ch-ev-head h2 { font-size: 13px; font-weight: 800; letter-spacing: -0.01em; color: var(--ink); }
+.ch-ev-head .sec-link { flex: none; font-size: 11.5px; }
+.ch-ev-list { display: flex; flex-direction: column; }
+.ch-ev-row {
+  display: flex; align-items: center; gap: 10px; width: 100%;
+  padding: 9px 0; margin: 0; border: 0; border-top: 1px solid var(--line-soft);
+  background: none; font: inherit; color: inherit; text-align: left; cursor: pointer;
+}
+.ch-ev-row:first-child { border-top: 0; padding-top: 6px; }
+.ch-ev-row:hover .ch-ev-title { color: var(--brand-700); }
+.ch-ev-date { flex: none; width: 72px; font-size: 11.5px; font-weight: 700; color: var(--gray-40); font-variant-numeric: tabular-nums; }
+.ch-ev-date.is-today { color: var(--brand-700); }
+.ch-ev-title { min-width: 0; font-size: 13px; font-weight: 600; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ch-ev-empty { padding: 6px 0 8px; font-size: 12px; color: var(--gray-40); }
 
 /* 아래 두 카드 — 넓은 화면은 일정 + 투표, 좁은 화면은 한 줄씩 */
 .ch-cols {
