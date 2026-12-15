@@ -208,32 +208,40 @@
       </section>`;
   }
 
-  /* 급식선도 요약 — 학생회 홈 맨 위(2026-12-15 사용자 지시: 「급식선도 → 학교 투표 → 일정」 순서).
-     오늘 당번 조·학년·시간·조원만 두고, 카드를 누르면 급식선도 기록(#/council/lunch)으로 간다.
-     급식이 없는 날(주말·고사·방학)은 “오늘은 없어요” 한 줄과 다음 당번만 남긴다. */
+  /* 급식선도 바로가기 — 학생회 홈 맨 위(2026-12-15 사용자 지시: 「급식선도 → 학교 투표 → 일정」 순서).
+     오늘 당번(조·학년·시간·조원)을 한 줄로 얹고, 그 아래 가로 버튼 두 개로 바로 이동한다 —
+       · 급식선도 기록(#/council/lunch)
+       · 선도 근무표(#/dept/seondo/duty) — A~H조 편성과 아침선도 근무가 있는 화면
+     날짜를 넘기는 페이저는 두지 않는다(사용자 정정: “그 홈에 급식선도 버튼 만들어달라는 거야”).
+     오늘 급식이 없는 날(주말·고사·방학)은 가장 가까운 다음 당번 날을 “다음 …”으로 알려 준다. */
   function lunchDutyCard() {
-    const plan = S.duty && S.duty.todayPlan ? S.duty.todayPlan() : null;
-    if (!plan) return "";
+    if (!S.duty || !S.duty.todayPlan) return "";
+    const plan = S.duty.todayPlan();
     const l = plan.lunch;
+    const cfg = store.state.seondo.duty.lunch;
     const names = (l.members || []).map((u) => u.name).filter(Boolean);
     const next = plan.nextServing;
     const nextLabel = next
       ? `${Number(next.date.slice(5, 7))}/${Number(next.date.slice(8, 10))}(${WEEK[next.day.getDay()]}) ${next.pair}`
       : "";
-    const pair = l.serving ? `오늘 ${l.pair || "당번"} · ${l.grade}학년` : "오늘은 급식선도가 없어요";
-    const meta = l.serving
-      ? `${l.start} – ${l.end} · ${names.length ? names.join(" · ") : "조원 미배정"}`
+    const pair = l.serving ? `오늘 ${l.pair || "당번"} · ${l.grade}학년` : "오늘 당번 없음";
+    const sub = l.serving
+      ? `${cfg.start} – ${cfg.end} · ${names.length ? names.join(" · ") : "조원 미배정"}`
       : nextLabel ? `다음 ${nextLabel}` : l.mealNote || "";
     return h`
-      <a class="card ch-duty-card" href="#/council/lunch">
-        <span class="chd-ic">${icon("meal")}</span>
-        <span class="chd-text">
-          <span class="chd-line"><b>급식선도</b><span class="chd-pair">${pair}</span></span>
-          ${meta ? h`<span class="chd-sub">${meta}</span>` : ""}
-        </span>
-        <span class="chd-go">기록</span>
-        ${icon("chevronRight")}
-      </a>`;
+      <section class="card ch-duty-card" aria-label="급식선도 바로가기">
+        <div class="chd-info">
+          <span class="chd-ic">${icon("meal")}</span>
+          <span class="chd-text">
+            <span class="chd-line"><b>급식선도</b><span class="chd-pair ${l.serving ? "" : "is-off"}">${pair}</span></span>
+            ${sub ? h`<span class="chd-sub">${sub}</span>` : ""}
+          </span>
+        </div>
+        <div class="chd-acts">
+          <a class="btn btn-sm chd-btn" href="#/council/lunch">${icon("plus")} 기록하기</a>
+          <a class="btn btn-secondary btn-sm chd-btn" href="#/dept/seondo/duty">${icon("calendar")} 근무표</a>
+        </div>
+      </section>`;
   }
 
   /* 다가오는 학생회 일정 — 오늘 이후 최대 3건을 날짜 · 제목 한 줄로만.
