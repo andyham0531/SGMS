@@ -284,18 +284,29 @@
       }
     }
 
-    /* #/messages — 방을 고르지 않고 들어오면 기본 방(학생회 임원은 「학생만 톡」 · 선생님은 「전체 톡」)을 연다.
-       단, 대화 화면에서 방 목록으로 돌아온 경우(S.ui.msgList)에는 목록을 그대로 보여 준다.
-       주소로 방을 콕 집어 들어온 경우(#/messages/dept-planning)는 그 방을 그대로 연다. */
+    /* #/messages — 승인된 계정이면 누구나 연다(일반 학생은 선생님과의 1:1 만 보인다).
+       방을 고르지 않고 들어오면 학생회 임원·선생님은 기본 방(「학생만 톡」·「전체 톡」)을,
+       일반 학생은 대화 목록을 연다. 주소로 방을 콕 집어 들어온 경우는 그 방을 그대로 연다. */
     if (route.name === "messages") {
-      /* 메시지는 학생회 임원·선생님만 쓰는 화면이다. 승인된 일반 학생이 주소로 들어오면
-         빈 방을 보여 주지 않고 학생 홈으로 돌려보낸다(2026-12-14). */
-      if (me && me.status === "approved" && store.roleKind(me) === "student") {
-        UI.toast("메시지는 학생회 임원만 쓸 수 있어요", "warn");
-        S.router.go("home", { replace: true });
+      if (!me || me.status !== "approved") {
+        if (S.db && S.db.settled === false) {
+          S.shell.render(h`<div class="card card-pad">${UI.empty("lock", "확인 중이에요", "로그인 상태를 확인하고 있어요. 잠시만 기다려 주세요.")}</div>`,
+            { active: route.name, tabScreen: false });
+          return;
+        }
+        /* 승인 대기 — 심사 화면으로. 거부·기타는 홈으로 돌려보낸다. */
+        if (me && me.status === "pending") { S.router.go("pending", { replace: true }); return; }
+        if (me) {
+          UI.toast("승인된 계정만 메시지를 쓸 수 있어요", "warn");
+          S.router.go("home", { replace: true });
+          return;
+        }
+        S.ui.nextRoute = route.raw;
+        S.router.go("login", { replace: true });
         return;
       }
       if (route.param) S.ui.msgList = false;
+      else if (store.isRegularStudent()) S.ui.msgList = true;   /* 일반 학생 — 대화 목록에서 시작 */
       else if (!S.ui.msgList) {
         const ch = store.defaultChannel ? store.defaultChannel() : null;
         const fallback = store.isTeacher && store.isTeacher() ? "general" : "students";
@@ -318,8 +329,9 @@
       return;
     }
 
-    /* 학생회 전용 화면 진입: 로그인 + 승인 + 학생회 소속 필요 */
-    if (COUNCIL_ROUTES.includes(route.name) && (!me || me.status !== "approved" || !store.isCouncilMember())) {
+    /* 학생회 전용 화면 진입: 로그인 + 승인 + 학생회 소속 필요
+       (메시지는 일반 학생도 쓰는 화면이라 위에서 따로 막았다) */
+    if (COUNCIL_ROUTES.includes(route.name) && route.name !== "messages" && (!me || me.status !== "approved" || !store.isCouncilMember())) {
       /* 앱을 켠 직후(인증 상태 확인 전)에는 로그인으로 밀어내지 않고 잠깐 기다린다. */
       if ((!me || me.status !== "approved") && S.db && S.db.settled === false) {
         S.shell.render(h`<div class="card card-pad">${UI.empty("lock", "확인 중이에요", "로그인 상태를 확인하고 있어요. 잠시만 기다려 주세요.")}</div>`,
@@ -392,8 +404,11 @@
       : route.name === "council" && !route.param ? "council" : "";
     /* 학생회 공간에서는 워크스페이스 테마(소프트 딥 인디고).
        선생님은 학생회 공간의 화면을 열어도 밝은 선생님 톤을 유지한다
-       (선생님 홈 · 아침선도 · 급식선도와 같은 흰 배경). */
-    document.body.classList.toggle("council-mode", (COUNCIL_ROUTES.includes(route.name) || (route.name === "me" && route.param === "council")) && !store.isTeacher());
+       (선생님 홈 · 아침선도 · 급식선도와 같은 흰 배경).
+       메시지도 일반 학생에게는 학생 화면 톤 그대로다(선생님과의 1:1 만 보인다). */
+    document.body.classList.toggle("council-mode",
+      ((COUNCIL_ROUTES.includes(route.name) && (route.name !== "messages" || store.isCouncilMember()))
+        || (route.name === "me" && route.param === "council")) && !store.isTeacher());
     /* 학생회 공간인지에 따라 화면 테마를 다시 맞춘다(상태바 색 포함) —
        학생회는 고유의 남색 화면을 쓰고, 학생 공간으로 돌아오면 저장된 테마로. */
     if (S.theme) S.theme.apply();
@@ -3800,6 +3815,12 @@
     S.router.go("messages");
   };
   A["chat-info"] = (arg) => S.views.chatInfoModal(arg);
+  /* 선생님 — 학생 1:1 메시지 받기 켜고 끄기 */
+  A["chat-student-dm"] = () => {
+    const on = store.setStudentDmAccept(store.me()?.studentDmOff === true);
+    S.app.refresh();
+    UI.toast(on ? "학생 메시지를 받아요" : "학생 메시지를 받지 않아요");
+  };
   /* 방별 알림 끄기/켜기 · 브라우저 알림 허용 */
   A["chat-mute"] = (arg) => {
     const on = store.toggleChannelMute(arg);
@@ -4041,7 +4062,8 @@
     if (!other) return;
     const had = store.dmWith(other.id);
     const ch = store.createDm(other.id);
-    if (!ch) return;
+    /* 학생끼리, 또는 받기를 끈 선생님과는 새 대화를 열지 않는다. */
+    if (!ch) return UI.toast("이 사람과는 대화를 열 수 없어요", "warn");
     S.ui.chatNew = null;
     UI.closeAll();
     S.router.go("messages/" + ch.id);

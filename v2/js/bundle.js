@@ -98,7 +98,9 @@
     { k: "posterFeedback", p: ["arts", "feedback"], col: "v2_poster_feedback", kind: "list", need: "signed" },
 
     /* 학생회 데이터 */
-    { k: "messages", p: ["messages"], col: "v2_messages", kind: "msgs", need: "council" },
+    /* 1:1 메시지 — 학생회·선생님은 컬렉션 전체를, 일반 학생은 자기 대화(participants)만
+       읽고 쓴다(byParticipant, 2026-12-16). 보안 규칙도 같은 기준이다. */
+    { k: "messages", p: ["messages"], col: "v2_messages", kind: "msgs", need: "approved", byParticipant: true },
     { k: "proposals", p: ["planning", "proposals"], col: "v2_proposals", kind: "list", need: "council" },
     { k: "budgets", p: ["budget", "orderReports"], col: "v2_budgets", kind: "list", need: "council" },
     { k: "minutes", p: ["minutes"], col: "v2_minutes", kind: "list", need: "council" },
@@ -321,6 +323,16 @@
   function colRef(e) {
     return FB.api.collection(FB.fs, e.col);
   }
+  /* 컬렉션 읽기 대상 — 일반 학생의 1:1 메시지는 자기 대화 것만 읽는다.
+     (학생회 임원·선생님은 지금처럼 컬렉션 전체 · 보안 규칙도 같은 조건이다) */
+  function readTarget(e) {
+    const base = colRef(e);
+    if (!e.byParticipant) return base;
+    const v = viewer();
+    if (isCouncil(v)) return base;
+    if (!v.uid) return null;
+    return FB.api.query(base, FB.api.where("participants", "array-contains", v.uid));
+  }
   function idOf(e, item) {
     if (e.idOf) return e.idOf(item);
     if (item && item.id != null) return String(item.id);
@@ -383,7 +395,9 @@
         }
         return;
       }
-      const snap = await FB.api.getDocs(colRef(e));
+      const target = readTarget(e);
+      if (!target) return;
+      const snap = await FB.api.getDocs(target);
       const v = snapshotValue(e, snap.docs);
       applyEntryValue(e, v);
       mirror[e.k] = cstr(v);
@@ -395,6 +409,8 @@
 
   function subscribeEntry(e) {
     if (!canRead(e)) return;
+    const target = readTarget(e);
+    if (!target) return;
     const onNext = (snap) => {
       let v;
       if (e.kind === "doc" || e.kind === "profile") {
@@ -415,7 +431,7 @@
     const onErr = (err) => noteDenied(e, err);
     const unsub = (e.kind === "doc" || e.kind === "profile")
       ? FB.api.onSnapshot(e.kind === "profile" ? FB.api.doc(FB.fs, e.col, user.uid) : docRef(e), onNext, onErr)
-      : FB.api.onSnapshot(colRef(e), onNext, onErr);
+      : FB.api.onSnapshot(target, onNext, onErr);
     unsubs.push(unsub);
   }
 
@@ -3909,13 +3925,17 @@
     /* 채널이 보이는 범위 — 전체는 모두, 부서 채널은 내 소속 부서만(선생님은 전체),
        1:1·프로젝트 그룹방은 참여자만. 다른 부서 채널은 목록에도 열리지 않는다.
        학생만 있는 방(studentsOnly)은 선생님에게 보이지 않는다.
-       일반 학생은 메시지를 아예 쓰지 않는다 — 학생회 임원·선생님 전용 화면이다.
+       일반 학생은 학생회 방(전체·부서·그룹)을 볼 수 없고, 선생님과의 1:1 대화만 본다.
        (승인된 일반 학생까지 방 목록·참여 인원에 섮히던 문제를 막는 방어선, 2026-12-14) */
     canSeeChannel(channel) {
       const c = channel;
       const me = this.me();
       if (!c || !me) return false;
-      if (this.roleKind(me) === "student") return false;
+      /* 일반 학생 — 선생님과의 1:1 대화만 (2026-12-16) */
+      if (this.roleKind(me) === "student") {
+        if (c.type !== "dm" || !this.participants(c).includes(me.id)) return false;
+        return !!this.teacherOfDm(c);
+      }
       if (c.type === "all") return c.studentsOnly ? me.role !== "teacher" : true;
       if (c.type === "dept") {
         if (me.role === "teacher") return true;
@@ -5886,6 +5906,9 @@
       if (target && !this.canSeeChannel(target)) return null;
       const msg = { id: U.uid("m"), userId: me.id, text: body, at: new Date().toISOString() };
       if (list.length) msg.attach = list;
+      /* 1:1 대화 메시지에는 두 사람의 uid를 함께 남긴다 — 일반 학생은 보안 규칙상
+         이 값으로 자기 대화만 읽고 쓸 수 있다(2026-12-16). */
+      if (target && target.type === "dm") msg.participants = this.participants(target).filter(Boolean).slice(0, 2);
       (state.messages[channelId] = state.messages[channelId] || []).push(msg);
       state.readAt[channelId] = Date.now() + 1000;
       this.save();
@@ -5919,9 +5942,12 @@
       state.readAt[channelId] = Date.now() + 1000;
       this.save();
     },
-    /* 기본 채널(전체·부서)은 실수로 지워지지 않도록 삭제 대상에서 뺀다. */
+    /* 기본 채널(전체·부서)은 실수로 지워지지 않도록 삭제 대상에서 뺀다.
+       선생님과의 1:1 은 선생님 목록에서도 함께 사라지므로 일반 학생은 지우지 않는다. */
     canDeleteChannel(channel) {
-      return !!channel && (channel.type === "dm" || channel.type === "group");
+      if (!channel || (channel.type !== "dm" && channel.type !== "group")) return false;
+      if (channel.type === "dm" && this.roleKind(this.me()) === "student") return false;
+      return true;
     },
     /* 1:1·프로젝트 그룹방 삭제 — 방과 메시지, 읽음 위치를 함께 지운다. */
     removeChannel(channelId) {
@@ -5987,9 +6013,37 @@
     },
 
     /* ── 새 대화 (1:1 · 프로젝트 그룹) ─────────────────── */
-    /* 메시지를 쓸 수 있는 사람 — 승인된 학생회 임원과 선생님 */
+    /* 메시지를 쓸 수 있는 사람 — 승인된 재학생과 선생님.
+       일반 학생은 선생님과의 1:1 대화만 열 수 있다(학생끼리 대화는 없다). */
     canChat() {
-      return this.isCouncilMember() || this.isTeacher();
+      return this.isCouncilMember() || this.isTeacher() || this.isRegularStudent();
+    },
+    /* 일반 학생 계정 — 학생회 소속도 선생님도 아닌 승인된 재학생 */
+    isRegularStudent(user) {
+      const u = user || this.me();
+      return !!u && u.status === "approved" && this.roleKind(u) === "student";
+    },
+    /* 1:1 대화의 참여자 중 선생님 — 일반 학생이 열 수 있는 유일한 대화다.
+       보는 사람이 아니라 방 자체를 보므로 양쪽에서 같은 답이 나온다. */
+    teacherOfDm(channel) {
+      if (!channel) return null;
+      const ids = this.participants(channel);
+      if (ids.length !== 2) return null;
+      return ids.map((id) => this.user(id)).find((u) => u && u.role === "teacher") || null;
+    },
+    /* 선생님이 학생 1:1 메시지 받기를 꺼 두었는가 — 기본은 받는다. */
+    acceptsStudentDm(user) {
+      const u = user || this.me();
+      return !!u && u.studentDmOff !== true;
+    },
+    /* 선생님 본인 설정 — 켜고 끄면 내 계정 문서에만 남는다. */
+    setStudentDmAccept(on) {
+      const me = this.me();
+      if (!me || me.role !== "teacher") return this.acceptsStudentDm();
+      const off = !on;
+      state.users = state.users.map((u) => (u.id === me.id ? Object.assign({}, u, { studentDmOff: off }) : u));
+      this.save();
+      return !!on;
     },
     participants(channel) {
       if (!channel) return [];
@@ -6023,9 +6077,13 @@
       if (channel.type === "dept") return this.usersInDept(channel.deptId);
       return this.participants(channel).map((id) => this.user(id)).filter(Boolean);
     },
-    /* 대화 상대 후보 — 학생회 임원·선생님(나 제외). 일반 학생은 들어가지 않는다. */
+    /* 대화 상대 후보 — 학생회 임원·선생님(나 제외). 일반 학생은 들어가지 않는다.
+       일반 학생이 대화를 열 수 있는 상대는 선생님뿐이다(학생끼리는 열 수 없다). */
     chatCandidates() {
       const me = this.me();
+      if (this.isRegularStudent()) {
+        return this.approvedUsers().filter((u) => u.id !== me?.id && u.role === "teacher");
+      }
       return this.approvedUsers().filter(
         (u) => u.id !== me?.id && this.roleKind(u) !== "student"
       );
@@ -6047,6 +6105,12 @@
       if (!me || !other || other.id === me.id) return null;
       const existing = this.dmWith(other.id);
       if (existing) return existing;
+      /* 일반 학생은 선생님과만 새 대화를 열 수 있다 — 학생끼리 1:1 은 만들지 않는다. */
+      if (this.roleKind(me) === "student") {
+        if (other.role !== "teacher") return null;
+        if (!this.acceptsStudentDm(other)) return null;
+      }
+      const teacher = [me, other].find((u) => u && u.role === "teacher");
       const ch = {
         id: "dm-" + U.uid("x").replace(/^x/, ""),
         name: other.name,
@@ -6056,6 +6120,8 @@
         createdBy: me.id,
         createdAt: new Date().toISOString(),
       };
+      /* 보안 규칙이 ‘학생 ↔ 선생님 방’인지 확인할 때 쓰는 값 */
+      if (teacher) ch.teacherId = teacher.id;
       state.channels.push(ch);
       state.messages[ch.id] = state.messages[ch.id] || [];
       this.save();
@@ -6065,6 +6131,8 @@
       const me = this.me();
       const title = String(name || "").trim();
       if (!me || !title) return null;
+      /* 일반 학생은 그룹방을 만들지 않는다 — 선생님과의 1:1 뿐이다. */
+      if (this.isRegularStudent()) return null;
       const ids = [...new Set([me.id, ...(memberIds || []).filter(Boolean)])];
       const ch = {
         id: "grp-" + U.uid("x").replace(/^x/, ""),
@@ -8110,11 +8178,13 @@
     }
   }
 
-  /* 메시지(v2_messages)는 학생회만 읽을 수 있다(보안 규칙 isCouncil).
+  /* 메시지 알림 수신자 — 승인된 재학생 중 그 방을 볼 수 있는 사람만.
+     일반 학생은 선생님과의 1:1 방의 당사자일 때만 받는다(2026-12-16).
      '전체 톡' 채널은 모든 로그인 사용자가 목록에서 보지만 실제 대화는 학생회 전용이라,
      일반 학생에게 학생회 대화 미리보기가 알림으로 새지 않게 수신자를 걸러 낸다. */
-  function canReceiveMessages(u) {
+  function canReceiveMessages(u, channel) {
     if (!u || u.status !== "approved" || u.transferred) return false;
+    if (channel && S.store && S.store.participants && S.store.participants(channel).includes(u.id)) return true;
     if (u.role === "teacher") return true;
     return ["president", "vice", "admin"].indexOf(u.role) >= 0 || !!u.deptId;
   }
@@ -8177,7 +8247,7 @@
   function notifyChannel(channel, msg) {
     if (!channel || !msg || !S.store) return null;
     const users = S.store.channelMembers ? S.store.channelMembers(channel) : [];
-    const subs = collect(users.filter(canReceiveMessages), channel.id);
+    const subs = collect(users.filter((u) => canReceiveMessages(u, channel)), channel.id);
     if (!subs.length) return null;
     const sender = S.store.user ? S.store.user(msg.userId) : null;
     const who = (sender && sender.name) || "학생회";
@@ -10269,6 +10339,7 @@
     { id: "umbrella", label: "우산 대여", icon: "umbrella", href: "#/umbrella" },
     { id: "ask", label: "인권 Ask", icon: "heart", href: "#/ask" },
     { id: "community", label: "커뮤니티", icon: "chat", href: "#/community" },
+    { id: "messages", label: "선생님 메시지", icon: "send", href: "#/messages", show: () => !store.isCouncilMember() },
     { id: "votes", label: "학교 투표", icon: "vote", href: "#/votes" },
     { id: "my-record", label: "내 벌점", icon: "file", href: "#/my-record" },
     { id: "notices", label: "공지사항", icon: "megaphone", href: "#/notices" },
@@ -10290,6 +10361,8 @@
     { id: "talk", label: "소통", icon: "chat", href: "#/community", tabs: [
       { id: "community", label: "커뮤니티", route: "community" },
       { id: "ask", label: "인권 Ask", route: "ask" },
+      /* 선생님과의 1:1 메시지 — 일반 학생만 (학생회 임원은 워크스페이스 메시지를 쓴다) */
+      { id: "messages", label: "선생님 메시지", route: "messages", show: () => !store.isCouncilMember() },
     ] },
     { id: "news", label: "학교소식", icon: "megaphone", href: "#/notices", tabs: [
       { id: "notices", label: "공지사항", route: "notices" },
@@ -10304,10 +10377,6 @@
   STUDENT_GROUPS.forEach((g) => (g.tabs || []).forEach((t) => { GROUP_OF[t.route] = { group: g.id, tab: t.id }; }));
   GROUP_OF["school-news"] = { group: "news", tab: null };
   GROUP_OF["my-record"] = { group: "me", tab: null };
-  /* 메시지는 소통 묶음의 칸이 아니다(2026-12-13 — 일반 학생·학생회 모두 두 칸으로 통일).
-     화면 자체는 그대로 살아 있다: 학생회 워크스페이스의 메시지, 데스크톱 사이드바,
-     주소(#/messages)로 들어오면 소통 탭만 켜 둔 채 메시지 화면을 연다(세그먼트 칸은 없음). */
-  GROUP_OF["messages"] = { group: "talk", tab: null };
   const groupDef = (id) => STUDENT_GROUPS.find((g) => g.id === id) || null;
   const tabsOf = (g) => (g && g.tabs ? g.tabs : []);
 
@@ -10425,7 +10494,10 @@
       return {
         label: g.label,
         active: here.tab,
-        tabs: tabsOf(g).map((t) => ({ id: t.id, label: t.label, href: S.router.href(t.route) })),
+        tabs: tabsOf(g).filter((t) => !t.show || t.show()).map((t) => ({
+          id: t.id, label: t.label, href: S.router.href(t.route),
+          count: t.route === "messages" ? store.totalUnread() : 0,
+        })),
       };
     }
     const groups = m === "teacher" ? teacherGroups(r) : councilGroups();
@@ -10495,6 +10567,8 @@
     /* 홈 세 곳과 학생회 홈 — 브랜드 상단 바(.topbar). */
     if (r.name === "home") return true;
     if (r.name === "teacher-home") return true;
+    /* 일반 학생의 선생님 메시지 — 소통 묶음의 한 칸이라 같은 상단 바를 쓴다. */
+    if (r.name === "messages" && mode() === "student") return true;
     /* 학생회 홈 · 학생회 일정 · 급식선도는 모두 학생회 홈의 화면이다 — 상단 바를 쓴다. */
     if (r.name === "council" && (!r.param || mode() === "council")) return true;
     /* 내 정보는 하단 탭으로 바로 들어오는 화면이라 「← 뒤로가기」를 두지 않는다. */
@@ -10663,7 +10737,7 @@
     return h`
       <div class="nav-section">
         <div class="nav-section-label">학생 서비스</div>
-        ${STUDENT_NAV.map(navItem)}
+        ${STUDENT_NAV.filter((i) => !i.show || i.show()).map(navItem)}
       </div>
       <div class="nav-section">
         ${council ? h`
@@ -15632,12 +15706,58 @@
   S.views.messages = function (channelId) {
     const me = store.me();
     if (!me || me.status !== "approved") return S.views.council();
+    /* 일반 학생은 선생님과의 1:1 대화만 — 방 목록에도 그 대화들만 담긴다(2026-12-16) */
+    const isStudent = store.isRegularStudent();
     const groups = channelGroups();
     const picked = store.channel(channelId);
-    /* 볼 수 없는 방(다른 부서 채널 등)의 주소로 들어오면 전체 공지 → 첫 채널 순으로 보낸다.
+    /* 볼 수 없는 방(다른 부서 채널·학생회 방)의 주소로 들어오면 볼 수 있는 곳으로 보낸다.
+       일반 학생은 목록으로 돌아간다(선생님과의 대화만 남아 있다).
        채널 목록이 아직 비어 있어도(초기화 직후 · 동기화 전) 화면이 멈추지 않도록 한다. */
-    const ch = (picked && store.canSeeChannel(picked) ? picked : store.defaultChannel());
+    const ch = (picked && store.canSeeChannel(picked) ? picked : (isStudent ? null : store.defaultChannel()));
+    const listMode = !channelId || !ch;
+
+    /* 방 목록 — 일반 학생·학생회·선생님이 같은 모양을 쓴다. */
+    const side = h`
+      <aside class="chan-side">
+        <div class="chan-head">
+          <span class="chan-title">메시지</span>
+          <span class="badge badge-neutral">${store.totalUnread()} 안읽음</span>
+        </div>
+        <div class="chan-actions">
+          <button type="button" class="btn btn-secondary btn-sm btn-block chan-new" data-action="chat-new">
+            ${icon("plus")} ${isStudent ? "선생님께 새 메시지" : "새 대화 · 방 만들기"}
+          </button>
+          ${groups.some((g) => g.items.some((x) => store.canDeleteChannel(x))) ? h`
+            <div class="chan-tip">${icon("info")} 1:1·그룹방은 왼쪽으로 밀면 삭제할 수 있어요</div>` : ""}
+        </div>
+        <div class="chan-scroll">
+          ${groups.map((g) => h`
+            <div class="chan-group">${g.label}</div>
+            ${g.items.map((c) => channelRow(c, !listMode && c.id === ch?.id))}`)}
+        </div>
+        ${store.isTeacher() ? h`
+          <div class="chan-setting">
+            <span>학생 메시지 받기</span>
+            <button type="button" class="switch ${store.acceptsStudentDm() ? "on" : ""}" role="switch"
+              aria-checked="${store.acceptsStudentDm() ? "true" : "false"}"
+              data-action="chat-student-dm" aria-label="학생 1:1 메시지 받기"></button>
+          </div>` : ""}
+      </aside>`;
+
     if (!ch) {
+      /* 일반 학생 — 아직 대화가 없거나 볼 수 없는 방 주소로 들어온 경우. 목록만 보여 준다. */
+      if (isStudent) {
+        return h`
+          <div class="msg-layout">
+            ${side}
+            <section class="chat">
+              <div class="chat-body">
+                ${UI.empty("chat", "선생님께 메시지를 보내 보세요", "선생님을 고르면 1:1 대화가 열려요.",
+                  `<button type="button" class="btn btn-secondary" data-action="chat-new">${icon("plus")} 선생님께 새 메시지</button>`)}
+              </div>
+            </section>
+          </div>`;
+      }
       return h`
         ${UI.pageHead({ eyebrow: "학생회", title: "메시지", sub: "학생회 임원끼리 나누는 대화" })}
         <div class="card card-pad">
@@ -15655,8 +15775,6 @@
     const dept = store.dept(ch.deptId);
     const isDm = ch.type === "dm";
     const isGroup = ch.type === "group";
-    /* 모바일에서 화살표로 돌아온 목록 화면 — 어느 방도 열려 있지 않다. */
-    const listMode = !channelId;
 
     /* 읽음 처리 (방을 실제로 열었을 때만) */
     if (!listMode) store.markRead(ch.id);
@@ -15667,24 +15785,7 @@
 
     return h`
       <div class="msg-layout ${channelId ? "has-chat" : ""}">
-        <aside class="chan-side">
-          <div class="chan-head">
-            <span class="chan-title">메시지</span>
-            <span class="badge badge-neutral">${store.totalUnread()} 안읽음</span>
-          </div>
-          <div class="chan-actions">
-            <button type="button" class="btn btn-secondary btn-sm btn-block chan-new" data-action="chat-new">
-              ${icon("plus")} 새 대화 · 방 만들기
-            </button>
-            ${groups.some((g) => g.items.some((c) => store.canDeleteChannel(c))) ? h`
-              <div class="chan-tip">${icon("info")} 1:1·그룹방은 왼쪽으로 밀면 삭제할 수 있어요</div>` : ""}
-          </div>
-          <div class="chan-scroll">
-            ${groups.map((g) => h`
-              <div class="chan-group">${g.label}</div>
-              ${g.items.map((c) => channelRow(c, !listMode && c.id === ch.id))}`)}
-          </div>
-        </aside>
+        ${side}
 
         <section class="chat">
           <header class="chat-head">
@@ -15767,8 +15868,11 @@
   S.views.newChatModal = function (mode) {
     const me = store.me();
     if (!me) return;
+    /* 일반 학생은 선생님과의 1:1 대화만 열 수 있다 — 그룹방 칸도 두지 않는다. */
+    const isStudent = store.isRegularStudent();
     const st = S.ui.chatNew || (S.ui.chatNew = { mode: "dm", name: "", picks: [] });
     if (mode) st.mode = mode;
+    if (isStudent) st.mode = "dm";
     const dmMode = st.mode !== "group";
     const picked = new Set(st.picks || []);
 
@@ -15780,7 +15884,16 @@
     const noDept = people.filter((u) => u.role !== "teacher" && !u.deptId);
     const nobody = people.length === 0;
 
-    const personRow = (u) => dmMode
+    /* 선생님이 ‘학생 메시지 받기’를 꺼 두었으면 이 학생은 새 대화를 열 수 없다.
+       (이미 나눈 대화는 그대로 열린다) */
+    const blocked = (u) => isStudent && !store.acceptsStudentDm(u) && !store.dmWith(u.id);
+
+    const personRow = (u) => (dmMode && blocked(u))
+      ? h`<div class="dp-row is-busy">
+          ${UI.avatar(u, "avatar-sm")}
+          <span class="dp-name">${u.name}<em>지금은 메시지를 받지 않아요</em></span>
+        </div>`
+      : dmMode
       ? h`<button type="button" class="dp-row is-pick" data-action="chat-pick-dm" data-arg="${u.id}">
           ${UI.avatar(u, "avatar-sm")}
           <span class="dp-name">${u.name}<em>${u.position || store.roleLabel(u)}</em></span>
@@ -15800,24 +15913,29 @@
       : "");
 
     UI.modal({
-      title: "새 대화",
-      desc: dmMode
-        ? "학생회 임원·선생님 중 한 명을 고르면 1:1 대화가 열립니다. 이미 나눈 대화가 있으면 그 방으로 이어집니다."
-        : "방 이름을 정하고 함께할 사람을 고르면 프로젝트 그룹방이 만들어집니다.",
+      title: isStudent ? "선생님께 메시지" : "새 대화",
+      desc: isStudent
+        ? "선생님을 고르면 1:1 대화가 열립니다."
+        : dmMode
+          ? "학생회 임원·선생님 중 한 명을 고르면 1:1 대화가 열립니다. 이미 나눈 대화가 있으면 그 방으로 이어집니다."
+          : "방 이름을 정하고 함께할 사람을 고르면 프로젝트 그룹방이 만들어집니다.",
       size: "modal-lg",
       className: "chat-new-modal",
       body: h`
+        ${isStudent ? "" : h`
         <div class="seg chat-new-seg" role="tablist">
           <button type="button" class="${dmMode ? "is-active" : ""}" data-action="chat-new-mode" data-arg="dm">1:1 메시지</button>
           <button type="button" class="${dmMode ? "" : "is-active"}" data-action="chat-new-mode" data-arg="group">프로젝트 그룹방</button>
-        </div>
+        </div>`}
 
         ${nobody ? h`
           <div class="callout mt-16">${icon("userPlus")}<div>
-            <b>승인된 다른 학생회 임원이 아직 없습니다.</b>
-            <div class="faint" style="margin-top:4px">선생님이나 임원이 가입해 승인되면 여기에서 1:1 대화와 그룹방을 만들 수 있어요. 그전에는 부서 채널과 전체 톡을 쓰면 돼요.</div>
+            <b>${isStudent ? "아직 승인된 선생님이 없습니다." : "승인된 다른 학생회 임원이 아직 없습니다."}</b>
+            <div class="faint" style="margin-top:4px">${isStudent
+              ? "선생님이 가입해 승인되면 여기에서 1:1 대화를 열 수 있어요."
+              : "선생님이나 임원이 가입해 승인되면 여기에서 1:1 대화와 그룹방을 만들 수 있어요. 그전에는 부서 채널과 전체 톡을 쓰면 돼요."}</div>
           </div></div>
-          ${dmMode ? "" : h`
+          ${dmMode || isStudent ? "" : h`
           <div class="field mt-12">
             <label class="label" for="chatGroupName">방 이름</label>
             <input class="input" id="chatGroupName" maxlength="30" autocomplete="off" placeholder="예: 체육제 준비" value="${st.name || ""}">
@@ -21602,18 +21720,29 @@
       }
     }
 
-    /* #/messages — 방을 고르지 않고 들어오면 기본 방(학생회 임원은 「학생만 톡」 · 선생님은 「전체 톡」)을 연다.
-       단, 대화 화면에서 방 목록으로 돌아온 경우(S.ui.msgList)에는 목록을 그대로 보여 준다.
-       주소로 방을 콕 집어 들어온 경우(#/messages/dept-planning)는 그 방을 그대로 연다. */
+    /* #/messages — 승인된 계정이면 누구나 연다(일반 학생은 선생님과의 1:1 만 보인다).
+       방을 고르지 않고 들어오면 학생회 임원·선생님은 기본 방(「학생만 톡」·「전체 톡」)을,
+       일반 학생은 대화 목록을 연다. 주소로 방을 콕 집어 들어온 경우는 그 방을 그대로 연다. */
     if (route.name === "messages") {
-      /* 메시지는 학생회 임원·선생님만 쓰는 화면이다. 승인된 일반 학생이 주소로 들어오면
-         빈 방을 보여 주지 않고 학생 홈으로 돌려보낸다(2026-12-14). */
-      if (me && me.status === "approved" && store.roleKind(me) === "student") {
-        UI.toast("메시지는 학생회 임원만 쓸 수 있어요", "warn");
-        S.router.go("home", { replace: true });
+      if (!me || me.status !== "approved") {
+        if (S.db && S.db.settled === false) {
+          S.shell.render(h`<div class="card card-pad">${UI.empty("lock", "확인 중이에요", "로그인 상태를 확인하고 있어요. 잠시만 기다려 주세요.")}</div>`,
+            { active: route.name, tabScreen: false });
+          return;
+        }
+        /* 승인 대기 — 심사 화면으로. 거부·기타는 홈으로 돌려보낸다. */
+        if (me && me.status === "pending") { S.router.go("pending", { replace: true }); return; }
+        if (me) {
+          UI.toast("승인된 계정만 메시지를 쓸 수 있어요", "warn");
+          S.router.go("home", { replace: true });
+          return;
+        }
+        S.ui.nextRoute = route.raw;
+        S.router.go("login", { replace: true });
         return;
       }
       if (route.param) S.ui.msgList = false;
+      else if (store.isRegularStudent()) S.ui.msgList = true;   /* 일반 학생 — 대화 목록에서 시작 */
       else if (!S.ui.msgList) {
         const ch = store.defaultChannel ? store.defaultChannel() : null;
         const fallback = store.isTeacher && store.isTeacher() ? "general" : "students";
@@ -21636,8 +21765,9 @@
       return;
     }
 
-    /* 학생회 전용 화면 진입: 로그인 + 승인 + 학생회 소속 필요 */
-    if (COUNCIL_ROUTES.includes(route.name) && (!me || me.status !== "approved" || !store.isCouncilMember())) {
+    /* 학생회 전용 화면 진입: 로그인 + 승인 + 학생회 소속 필요
+       (메시지는 일반 학생도 쓰는 화면이라 위에서 따로 막았다) */
+    if (COUNCIL_ROUTES.includes(route.name) && route.name !== "messages" && (!me || me.status !== "approved" || !store.isCouncilMember())) {
       /* 앱을 켠 직후(인증 상태 확인 전)에는 로그인으로 밀어내지 않고 잠깐 기다린다. */
       if ((!me || me.status !== "approved") && S.db && S.db.settled === false) {
         S.shell.render(h`<div class="card card-pad">${UI.empty("lock", "확인 중이에요", "로그인 상태를 확인하고 있어요. 잠시만 기다려 주세요.")}</div>`,
@@ -21710,8 +21840,11 @@
       : route.name === "council" && !route.param ? "council" : "";
     /* 학생회 공간에서는 워크스페이스 테마(소프트 딥 인디고).
        선생님은 학생회 공간의 화면을 열어도 밝은 선생님 톤을 유지한다
-       (선생님 홈 · 아침선도 · 급식선도와 같은 흰 배경). */
-    document.body.classList.toggle("council-mode", (COUNCIL_ROUTES.includes(route.name) || (route.name === "me" && route.param === "council")) && !store.isTeacher());
+       (선생님 홈 · 아침선도 · 급식선도와 같은 흰 배경).
+       메시지도 일반 학생에게는 학생 화면 톤 그대로다(선생님과의 1:1 만 보인다). */
+    document.body.classList.toggle("council-mode",
+      ((COUNCIL_ROUTES.includes(route.name) && (route.name !== "messages" || store.isCouncilMember()))
+        || (route.name === "me" && route.param === "council")) && !store.isTeacher());
     /* 학생회 공간인지에 따라 화면 테마를 다시 맞춘다(상태바 색 포함) —
        학생회는 고유의 남색 화면을 쓰고, 학생 공간으로 돌아오면 저장된 테마로. */
     if (S.theme) S.theme.apply();
@@ -25118,6 +25251,12 @@
     S.router.go("messages");
   };
   A["chat-info"] = (arg) => S.views.chatInfoModal(arg);
+  /* 선생님 — 학생 1:1 메시지 받기 켜고 끄기 */
+  A["chat-student-dm"] = () => {
+    const on = store.setStudentDmAccept(store.me()?.studentDmOff === true);
+    S.app.refresh();
+    UI.toast(on ? "학생 메시지를 받아요" : "학생 메시지를 받지 않아요");
+  };
   /* 방별 알림 끄기/켜기 · 브라우저 알림 허용 */
   A["chat-mute"] = (arg) => {
     const on = store.toggleChannelMute(arg);
@@ -25359,7 +25498,8 @@
     if (!other) return;
     const had = store.dmWith(other.id);
     const ch = store.createDm(other.id);
-    if (!ch) return;
+    /* 학생끼리, 또는 받기를 끈 선생님과는 새 대화를 열지 않는다. */
+    if (!ch) return UI.toast("이 사람과는 대화를 열 수 없어요", "warn");
     S.ui.chatNew = null;
     UI.closeAll();
     S.router.go("messages/" + ch.id);

@@ -17,6 +17,7 @@
     { id: "umbrella", label: "우산 대여", icon: "umbrella", href: "#/umbrella" },
     { id: "ask", label: "인권 Ask", icon: "heart", href: "#/ask" },
     { id: "community", label: "커뮤니티", icon: "chat", href: "#/community" },
+    { id: "messages", label: "선생님 메시지", icon: "send", href: "#/messages", show: () => !store.isCouncilMember() },
     { id: "votes", label: "학교 투표", icon: "vote", href: "#/votes" },
     { id: "my-record", label: "내 벌점", icon: "file", href: "#/my-record" },
     { id: "notices", label: "공지사항", icon: "megaphone", href: "#/notices" },
@@ -38,6 +39,8 @@
     { id: "talk", label: "소통", icon: "chat", href: "#/community", tabs: [
       { id: "community", label: "커뮤니티", route: "community" },
       { id: "ask", label: "인권 Ask", route: "ask" },
+      /* 선생님과의 1:1 메시지 — 일반 학생만 (학생회 임원은 워크스페이스 메시지를 쓴다) */
+      { id: "messages", label: "선생님 메시지", route: "messages", show: () => !store.isCouncilMember() },
     ] },
     { id: "news", label: "학교소식", icon: "megaphone", href: "#/notices", tabs: [
       { id: "notices", label: "공지사항", route: "notices" },
@@ -52,10 +55,6 @@
   STUDENT_GROUPS.forEach((g) => (g.tabs || []).forEach((t) => { GROUP_OF[t.route] = { group: g.id, tab: t.id }; }));
   GROUP_OF["school-news"] = { group: "news", tab: null };
   GROUP_OF["my-record"] = { group: "me", tab: null };
-  /* 메시지는 소통 묶음의 칸이 아니다(2026-12-13 — 일반 학생·학생회 모두 두 칸으로 통일).
-     화면 자체는 그대로 살아 있다: 학생회 워크스페이스의 메시지, 데스크톱 사이드바,
-     주소(#/messages)로 들어오면 소통 탭만 켜 둔 채 메시지 화면을 연다(세그먼트 칸은 없음). */
-  GROUP_OF["messages"] = { group: "talk", tab: null };
   const groupDef = (id) => STUDENT_GROUPS.find((g) => g.id === id) || null;
   const tabsOf = (g) => (g && g.tabs ? g.tabs : []);
 
@@ -173,7 +172,10 @@
       return {
         label: g.label,
         active: here.tab,
-        tabs: tabsOf(g).map((t) => ({ id: t.id, label: t.label, href: S.router.href(t.route) })),
+        tabs: tabsOf(g).filter((t) => !t.show || t.show()).map((t) => ({
+          id: t.id, label: t.label, href: S.router.href(t.route),
+          count: t.route === "messages" ? store.totalUnread() : 0,
+        })),
       };
     }
     const groups = m === "teacher" ? teacherGroups(r) : councilGroups();
@@ -243,6 +245,8 @@
     /* 홈 세 곳과 학생회 홈 — 브랜드 상단 바(.topbar). */
     if (r.name === "home") return true;
     if (r.name === "teacher-home") return true;
+    /* 일반 학생의 선생님 메시지 — 소통 묶음의 한 칸이라 같은 상단 바를 쓴다. */
+    if (r.name === "messages" && mode() === "student") return true;
     /* 학생회 홈 · 학생회 일정 · 급식선도는 모두 학생회 홈의 화면이다 — 상단 바를 쓴다. */
     if (r.name === "council" && (!r.param || mode() === "council")) return true;
     /* 내 정보는 하단 탭으로 바로 들어오는 화면이라 「← 뒤로가기」를 두지 않는다. */
@@ -411,7 +415,7 @@
     return h`
       <div class="nav-section">
         <div class="nav-section-label">학생 서비스</div>
-        ${STUDENT_NAV.map(navItem)}
+        ${STUDENT_NAV.filter((i) => !i.show || i.show()).map(navItem)}
       </div>
       <div class="nav-section">
         ${council ? h`

@@ -96,7 +96,9 @@
     { k: "posterFeedback", p: ["arts", "feedback"], col: "v2_poster_feedback", kind: "list", need: "signed" },
 
     /* 학생회 데이터 */
-    { k: "messages", p: ["messages"], col: "v2_messages", kind: "msgs", need: "council" },
+    /* 1:1 메시지 — 학생회·선생님은 컬렉션 전체를, 일반 학생은 자기 대화(participants)만
+       읽고 쓴다(byParticipant, 2026-12-16). 보안 규칙도 같은 기준이다. */
+    { k: "messages", p: ["messages"], col: "v2_messages", kind: "msgs", need: "approved", byParticipant: true },
     { k: "proposals", p: ["planning", "proposals"], col: "v2_proposals", kind: "list", need: "council" },
     { k: "budgets", p: ["budget", "orderReports"], col: "v2_budgets", kind: "list", need: "council" },
     { k: "minutes", p: ["minutes"], col: "v2_minutes", kind: "list", need: "council" },
@@ -319,6 +321,16 @@
   function colRef(e) {
     return FB.api.collection(FB.fs, e.col);
   }
+  /* 컬렉션 읽기 대상 — 일반 학생의 1:1 메시지는 자기 대화 것만 읽는다.
+     (학생회 임원·선생님은 지금처럼 컬렉션 전체 · 보안 규칙도 같은 조건이다) */
+  function readTarget(e) {
+    const base = colRef(e);
+    if (!e.byParticipant) return base;
+    const v = viewer();
+    if (isCouncil(v)) return base;
+    if (!v.uid) return null;
+    return FB.api.query(base, FB.api.where("participants", "array-contains", v.uid));
+  }
   function idOf(e, item) {
     if (e.idOf) return e.idOf(item);
     if (item && item.id != null) return String(item.id);
@@ -381,7 +393,9 @@
         }
         return;
       }
-      const snap = await FB.api.getDocs(colRef(e));
+      const target = readTarget(e);
+      if (!target) return;
+      const snap = await FB.api.getDocs(target);
       const v = snapshotValue(e, snap.docs);
       applyEntryValue(e, v);
       mirror[e.k] = cstr(v);
@@ -393,6 +407,8 @@
 
   function subscribeEntry(e) {
     if (!canRead(e)) return;
+    const target = readTarget(e);
+    if (!target) return;
     const onNext = (snap) => {
       let v;
       if (e.kind === "doc" || e.kind === "profile") {
@@ -413,7 +429,7 @@
     const onErr = (err) => noteDenied(e, err);
     const unsub = (e.kind === "doc" || e.kind === "profile")
       ? FB.api.onSnapshot(e.kind === "profile" ? FB.api.doc(FB.fs, e.col, user.uid) : docRef(e), onNext, onErr)
-      : FB.api.onSnapshot(colRef(e), onNext, onErr);
+      : FB.api.onSnapshot(target, onNext, onErr);
     unsubs.push(unsub);
   }
 

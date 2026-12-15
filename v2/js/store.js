@@ -617,13 +617,17 @@
     /* 채널이 보이는 범위 — 전체는 모두, 부서 채널은 내 소속 부서만(선생님은 전체),
        1:1·프로젝트 그룹방은 참여자만. 다른 부서 채널은 목록에도 열리지 않는다.
        학생만 있는 방(studentsOnly)은 선생님에게 보이지 않는다.
-       일반 학생은 메시지를 아예 쓰지 않는다 — 학생회 임원·선생님 전용 화면이다.
+       일반 학생은 학생회 방(전체·부서·그룹)을 볼 수 없고, 선생님과의 1:1 대화만 본다.
        (승인된 일반 학생까지 방 목록·참여 인원에 섮히던 문제를 막는 방어선, 2026-12-14) */
     canSeeChannel(channel) {
       const c = channel;
       const me = this.me();
       if (!c || !me) return false;
-      if (this.roleKind(me) === "student") return false;
+      /* 일반 학생 — 선생님과의 1:1 대화만 (2026-12-16) */
+      if (this.roleKind(me) === "student") {
+        if (c.type !== "dm" || !this.participants(c).includes(me.id)) return false;
+        return !!this.teacherOfDm(c);
+      }
       if (c.type === "all") return c.studentsOnly ? me.role !== "teacher" : true;
       if (c.type === "dept") {
         if (me.role === "teacher") return true;
@@ -2594,6 +2598,9 @@
       if (target && !this.canSeeChannel(target)) return null;
       const msg = { id: U.uid("m"), userId: me.id, text: body, at: new Date().toISOString() };
       if (list.length) msg.attach = list;
+      /* 1:1 대화 메시지에는 두 사람의 uid를 함께 남긴다 — 일반 학생은 보안 규칙상
+         이 값으로 자기 대화만 읽고 쓸 수 있다(2026-12-16). */
+      if (target && target.type === "dm") msg.participants = this.participants(target).filter(Boolean).slice(0, 2);
       (state.messages[channelId] = state.messages[channelId] || []).push(msg);
       state.readAt[channelId] = Date.now() + 1000;
       this.save();
@@ -2627,9 +2634,12 @@
       state.readAt[channelId] = Date.now() + 1000;
       this.save();
     },
-    /* 기본 채널(전체·부서)은 실수로 지워지지 않도록 삭제 대상에서 뺀다. */
+    /* 기본 채널(전체·부서)은 실수로 지워지지 않도록 삭제 대상에서 뺀다.
+       선생님과의 1:1 은 선생님 목록에서도 함께 사라지므로 일반 학생은 지우지 않는다. */
     canDeleteChannel(channel) {
-      return !!channel && (channel.type === "dm" || channel.type === "group");
+      if (!channel || (channel.type !== "dm" && channel.type !== "group")) return false;
+      if (channel.type === "dm" && this.roleKind(this.me()) === "student") return false;
+      return true;
     },
     /* 1:1·프로젝트 그룹방 삭제 — 방과 메시지, 읽음 위치를 함께 지운다. */
     removeChannel(channelId) {
@@ -2695,9 +2705,37 @@
     },
 
     /* ── 새 대화 (1:1 · 프로젝트 그룹) ─────────────────── */
-    /* 메시지를 쓸 수 있는 사람 — 승인된 학생회 임원과 선생님 */
+    /* 메시지를 쓸 수 있는 사람 — 승인된 재학생과 선생님.
+       일반 학생은 선생님과의 1:1 대화만 열 수 있다(학생끼리 대화는 없다). */
     canChat() {
-      return this.isCouncilMember() || this.isTeacher();
+      return this.isCouncilMember() || this.isTeacher() || this.isRegularStudent();
+    },
+    /* 일반 학생 계정 — 학생회 소속도 선생님도 아닌 승인된 재학생 */
+    isRegularStudent(user) {
+      const u = user || this.me();
+      return !!u && u.status === "approved" && this.roleKind(u) === "student";
+    },
+    /* 1:1 대화의 참여자 중 선생님 — 일반 학생이 열 수 있는 유일한 대화다.
+       보는 사람이 아니라 방 자체를 보므로 양쪽에서 같은 답이 나온다. */
+    teacherOfDm(channel) {
+      if (!channel) return null;
+      const ids = this.participants(channel);
+      if (ids.length !== 2) return null;
+      return ids.map((id) => this.user(id)).find((u) => u && u.role === "teacher") || null;
+    },
+    /* 선생님이 학생 1:1 메시지 받기를 꺼 두었는가 — 기본은 받는다. */
+    acceptsStudentDm(user) {
+      const u = user || this.me();
+      return !!u && u.studentDmOff !== true;
+    },
+    /* 선생님 본인 설정 — 켜고 끄면 내 계정 문서에만 남는다. */
+    setStudentDmAccept(on) {
+      const me = this.me();
+      if (!me || me.role !== "teacher") return this.acceptsStudentDm();
+      const off = !on;
+      state.users = state.users.map((u) => (u.id === me.id ? Object.assign({}, u, { studentDmOff: off }) : u));
+      this.save();
+      return !!on;
     },
     participants(channel) {
       if (!channel) return [];
@@ -2731,9 +2769,13 @@
       if (channel.type === "dept") return this.usersInDept(channel.deptId);
       return this.participants(channel).map((id) => this.user(id)).filter(Boolean);
     },
-    /* 대화 상대 후보 — 학생회 임원·선생님(나 제외). 일반 학생은 들어가지 않는다. */
+    /* 대화 상대 후보 — 학생회 임원·선생님(나 제외). 일반 학생은 들어가지 않는다.
+       일반 학생이 대화를 열 수 있는 상대는 선생님뿐이다(학생끼리는 열 수 없다). */
     chatCandidates() {
       const me = this.me();
+      if (this.isRegularStudent()) {
+        return this.approvedUsers().filter((u) => u.id !== me?.id && u.role === "teacher");
+      }
       return this.approvedUsers().filter(
         (u) => u.id !== me?.id && this.roleKind(u) !== "student"
       );
@@ -2755,6 +2797,12 @@
       if (!me || !other || other.id === me.id) return null;
       const existing = this.dmWith(other.id);
       if (existing) return existing;
+      /* 일반 학생은 선생님과만 새 대화를 열 수 있다 — 학생끼리 1:1 은 만들지 않는다. */
+      if (this.roleKind(me) === "student") {
+        if (other.role !== "teacher") return null;
+        if (!this.acceptsStudentDm(other)) return null;
+      }
+      const teacher = [me, other].find((u) => u && u.role === "teacher");
       const ch = {
         id: "dm-" + U.uid("x").replace(/^x/, ""),
         name: other.name,
@@ -2764,6 +2812,8 @@
         createdBy: me.id,
         createdAt: new Date().toISOString(),
       };
+      /* 보안 규칙이 ‘학생 ↔ 선생님 방’인지 확인할 때 쓰는 값 */
+      if (teacher) ch.teacherId = teacher.id;
       state.channels.push(ch);
       state.messages[ch.id] = state.messages[ch.id] || [];
       this.save();
@@ -2773,6 +2823,8 @@
       const me = this.me();
       const title = String(name || "").trim();
       if (!me || !title) return null;
+      /* 일반 학생은 그룹방을 만들지 않는다 — 선생님과의 1:1 뿐이다. */
+      if (this.isRegularStudent()) return null;
       const ids = [...new Set([me.id, ...(memberIds || []).filter(Boolean)])];
       const ch = {
         id: "grp-" + U.uid("x").replace(/^x/, ""),

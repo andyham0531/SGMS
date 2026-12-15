@@ -311,11 +311,13 @@
     }
   }
 
-  /* 메시지(v2_messages)는 학생회만 읽을 수 있다(보안 규칙 isCouncil).
+  /* 메시지 알림 수신자 — 승인된 재학생 중 그 방을 볼 수 있는 사람만.
+     일반 학생은 선생님과의 1:1 방의 당사자일 때만 받는다(2026-12-16).
      '전체 톡' 채널은 모든 로그인 사용자가 목록에서 보지만 실제 대화는 학생회 전용이라,
      일반 학생에게 학생회 대화 미리보기가 알림으로 새지 않게 수신자를 걸러 낸다. */
-  function canReceiveMessages(u) {
+  function canReceiveMessages(u, channel) {
     if (!u || u.status !== "approved" || u.transferred) return false;
+    if (channel && S.store && S.store.participants && S.store.participants(channel).includes(u.id)) return true;
     if (u.role === "teacher") return true;
     return ["president", "vice", "admin"].indexOf(u.role) >= 0 || !!u.deptId;
   }
@@ -378,7 +380,7 @@
   function notifyChannel(channel, msg) {
     if (!channel || !msg || !S.store) return null;
     const users = S.store.channelMembers ? S.store.channelMembers(channel) : [];
-    const subs = collect(users.filter(canReceiveMessages), channel.id);
+    const subs = collect(users.filter((u) => canReceiveMessages(u, channel)), channel.id);
     if (!subs.length) return null;
     const sender = S.store.user ? S.store.user(msg.userId) : null;
     const who = (sender && sender.name) || "학생회";

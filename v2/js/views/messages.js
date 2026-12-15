@@ -131,12 +131,58 @@
   S.views.messages = function (channelId) {
     const me = store.me();
     if (!me || me.status !== "approved") return S.views.council();
+    /* 일반 학생은 선생님과의 1:1 대화만 — 방 목록에도 그 대화들만 담긴다(2026-12-16) */
+    const isStudent = store.isRegularStudent();
     const groups = channelGroups();
     const picked = store.channel(channelId);
-    /* 볼 수 없는 방(다른 부서 채널 등)의 주소로 들어오면 전체 공지 → 첫 채널 순으로 보낸다.
+    /* 볼 수 없는 방(다른 부서 채널·학생회 방)의 주소로 들어오면 볼 수 있는 곳으로 보낸다.
+       일반 학생은 목록으로 돌아간다(선생님과의 대화만 남아 있다).
        채널 목록이 아직 비어 있어도(초기화 직후 · 동기화 전) 화면이 멈추지 않도록 한다. */
-    const ch = (picked && store.canSeeChannel(picked) ? picked : store.defaultChannel());
+    const ch = (picked && store.canSeeChannel(picked) ? picked : (isStudent ? null : store.defaultChannel()));
+    const listMode = !channelId || !ch;
+
+    /* 방 목록 — 일반 학생·학생회·선생님이 같은 모양을 쓴다. */
+    const side = h`
+      <aside class="chan-side">
+        <div class="chan-head">
+          <span class="chan-title">메시지</span>
+          <span class="badge badge-neutral">${store.totalUnread()} 안읽음</span>
+        </div>
+        <div class="chan-actions">
+          <button type="button" class="btn btn-secondary btn-sm btn-block chan-new" data-action="chat-new">
+            ${icon("plus")} ${isStudent ? "선생님께 새 메시지" : "새 대화 · 방 만들기"}
+          </button>
+          ${groups.some((g) => g.items.some((x) => store.canDeleteChannel(x))) ? h`
+            <div class="chan-tip">${icon("info")} 1:1·그룹방은 왼쪽으로 밀면 삭제할 수 있어요</div>` : ""}
+        </div>
+        <div class="chan-scroll">
+          ${groups.map((g) => h`
+            <div class="chan-group">${g.label}</div>
+            ${g.items.map((c) => channelRow(c, !listMode && c.id === ch?.id))}`)}
+        </div>
+        ${store.isTeacher() ? h`
+          <div class="chan-setting">
+            <span>학생 메시지 받기</span>
+            <button type="button" class="switch ${store.acceptsStudentDm() ? "on" : ""}" role="switch"
+              aria-checked="${store.acceptsStudentDm() ? "true" : "false"}"
+              data-action="chat-student-dm" aria-label="학생 1:1 메시지 받기"></button>
+          </div>` : ""}
+      </aside>`;
+
     if (!ch) {
+      /* 일반 학생 — 아직 대화가 없거나 볼 수 없는 방 주소로 들어온 경우. 목록만 보여 준다. */
+      if (isStudent) {
+        return h`
+          <div class="msg-layout">
+            ${side}
+            <section class="chat">
+              <div class="chat-body">
+                ${UI.empty("chat", "선생님께 메시지를 보내 보세요", "선생님을 고르면 1:1 대화가 열려요.",
+                  `<button type="button" class="btn btn-secondary" data-action="chat-new">${icon("plus")} 선생님께 새 메시지</button>`)}
+              </div>
+            </section>
+          </div>`;
+      }
       return h`
         ${UI.pageHead({ eyebrow: "학생회", title: "메시지", sub: "학생회 임원끼리 나누는 대화" })}
         <div class="card card-pad">
@@ -154,8 +200,6 @@
     const dept = store.dept(ch.deptId);
     const isDm = ch.type === "dm";
     const isGroup = ch.type === "group";
-    /* 모바일에서 화살표로 돌아온 목록 화면 — 어느 방도 열려 있지 않다. */
-    const listMode = !channelId;
 
     /* 읽음 처리 (방을 실제로 열었을 때만) */
     if (!listMode) store.markRead(ch.id);
@@ -166,24 +210,7 @@
 
     return h`
       <div class="msg-layout ${channelId ? "has-chat" : ""}">
-        <aside class="chan-side">
-          <div class="chan-head">
-            <span class="chan-title">메시지</span>
-            <span class="badge badge-neutral">${store.totalUnread()} 안읽음</span>
-          </div>
-          <div class="chan-actions">
-            <button type="button" class="btn btn-secondary btn-sm btn-block chan-new" data-action="chat-new">
-              ${icon("plus")} 새 대화 · 방 만들기
-            </button>
-            ${groups.some((g) => g.items.some((c) => store.canDeleteChannel(c))) ? h`
-              <div class="chan-tip">${icon("info")} 1:1·그룹방은 왼쪽으로 밀면 삭제할 수 있어요</div>` : ""}
-          </div>
-          <div class="chan-scroll">
-            ${groups.map((g) => h`
-              <div class="chan-group">${g.label}</div>
-              ${g.items.map((c) => channelRow(c, !listMode && c.id === ch.id))}`)}
-          </div>
-        </aside>
+        ${side}
 
         <section class="chat">
           <header class="chat-head">
@@ -266,8 +293,11 @@
   S.views.newChatModal = function (mode) {
     const me = store.me();
     if (!me) return;
+    /* 일반 학생은 선생님과의 1:1 대화만 열 수 있다 — 그룹방 칸도 두지 않는다. */
+    const isStudent = store.isRegularStudent();
     const st = S.ui.chatNew || (S.ui.chatNew = { mode: "dm", name: "", picks: [] });
     if (mode) st.mode = mode;
+    if (isStudent) st.mode = "dm";
     const dmMode = st.mode !== "group";
     const picked = new Set(st.picks || []);
 
@@ -279,7 +309,16 @@
     const noDept = people.filter((u) => u.role !== "teacher" && !u.deptId);
     const nobody = people.length === 0;
 
-    const personRow = (u) => dmMode
+    /* 선생님이 ‘학생 메시지 받기’를 꺼 두었으면 이 학생은 새 대화를 열 수 없다.
+       (이미 나눈 대화는 그대로 열린다) */
+    const blocked = (u) => isStudent && !store.acceptsStudentDm(u) && !store.dmWith(u.id);
+
+    const personRow = (u) => (dmMode && blocked(u))
+      ? h`<div class="dp-row is-busy">
+          ${UI.avatar(u, "avatar-sm")}
+          <span class="dp-name">${u.name}<em>지금은 메시지를 받지 않아요</em></span>
+        </div>`
+      : dmMode
       ? h`<button type="button" class="dp-row is-pick" data-action="chat-pick-dm" data-arg="${u.id}">
           ${UI.avatar(u, "avatar-sm")}
           <span class="dp-name">${u.name}<em>${u.position || store.roleLabel(u)}</em></span>
@@ -299,24 +338,29 @@
       : "");
 
     UI.modal({
-      title: "새 대화",
-      desc: dmMode
-        ? "학생회 임원·선생님 중 한 명을 고르면 1:1 대화가 열립니다. 이미 나눈 대화가 있으면 그 방으로 이어집니다."
-        : "방 이름을 정하고 함께할 사람을 고르면 프로젝트 그룹방이 만들어집니다.",
+      title: isStudent ? "선생님께 메시지" : "새 대화",
+      desc: isStudent
+        ? "선생님을 고르면 1:1 대화가 열립니다."
+        : dmMode
+          ? "학생회 임원·선생님 중 한 명을 고르면 1:1 대화가 열립니다. 이미 나눈 대화가 있으면 그 방으로 이어집니다."
+          : "방 이름을 정하고 함께할 사람을 고르면 프로젝트 그룹방이 만들어집니다.",
       size: "modal-lg",
       className: "chat-new-modal",
       body: h`
+        ${isStudent ? "" : h`
         <div class="seg chat-new-seg" role="tablist">
           <button type="button" class="${dmMode ? "is-active" : ""}" data-action="chat-new-mode" data-arg="dm">1:1 메시지</button>
           <button type="button" class="${dmMode ? "" : "is-active"}" data-action="chat-new-mode" data-arg="group">프로젝트 그룹방</button>
-        </div>
+        </div>`}
 
         ${nobody ? h`
           <div class="callout mt-16">${icon("userPlus")}<div>
-            <b>승인된 다른 학생회 임원이 아직 없습니다.</b>
-            <div class="faint" style="margin-top:4px">선생님이나 임원이 가입해 승인되면 여기에서 1:1 대화와 그룹방을 만들 수 있어요. 그전에는 부서 채널과 전체 톡을 쓰면 돼요.</div>
+            <b>${isStudent ? "아직 승인된 선생님이 없습니다." : "승인된 다른 학생회 임원이 아직 없습니다."}</b>
+            <div class="faint" style="margin-top:4px">${isStudent
+              ? "선생님이 가입해 승인되면 여기에서 1:1 대화를 열 수 있어요."
+              : "선생님이나 임원이 가입해 승인되면 여기에서 1:1 대화와 그룹방을 만들 수 있어요. 그전에는 부서 채널과 전체 톡을 쓰면 돼요."}</div>
           </div></div>
-          ${dmMode ? "" : h`
+          ${dmMode || isStudent ? "" : h`
           <div class="field mt-12">
             <label class="label" for="chatGroupName">방 이름</label>
             <input class="input" id="chatGroupName" maxlength="30" autocomplete="off" placeholder="예: 체육제 준비" value="${st.name || ""}">
