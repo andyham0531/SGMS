@@ -14328,18 +14328,7 @@
     S.views.dayScheduleModal(dateKey, { context: "council" });
   };
 
-  S.views.councilSchedule = function () {
-    const me = store.me();
-    if (!me) {
-      S.router.go("login", { replace: true });
-      return "";
-    }
-    if (me.status === "pending") return S.views.pendingScreen();
-    if (!store.isCouncilMember()) {
-      return h`${UI.pageHead({ eyebrow: "학생회", title: "학생회 일정", sub: "승인된 학생회 임원만 열 수 있어요." })}
-        <div class="card card-pad">${UI.empty("lock", "아직 학생회 임원이 아니에요", "학생회 소속이라면 가입할 때 부서를 선택하거나, 관리자에게 부서 배정을 요청해 주세요.", `<a class="btn btn-secondary" href="#/home">학생 홈으로</a>`)}</div>`;
-    }
-
+  S.views.councilScheduleBody = function ({ embedded = false } = {}) {
     const all = store.councilEvents();
     const schoolAll = store.schoolSchedule();
     const todayKey = U.ymd(new Date());
@@ -14376,7 +14365,14 @@
     const past = all.filter((e) => e.date < todayKey).reverse().slice(0, 3);
 
     return h`
-      ${UI.pageHead({
+      ${embedded ? h`
+        <div class="sec-head">
+          <h2>학생회 일정</h2>
+          <div class="row gap-6">
+            <a class="btn btn-secondary btn-sm" href="#/calendar">${icon("calendar")} 학사일정 전체</a>
+            <button class="btn btn-sm" data-action="cs-new">${icon("plus")} 새 일정</button>
+          </div>
+        </div>` : UI.pageHead({
         eyebrow: "학생회 워크스페이스 · 일정",
         title: "학생회 일정",
         actions: h`
@@ -14475,6 +14471,20 @@
           })}
         </div>` : ""}
     `;
+  };
+
+  S.views.councilSchedule = function () {
+    const me = store.me();
+    if (!me) {
+      S.router.go("login", { replace: true });
+      return "";
+    }
+    if (me.status === "pending") return S.views.pendingScreen();
+    if (!store.isCouncilMember()) {
+      return h`${UI.pageHead({ eyebrow: "학생회", title: "학생회 일정", sub: "승인된 학생회 임원만 열 수 있어요." })}
+        <div class="card card-pad">${UI.empty("lock", "아직 학생회 임원이 아니에요", "학생회 소속이라면 가입할 때 부서를 선택하거나, 관리자에게 부서 배정을 요청해 주세요.", `<a class="btn btn-secondary" href="#/home">학생 홈으로</a>`)}</div>`;
+    }
+    return S.views.councilScheduleBody({ embedded: false });
   };
 
   /* 학생회 홈 상단 인사 배너 (2026-12-14 다시 살림)
@@ -21085,30 +21095,9 @@
       </div>`;
   }
 
-  /* ── 2) 학생회 일정 ─────────────────────────────────── */
+  /* ── 2) 학생회 일정 — 전체 일정(#/council/schedule)과 완전히 동일한 화면을 동기화한다. ── */
   function scheduleView() {
-    const split = store.councilEventsSplit();
-    return h`
-      <div class="sec-head">
-        <div>
-          <h2>학생회 일정</h2>
-          <div class="sec-sub">회의·행사 일정을 확인하고, 등록과 수정은 일정 화면에서 합니다.</div>
-        </div>
-        <a class="btn btn-secondary btn-sm" href="#/council/schedule">${icon("calendar")} 일정 화면</a>
-      </div>
-      <section class="card">
-        <div class="card-head"><h2 class="section-title">다가오는 일정</h2><span class="badge badge-neutral">${split.upcoming.length}건</span></div>
-        <div class="card-body" style="padding-top:4px">
-          ${split.upcoming.length ? split.upcoming.map(eventRow) : h`<p class="faint" style="font-size:12px">예정된 일정이 없어요. 일정 화면에서 등록해 주세요.</p>`}
-        </div>
-      </section>
-      ${split.past.length ? h`
-        <section class="card mt-16">
-          <div class="card-head"><h2 class="section-title">지난 일정</h2><span class="badge badge-neutral">${split.past.length}건</span></div>
-          <div class="card-body" style="padding-top:4px">
-            ${split.past.slice(0, 6).map(eventRow)}
-          </div>
-        </section>` : ""}`;
+    return S.views.councilScheduleBody ? S.views.councilScheduleBody({ embedded: true }) : "";
   }
 
   /* ── 3) 기획서 결재 ─────────────────────────────────── */

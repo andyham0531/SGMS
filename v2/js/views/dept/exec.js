@@ -209,30 +209,9 @@
       </div>`;
   }
 
-  /* ── 2) 학생회 일정 ─────────────────────────────────── */
+  /* ── 2) 학생회 일정 — 전체 일정(#/council/schedule)과 완전히 동일한 화면을 동기화한다. ── */
   function scheduleView() {
-    const split = store.councilEventsSplit();
-    return h`
-      <div class="sec-head">
-        <div>
-          <h2>학생회 일정</h2>
-          <div class="sec-sub">회의·행사 일정을 확인하고, 등록과 수정은 일정 화면에서 합니다.</div>
-        </div>
-        <a class="btn btn-secondary btn-sm" href="#/council/schedule">${icon("calendar")} 일정 화면</a>
-      </div>
-      <section class="card">
-        <div class="card-head"><h2 class="section-title">다가오는 일정</h2><span class="badge badge-neutral">${split.upcoming.length}건</span></div>
-        <div class="card-body" style="padding-top:4px">
-          ${split.upcoming.length ? split.upcoming.map(eventRow) : h`<p class="faint" style="font-size:12px">예정된 일정이 없어요. 일정 화면에서 등록해 주세요.</p>`}
-        </div>
-      </section>
-      ${split.past.length ? h`
-        <section class="card mt-16">
-          <div class="card-head"><h2 class="section-title">지난 일정</h2><span class="badge badge-neutral">${split.past.length}건</span></div>
-          <div class="card-body" style="padding-top:4px">
-            ${split.past.slice(0, 6).map(eventRow)}
-          </div>
-        </section>` : ""}`;
+    return S.views.councilScheduleBody ? S.views.councilScheduleBody({ embedded: true }) : "";
   }
 
   /* ── 3) 기획서 결재 ─────────────────────────────────── */
