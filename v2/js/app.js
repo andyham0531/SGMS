@@ -950,10 +950,8 @@
   };
   A["poster-print-run"] = () => {
     document.body.classList.add("is-print-poster");
-    setTimeout(() => {
-      window.print();
-      document.body.classList.remove("is-print-poster");
-    }, 120);
+    /* 문서 인쇄와 같은 이유로 클래스는 모달이 닫힐 때 뗀다(syncPrintClass). */
+    setTimeout(() => window.print(), 120);
   };
 
   A["meal-tab"] = (arg) => { S.ui.mealTab = arg; S.app.refresh(); };
@@ -2486,10 +2484,7 @@
   };
   A["umb-qr-print"] = () => {
     document.body.classList.add("is-print-poster");
-    setTimeout(() => {
-      window.print();
-      document.body.classList.remove("is-print-poster");
-    }, 150);
+    setTimeout(() => window.print(), 150);
   };
   /* 반납 독촉 — 오늘 아직 안 보낸 대여일·연체 건에만 간다(하루 한 번). */
   A["umb-remind"] = async () => {
@@ -3424,12 +3419,12 @@
     UI.toast("인쇄 창에서 'PDF로 저장'을 고르면 파일로 받을 수 있어요");
     setTimeout(() => A["doc-print-run"](), 350);
   };
-  /* 기획안 문서(.doc) 내려받기 — 승인 완료(잠금) 상태에서도 받을 수 있다. */
+  /* 기획안 문서(워드 .docx) 내려받기 — 승인 완료(잠금) 상태에서도 받을 수 있다. */
   A["proposal-doc"] = (arg) => {
     const p = store.proposal(arg);
     if (!p) return UI.toast("기획서를 찾을 수 없어요", "warn");
     S.exportProposalDoc(p);
-    UI.toast("기획안 문서(.doc)를 내려받았어요");
+    UI.toast("기획안 문서(.docx)를 내려받았어요");
   };
   /* 문서 한 장 인쇄 — 결재함처럼 그 문서 화면이 아닌 곳에서도 같은 서식으로 인쇄한다.
      form 을 넘기면 저장 전 입력값도 반영한다(기획안 작성 화면의 인쇄 / PDF). */
@@ -3470,12 +3465,35 @@
     const [kind, id] = String(arg).split("|");
     openDocPrintSheet(kind, id);
   };
+  /* 인쇄용 모달이 떠 있는 동안 body 에 인쇄 클래스를 붙여 둔다.
+     iOS 사파리는 window.print() 가 돌아온 **뒤에** 미리보기를 만든다. 버튼을 누른
+     순간에만 클래스를 붙였다 떼면, 인쇄 시점엔 이미 클래스가 없어 앱 화면·모달 머리가
+     문서와 겹쳐 찍히고 문서가 좁은 칸으로 밀렸다(2026-12-15 아이패드 제보).
+     · 문서 인쇄 모달(.doc-print-sheet) → is-print-doc
+     · 포스터·QR 인쇄 모달(.poster-print-sheet) → is-print-poster
+     모달이 닫히면 함께 떼므로, 화면을 인쇄할 때는 예전과 같다. */
+  const syncPrintClass = () => {
+    const root = U.byId("modalRoot");
+    if (!root) return;
+    const sheet = root.querySelector(".doc-print-sheet");
+    document.body.classList.toggle("is-print-doc", !!sheet);
+    document.body.classList.toggle("is-print-poster", !!root.querySelector(".poster-print-sheet"));
+    /* 인쇄용 모달 뒤에 다른 모달(설치 안내 등)이 겹쳐 떠 있으면 그 내용까지
+       종이에 찍혔다 — 인쇄할 모달 하나만 표시한다. */
+    root.querySelectorAll(":scope > .modal-root").forEach((el) => {
+      el.classList.toggle("is-print-active", !!sheet && el.contains(sheet));
+    });
+  };
+  const modalRootEl = U.byId("modalRoot");
+  if (modalRootEl) {
+    new MutationObserver(syncPrintClass).observe(modalRootEl, { childList: true, subtree: true });
+    window.addEventListener("beforeprint", syncPrintClass);
+    window.addEventListener("afterprint", syncPrintClass);
+  }
   A["doc-print-run"] = () => {
     document.body.classList.add("is-print-doc");
-    setTimeout(() => {
-      window.print();
-      document.body.classList.remove("is-print-doc");
-    }, 120);
+    /* 클래스는 여기서 떼지 않는다 — 인쇄용 모달을 닫을 때 syncPrintClass 가 정리한다. */
+    setTimeout(() => window.print(), 120);
   };
   A["proposal-submit"] = (arg) => {
     const p = store.proposal(arg);

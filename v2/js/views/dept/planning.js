@@ -29,7 +29,7 @@
   }
 
   /* ── 공식 “프로젝트 기획안” 한 장 ─────────────────────
-     화면 미리보기 · 인쇄 / PDF · .doc 내려받기가 모두 이 값 하나를 쓴다. */
+     화면 미리보기 · 인쇄 / PDF · 워드(.docx) 내려받기가 모두 이 값 하나를 쓴다. */
   const kd = (ymd) => {
     if (!ymd) return "";
     const [y, m, d] = String(ymd).slice(0, 10).split("-");
@@ -91,63 +91,176 @@
   }
   S.proposalDocMarkup = docMarkup;
 
-  /* .doc 내려받기용 HTML — 워드·한글·브라우저에서 바로 열린다(UTF-8, 표 테두리 포함). */
-  function docHtml(f) {
-    const esc = (v) => U.esc(v == null ? "" : String(v));
-    const nl = (v) => esc(v).replace(/\r?\n/g, "<br>");
-    return `<!DOCTYPE html>
-<html lang="ko" xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word" xmlns="http://www.w3.org/TR/REC-html40">
-<head>
-<meta charset="utf-8">
-<title>${esc(f.title)} 프로젝트 기획안</title>
-<meta name="ProgId" content="Word.Document">
-<!--[if gte mso 9]><xml><w:WordDocument><w:View>Print</w:View><w:Zoom>100</w:Zoom><w:DoNotOptimizeForBrowser/></w:WordDocument></xml><![endif]-->
-<style>
-@page WordSection1 { size: 210mm 297mm; margin: 20mm 18mm; }
-div.WordSection1 { page: WordSection1; }
-body { font-family: "맑은 고딕", "Malgun Gothic", "Apple SD Gothic Neo", sans-serif; color: #191c26; font-size: 11pt; line-height: 1.55; }
-h1 { font-size: 20pt; letter-spacing: 4px; text-align: center; margin: 0 0 14pt; font-weight: 700; }
-table { border-collapse: collapse; width: 100%; }
-table.meta { width: 78mm; margin: 0 0 10pt auto; }
-table.meta th, table.meta td { border: 1px solid #000; padding: 3pt 5pt; font-size: 9.5pt; }
-table.meta th { width: 24mm; background: #f1f3f9; text-align: left; font-weight: 700; }
-table.main th, table.main td { border: 1px solid #000; padding: 6pt 7pt; font-size: 10.5pt; vertical-align: top; }
-table.main th { width: 31mm; background: #f1f3f9; text-align: left; font-weight: 700; }
-table.main td.big { height: 140mm; }
-p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing: 1px; }
-</style>
-</head>
-<body>
-<div class="WordSection1">
-  <h1>프로젝트 기획안</h1>
-  <table class="meta">
-    <tr><th>담당부서</th><td>${esc(f.deptName)}</td></tr>
-    <tr><th>작성자</th><td>${esc(f.writer)}</td></tr>
-    <tr><th>담당교사</th><td>${esc(f.teacher)}</td></tr>
-  </table>
-  <table class="main">
-    <tr><th>행사명</th><td>${esc(f.title)}</td></tr>
-    <tr><th>일시</th><td>${esc(f.period)}</td></tr>
-    <tr><th>장소</th><td>${esc(f.place)}</td></tr>
-    <tr><th>시행목적</th><td>${nl(f.purpose)}</td></tr>
-    <tr><th>일정<br>및<br>내용</th><td class="big">${nl(f.content)}</td></tr>
-    <tr><th>기대효과</th><td>${nl(f.effect)}</td></tr>
-    <tr><th>제안 및 요구사항</th><td>${nl(f.requests)}</td></tr>
-    <tr><th>작성일자</th><td>${esc(f.written)}</td></tr>
-  </table>
-  <p class="foot">${esc(f.foot)}</p>
-</div>
-</body>
-</html>`;
-  }
-  S.proposalDocHtml = docHtml;
+  /* ── 워드(.docx) 파일 만들기 ─────────────────────────────
+     예전에는 HTML 한 덩어리를 application/msword · .doc 으로 저장했다. 그 파일은
+     카카오톡 모바일 뷰어와 아이패드·아이폰 파일 앱이 열지 못했다(2026-12-15 제보).
+     바깥 라이브러리 없이 OOXML(Word 2007+) 문서를 zip(무압축 store)으로 직접 만든다.
+     [Content_Types].xml · _rels/.rels · word/document.xml(+styles.xml) 만 있으면
+     워드 · 한글 · 카카오톡 · iOS 파일 앱 · 구글 문서가 모두 연다. */
 
-  /* 문서 내려받기 (.doc) — 파일 이름은 행사명 기준 */
+  const XML_HEAD = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\r\n';
+  const NS_W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"';
+  const DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+  const xmlEsc = (v) => String(v == null ? "" : v)
+    .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  /* 한 칸의 글 — 줄바꿈은 <w:br/> 로 남겨 엔터가 사라지지 않게 한다. */
+  const wRuns = (text, { bold = false, size = 21 } = {}) => {
+    const rpr = '<w:rPr><w:rFonts w:ascii="Malgun Gothic" w:eastAsia="맑은 고딕" w:hAnsi="Malgun Gothic" w:cs="Malgun Gothic"/>'
+      + (bold ? "<w:b/>" : "")
+      + `<w:sz w:val="${size}"/><w:szCs w:val="${size}"/></w:rPr>`;
+    return String(text == null ? "" : text).replace(/\r\n/g, "\n").split("\n")
+      .map((line, i) => `<w:r>${rpr}${i ? "<w:br/>" : ""}<w:t xml:space="preserve">${xmlEsc(line)}</w:t></w:r>`)
+      .join("");
+  };
+  const wPara = (runs, { jc = "", before = 0, after = 0 } = {}) => {
+    const ppr = (jc ? `<w:jc w:val="${jc}"/>` : "")
+      + (before || after ? `<w:spacing w:before="${before}" w:after="${after}"/>` : "");
+    return `<w:p>${ppr ? `<w:pPr>${ppr}</w:pPr>` : ""}${runs}</w:p>`;
+  };
+  const wCell = (text, { w = 2000, fill = "", bold = false, size = 21, jc = "", valign = "center" } = {}) =>
+    "<w:tc><w:tcPr>"
+    + `<w:tcW w:w="${w}" w:type="dxa"/>`
+    + (fill ? `<w:shd w:val="clear" w:color="auto" w:fill="${fill}"/>` : "")
+    + `<w:vAlign w:val="${valign}"/></w:tcPr>`
+    + wPara(wRuns(text, { bold, size }), { jc })
+    + "</w:tc>";
+  const wRow = (cells, { minH = 0 } = {}) =>
+    "<w:tr>" + (minH ? `<w:trPr><w:trHeight w:val="${minH}" w:hRule="atLeast"/></w:trPr>` : "") + cells.join("") + "</w:tr>";
+  const wTable = (rows, { w, widths, jc = "" }) =>
+    "<w:tbl><w:tblPr>"
+    + `<w:tblW w:w="${w}" w:type="dxa"/>`
+    + (jc ? `<w:jc w:val="${jc}"/>` : "")
+    + "<w:tblBorders>"
+    + ["top", "left", "bottom", "right", "insideH", "insideV"]
+      .map((side) => `<w:${side} w:val="single" w:sz="4" w:space="0" w:color="000000"/>`).join("")
+    + "</w:tblBorders>"
+    + '<w:tblLayout w:type="fixed"/></w:tblPr>'
+    + `<w:tblGrid>${widths.map((x) => `<w:gridCol w:w="${x}"/>`).join("")}</w:tblGrid>`
+    + rows.join("")
+    + "</w:tbl>";
+
+  /* zip(무압축 store) — 기획안 한 장은 20~40KB라 압축 없이도 충분하고 구현이 짧다. */
+  const CRC_TABLE = (() => {
+    const t = new Uint32Array(256);
+    for (let n = 0; n < 256; n += 1) {
+      let c = n;
+      for (let k = 0; k < 8; k += 1) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1;
+      t[n] = c >>> 0;
+    }
+    return t;
+  })();
+  function crc32(bytes) {
+    let c = 0xFFFFFFFF;
+    for (let i = 0; i < bytes.length; i += 1) c = CRC_TABLE[(c ^ bytes[i]) & 0xFF] ^ (c >>> 8);
+    return (c ^ 0xFFFFFFFF) >>> 0;
+  }
+  const utf8 = (str) => new TextEncoder().encode(str);
+  const b16 = (n) => new Uint8Array([n & 0xFF, (n >>> 8) & 0xFF]);
+  const b32 = (n) => new Uint8Array([n & 0xFF, (n >>> 8) & 0xFF, (n >>> 16) & 0xFF, (n >>> 24) & 0xFF]);
+  function joinBytes(list) {
+    const total = list.reduce((n, b) => n + b.length, 0);
+    const out = new Uint8Array(total);
+    let at = 0;
+    list.forEach((b) => { out.set(b, at); at += b.length; });
+    return out;
+  }
+  function zipStore(files) {
+    const chunks = [];
+    const dir = [];
+    let offset = 0;
+    files.forEach((f) => {
+      const name = utf8(f.name);
+      const data = f.data;
+      const crc = crc32(data);
+      const local = joinBytes([b32(0x04034b50), b16(20), b16(0x0800), b16(0), b16(0), b16(0),
+        b32(crc), b32(data.length), b32(data.length), b16(name.length), b16(0), name]);
+      dir.push(joinBytes([b32(0x02014b50), b16(20), b16(20), b16(0x0800), b16(0), b16(0), b16(0),
+        b32(crc), b32(data.length), b32(data.length), b16(name.length), b16(0), b16(0),
+        b16(0), b16(0), b32(0), b32(offset), name]));
+      chunks.push(local, data);
+      offset += local.length + data.length;
+    });
+    const central = joinBytes(dir);
+    chunks.push(central, joinBytes([b32(0x06054b50), b16(0), b16(0), b16(files.length), b16(files.length),
+      b32(central.length), b32(offset), b16(0)]));
+    return joinBytes(chunks);
+  }
+
+  const CONTENT_TYPES = XML_HEAD
+    + '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+    + '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+    + '<Default Extension="xml" ContentType="application/xml"/>'
+    + '<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>'
+    + '<Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/>'
+    + "</Types>";
+  const ROOT_RELS = XML_HEAD
+    + '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+    + '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>'
+    + "</Relationships>";
+  const DOC_RELS = XML_HEAD
+    + '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+    + '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>'
+    + "</Relationships>";
+  const STYLES = XML_HEAD
+    + `<w:styles ${NS_W}>`
+    + "<w:docDefaults><w:rPrDefault><w:rPr>"
+    + '<w:rFonts w:ascii="Malgun Gothic" w:eastAsia="맑은 고딕" w:hAnsi="Malgun Gothic" w:cs="Malgun Gothic"/>'
+    + '<w:sz w:val="21"/><w:szCs w:val="21"/></w:rPr></w:rPrDefault>'
+    + '<w:pPrDefault><w:pPr><w:spacing w:after="0" w:line="276" w:lineRule="auto"/></w:pPr></w:pPrDefault>'
+    + "</w:docDefaults>"
+    + '<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/></w:style>'
+    + "</w:styles>";
+
+  /* A4 한 장 · 여백 20mm — 본문 폭 9638 twips(11906 - 1134×2) */
+  function docxDocument(f) {
+    const LABEL_W = 1900;
+    const VALUE_W = 7738;
+    const th = (label) => wCell(label, { w: LABEL_W, fill: "F1F3F9", bold: true });
+    const td = (value, opts = {}) => wCell(value, Object.assign({ w: VALUE_W }, opts));
+    const meta = wTable([
+      wRow([wCell("담당부서", { w: 1500, fill: "F1F3F9", bold: true, size: 19 }), wCell(f.deptName, { w: 3600, size: 19 })]),
+      wRow([wCell("작성자", { w: 1500, fill: "F1F3F9", bold: true, size: 19 }), wCell(f.writer, { w: 3600, size: 19 })]),
+      wRow([wCell("담당교사", { w: 1500, fill: "F1F3F9", bold: true, size: 19 }), wCell(f.teacher, { w: 3600, size: 19 })]),
+    ], { w: 5100, widths: [1500, 3600], jc: "right" });
+    const main = wTable([
+      wRow([th("행사명"), td(f.title)]),
+      wRow([th("일시"), td(f.period)]),
+      wRow([th("장소"), td(f.place)]),
+      wRow([th("시행목적"), td(f.purpose)]),
+      wRow([th("일정\n및\n내용"), td(f.content, { valign: "top" })], { minH: 4000 }),
+      wRow([th("기대효과"), td(f.effect)]),
+      wRow([th("제안 및 요구사항"), td(f.requests)]),
+      wRow([th("작성일자"), td(f.written)]),
+    ], { w: LABEL_W + VALUE_W, widths: [LABEL_W, VALUE_W] });
+    return XML_HEAD
+      + `<w:document ${NS_W}><w:body>`
+      + wPara(wRuns("프로젝트 기획안", { bold: true, size: 36 }), { jc: "center", after: 240 })
+      + meta
+      + wPara(wRuns("", { size: 12 }))
+      + main
+      + wPara(wRuns(f.foot, { bold: true, size: 21 }), { jc: "center", before: 240 })
+      + '<w:sectPr><w:pgSz w:w="11906" w:h="16838"/>'
+      + '<w:pgMar w:top="1134" w:right="1134" w:bottom="1134" w:left="1134" w:header="720" w:footer="720" w:gutter="0"/>'
+      + "</w:sectPr></w:body></w:document>";
+  }
+
+  function proposalDocx(f) {
+    return zipStore([
+      { name: "[Content_Types].xml", data: utf8(CONTENT_TYPES) },
+      { name: "_rels/.rels", data: utf8(ROOT_RELS) },
+      { name: "word/document.xml", data: utf8(docxDocument(f)) },
+      { name: "word/_rels/document.xml.rels", data: utf8(DOC_RELS) },
+      { name: "word/styles.xml", data: utf8(STYLES) },
+    ]);
+  }
+
+  /* 문서 내려받기 — 진짜 .docx 파일, 이름은 「프로젝트명_기획안.docx」 */
   S.exportProposalDoc = function (p) {
     if (!p) return;
     const f = docFields(p);
-    const name = String(f.title || "프로젝트 기획안").replace(/[\\/:*?"<>|]/g, "-").trim() || "프로젝트 기획안";
-    S.downloadFile(`${name} 기획안.doc`, "\uFEFF" + docHtml(f), "application/msword;charset=utf-8");
+    const name = String(f.title || "프로젝트 기획안")
+      .replace(/[\\/:*?"<>|]/g, "-").replace(/\s+/g, " ").trim() || "프로젝트 기획안";
+    S.downloadFile(`${name}_기획안.docx`, proposalDocx(f), DOCX_MIME);
   };
 
   const STATUS_ORDER = { draft: 0, revision: 1, submitted: 2, approved: 3 };
@@ -285,7 +398,7 @@ p.foot { margin-top: 14pt; text-align: center; font-size: 10.5pt; letter-spacing
             hint: p.status === "revision" && p.feedback.length
               ? h`<span class="doc-bar-hint">${icon("quote")}<span>${p.feedback[p.feedback.length - 1].text}</span></span>` : "",
             actions: h`
-              <button class="btn btn-secondary btn-sm" data-action="proposal-doc" data-arg="${p.id}">${icon("download")} 파일 저장</button>
+              <button class="btn btn-secondary btn-sm" data-action="proposal-doc" data-arg="${p.id}">${icon("download")} 워드(.docx)</button>
               <button class="btn btn-secondary btn-sm" data-action="proposal-print" data-arg="${p.id}">${icon("file")} 인쇄 / PDF</button>
               ${!locked && (p.status === "draft" || p.status === "revision")
                 ? h`<button class="btn btn-sm" data-action="proposal-submit" data-arg="${p.id}">${icon("send")} 선생님께 제출</button>`

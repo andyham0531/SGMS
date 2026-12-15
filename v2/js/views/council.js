@@ -346,7 +346,7 @@
       </div>`;
   }
 
-  /* ① 기획안 카드 — 보기 · 문서 내려받기(.doc) · 인쇄 · 승인/수정 요청 */
+  /* ① 기획안 카드 — 보기 · 워드(.docx) 내려받기 · 인쇄 · 승인/수정 요청 */
   function proposalReviewCard(p) {
     const dept = store.dept(p.deptId);
     /* 빈 값(장소 미정 등)은 빼고 점(·)으로 잇는다 — 끝에 · 가 남지 않게. */
@@ -379,7 +379,7 @@
         <div class="review-foot">
           <span class="faint" style="font-size:11px">${p.submittedAt ? U.relative(p.submittedAt) + " 제출" : "임시 저장"}</span>
           <span class="grow"></span>
-          <button class="btn btn-secondary btn-sm" data-action="proposal-doc" data-arg="${p.id}">${icon("download")} 파일 저장</button>
+          <button class="btn btn-secondary btn-sm" data-action="proposal-doc" data-arg="${p.id}">${icon("download")} 워드(.docx)</button>
           <button class="btn btn-secondary btn-sm" data-action="doc-print-sheet" data-arg="proposal|${p.id}">${icon("file")} 인쇄 / PDF</button>
           ${p.status === "submitted"
             ? (store.canDecideDocs()

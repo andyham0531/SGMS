@@ -7019,29 +7019,99 @@ body.council-mode .rec-score.is-pen { color: #ffa8a0; }
   body.is-print-poster .poster-print-sheet svg, body.is-print-poster .poster-print-sheet img { max-width: 100%; }
 }
 
-/* 결재함 등 문서 화면이 아닌 곳에서 — 인쇄용 한 장만 남기고 인쇄한다 */
+/* ── 문서 한 장 인쇄 — 기획안 · 예산안 · 체육 보고서 · 투표 결과표 · 예산 합산표 ──
+   2026-12-15 제보(아이패드): 인쇄 / PDF 미리보기에 어두운 앱 화면과 모달 머리·바닥이
+   문서와 나란히 찍히고, 문서는 오른쪽 좁은 칸에 갇힌 채 아래 몇 줄이 2쪽으로 밀렸다.
+   원인은 두 가지였다.
+     ① iOS 사파리는 window.print() 가 돌아온 **뒤에** 미리보기를 만든다. 버튼을 누른
+        순간에만 body.is-print-doc 을 붙였다 떼면, 인쇄 시점엔 이미 클래스가 없어
+        아래 인쇄 규칙이 하나도 걸리지 않았다 → js/app.js 가 인쇄용 모달이 떠 있는
+        동안 클래스를 계속 유지한다(syncPrintClass).
+     ② 숨기는 대상을 #app · .toast-root 등 몇 개로만 나열해, 그 밖의 요소가 자리를
+        그대로 차지했다. 그래서 body 바로 아래 자식을 통째로 지우고 #modalRoot 안의
+        문서 한 장만 남긴다. visibility: hidden 은 자리를 차지해 겹침·2쪽을 만들므로
+        쓰지 않는다. */
 @media print {
-  @page { size: A4; margin: 14mm; }
-  html, body { background: #fff !important; }
-  body.is-print-doc #app, body.is-print-doc .site-footer, body.is-print-doc .bottom-nav, body.is-print-doc .toast-root { display: none !important; }
-  body.is-print-doc .modal-scrim { display: none !important; }
-  /* 인쇄 스냅샷이 모달 등장 애니메이션의 시작 상태(opacity 0)를 잡아
-     흰 종이만 나오던 문제 — 인쇄에서는 애니메이션·변형을 끈다. */
-  body.is-print-doc .modal-root, body.is-print-doc .modal {
-    animation: none !important; transform: none !important;
+  @page { size: A4; margin: 10mm; }
+
+  /* 종이는 흰 바탕 한 장 — 앱이 잡아 둔 화면 높이·스크롤을 모두 놓는다. */
+  html, body {
+    background: #fff !important;
+    height: auto !important; min-height: 0 !important; max-height: none !important;
+    overflow: visible !important;
+    margin: 0 !important; padding: 0 !important;
+    -webkit-print-color-adjust: exact; print-color-adjust: exact;
   }
-  body.is-print-doc .modal-root { position: static !important; }
+
+  /* 앱 셸·토스트·다른 모달은 자리도 차지하지 않게 통째로 지운다. */
+  body.is-print-doc > * { display: none !important; }
+  body.is-print-doc > #modalRoot { display: block !important; }
+  body.is-print-doc #modalRoot > * { display: none !important; }
+  body.is-print-doc #modalRoot > .modal-root.is-print-active { display: block !important; }
+  /* 인쇄용 모달 뒤에 설치 안내 같은 다른 모달이 떠 있으면 그 내용도 찍혔다 —
+     실제로 인쇄할 모달(.is-print-active) 하나만 남긴다. */
+  body.is-print-doc .modal-scrim,
+  body.is-print-doc .modal-head,
+  body.is-print-doc .modal-foot { display: none !important; }
+
+  /* 모달 등장 애니메이션(pop-in: opacity 0 → 1)의 시작 상태가 인쇄 스냅샷에 잡혀
+     흰 종이만 나오던 문제 — 인쇄에서는 애니메이션·변형·고정 위치를 끈다. */
+  body.is-print-doc .modal-root {
+    position: static !important; inset: auto !important;
+    display: block !important;
+    margin: 0 !important; padding: 0 !important;
+    background: #fff !important;
+  }
   body.is-print-doc .modal {
-    box-shadow: none !important; border: 0 !important; border-radius: 0 !important;
-    max-width: none !important; width: 100% !important; margin: 0 !important;
+    position: static !important;
+    display: block !important;
+    animation: none !important; transform: none !important;
+    width: 100% !important; max-width: none !important; max-height: none !important;
+    margin: 0 !important; padding: 0 !important;
+    border: 0 !important; border-radius: 0 !important;
+    background: #fff !important; box-shadow: none !important;
+    overflow: visible !important;
   }
-  body.is-print-doc .modal-head, body.is-print-doc .modal-foot { display: none !important; }
-  body.is-print-doc .modal-body { padding: 0 !important; overflow: visible !important; max-height: none !important; }
+  body.is-print-doc .modal-body {
+    display: block !important;
+    margin: 0 !important; padding: 0 !important;
+    overflow: visible !important; max-height: none !important;
+  }
+  /* 인쇄용 한 장 — A4 폭 전체를 쓰고 여백·테두리·그림자를 두지 않는다. */
+  body.is-print-doc .doc-print-sheet {
+    position: static !important;
+    display: block !important;
+    width: 100% !important; max-width: none !important; min-width: 0 !important;
+    margin: 0 !important; padding: 0 !important;
+    border: 0 !important; border-radius: 0 !important;
+    background: #fff !important; box-shadow: none !important;
+  }
+
+  /* ── 프로젝트 기획안 ── */
   body.is-print-doc .pform {
     max-width: none; width: 100%; margin: 0; padding: 0;
     border: 0; border-radius: 0; box-shadow: none; background: #fff;
+    page-break-inside: auto; break-inside: auto;
   }
-  /* 체육대회 보고서도 같은 방법으로 한 장 인쇄 */
+  body.is-print-doc .pform-title { font-size: 19px; }
+  body.is-print-doc .pform-top { gap: 10px; }
+  body.is-print-doc .pform-meta { width: 176px; }
+  body.is-print-doc .pform-meta th, body.is-print-doc .pform-meta td { padding: 2px 5px; font-size: 10px; }
+  body.is-print-doc .pform-table { margin-top: 8px; }
+  body.is-print-doc .pform-table th { width: 96px; }
+  body.is-print-doc .pform-table th, body.is-print-doc .pform-table td {
+    padding: 5px 7px; font-size: 10.5px; line-height: 1.45;
+  }
+  /* 화면에서 쓰던 430px 고정 높이가 A4 한 장을 넘겨 2쪽으로 밀었다 —
+     종이에서는 내용에 맞춰 늘어나되 최소 높이만 준다. */
+  body.is-print-doc .pform-table tr.pform-big td { height: 320px; }
+  body.is-print-doc .pform-table tr { break-inside: avoid; page-break-inside: avoid; }
+  body.is-print-doc .pform-foot { margin-top: 8px; font-size: 11px; }
+  body.is-print-doc .pform-meta th, body.is-print-doc .pform-table th { background: #fff !important; }
+  body.is-print-doc .pform-table th, body.is-print-doc .pform-table td,
+  body.is-print-doc .pform-meta th, body.is-print-doc .pform-meta td { border-color: #000 !important; }
+
+  /* ── 체육대회 진행 보고서 ── */
   body.is-print-doc .sreport {
     max-width: none; width: 100%; margin: 0; padding: 0;
     border: 0; border-radius: 0; box-shadow: none; background: #fff;
@@ -7049,20 +7119,42 @@ body.council-mode .rec-score.is-pen { color: #ffa8a0; }
   body.is-print-doc .sreport .srep-table th { background: #fff !important; }
   body.is-print-doc .sreport .srep-table th, body.is-print-doc .sreport .srep-table td,
   body.is-print-doc .sreport .srep-meta th, body.is-print-doc .sreport .srep-meta td { border-color: #000 !important; }
-  body.is-print-doc .pform-meta th, body.is-print-doc .pform-table th { background: #fff !important; }
-  body.is-print-doc .pform-table th, body.is-print-doc .pform-table td,
-  body.is-print-doc .pform-meta th, body.is-print-doc .pform-meta td { border-color: #000 !important; }
-  body.is-print-doc .pform-table tr.pform-big td { height: 430px; }
+  body.is-print-doc .sreport .srep-table tr,
+  body.is-print-doc .sreport .srep-doc-p { break-inside: avoid; page-break-inside: avoid; }
+  body.is-print-doc .sreport .srep-table thead { display: table-header-group; }
+
+  /* ── 예산안 · 물품 주문 보고서 ── */
   body.is-print-doc .orpt-wrap { overflow: visible !important; }
   body.is-print-doc .orpt-tablescroll { overflow: visible !important; }
   body.is-print-doc .orpt { box-shadow: none !important; border: 0 !important; padding: 0 !important; }
-  body.is-print-doc .orpt-table { min-width: 0 !important; }
-  /* 예산 합산표 — 화면 장식 없이 검은 테두리 표만 */
+  body.is-print-doc .orpt-table { min-width: 0 !important; width: 100% !important; }
+  body.is-print-doc .orpt-table tr { break-inside: avoid; page-break-inside: avoid; }
+  body.is-print-doc .orpt-table thead { display: table-header-group; }
+  body.is-print-doc .orpt-table th, body.is-print-doc .orpt-table td { border-color: #000 !important; }
+
+  /* ── 예산 합산표 ── */
   body.is-print-doc .bud-doc { padding: 0; }
   body.is-print-doc .bud-doc-sum th, body.is-print-doc .bud-doc-table th { background: #fff !important; }
   body.is-print-doc .bud-doc-sum th, body.is-print-doc .bud-doc-sum td,
   body.is-print-doc .bud-doc-table th, body.is-print-doc .bud-doc-table td,
   body.is-print-doc .bud-doc-table tfoot td { border-color: #000 !important; background: #fff !important; }
+  body.is-print-doc .bud-doc-table tr { break-inside: avoid; page-break-inside: avoid; }
+  body.is-print-doc .bud-doc-table thead { display: table-header-group; }
+
+  /* ── 투표 결과표 ── */
+  body.is-print-doc .vot-doc { padding: 0; font-size: 10.5px; }
+  body.is-print-doc .vot-doc .vd-table th,
+  body.is-print-doc .vot-doc .vd-table td { border-color: #000 !important; }
+  body.is-print-doc .vot-doc .vd-table thead th,
+  body.is-print-doc .vot-doc .vd-meta th,
+  body.is-print-doc .vot-doc .vd-sum th,
+  body.is-print-doc .vot-doc .vd-sum td { background: #fff !important; }
+  body.is-print-doc .vot-doc .vd-bar { background: #eaeaea; }
+  body.is-print-doc .vot-doc .vd-bar i { background: #333; }
+  body.is-print-doc .vot-doc .vd-names thead { display: table-header-group; }
+  body.is-print-doc .vot-doc .vd-names tr { break-inside: avoid; }
+  body.is-print-doc .vot-doc .vd-sec { break-after: avoid; }
+  body.is-print-doc .vot-doc .vot-doc-foot { break-inside: avoid; }
 }
 
 /* ── 가입 약관 동의 · 부팅 스플래시 (2026-12-07 실서비스) ───────── */
@@ -7464,22 +7556,8 @@ body.council-mode .rec-score.is-pen { color: #ffa8a0; }
   .vd-names .col-at { width: 86px; }
 }
 
-/* 인쇄 — 화면 장식 없이 검은 테두리 표만, 표 머리글은 장마다 반복 */
-@media print {
-  body.is-print-doc .vot-doc { padding: 0; font-size: 10.5px; }
-  body.is-print-doc .vot-doc .vd-table th,
-  body.is-print-doc .vot-doc .vd-table td { border-color: #000 !important; }
-  body.is-print-doc .vot-doc .vd-table thead th,
-  body.is-print-doc .vot-doc .vd-meta th,
-  body.is-print-doc .vot-doc .vd-sum th,
-  body.is-print-doc .vot-doc .vd-sum td { background: #fff !important; }
-  body.is-print-doc .vot-doc .vd-bar { background: #eaeaea; }
-  body.is-print-doc .vot-doc .vd-bar i { background: #333; }
-  body.is-print-doc .vot-doc .vd-names thead { display: table-header-group; }
-  body.is-print-doc .vot-doc .vd-names tr { break-inside: avoid; }
-  body.is-print-doc .vot-doc .vd-sec { break-after: avoid; }
-  body.is-print-doc .vot-doc .vot-doc-foot { break-inside: avoid; }
-}
+/* 인쇄 규칙은 위쪽 「문서 한 장 인쇄」 한 곳에 모았다 — 여기서 또 두면
+   어느 쪽이 이기는지 헷갈려 손볼 때 한쪽만 고치게 된다. */
 
 /* ============================================================
    홈 화면에 추가(PWA 설치) 안내 — 첫 방문 모달 · 회원가입 알림 토글 (2026-12-12)
