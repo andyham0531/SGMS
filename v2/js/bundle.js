@@ -11072,10 +11072,13 @@
     const studentActive = S.router.current().name === "home"
       ? "home"
       : here ? here.group : S.shell.active;
-    /* 소통 탭은 커뮤니티·인권 Ask 만 담는다(2026-12-13 메시지 칸 제외) —
-       안 읽은 메시지 수는 소통 탭에 달지 않는다. 메시지 화면은 학생회
-       워크스페이스·사이드바·주소(#/messages)에서 그대로 열리고, 그 화면의 메뉴에 수가 붙는다. */
-    const studentItems = STUDENT_GROUPS.map((g) => ({ ...g, count: 0 }));
+    /* 소통 탭 — 커뮤니티·인권 Ask·선생님 메시지. 일반 학생에게는 안 읽은 메시지 수를
+       소통 탭에 달아 준다(선생님 답장이 왔는지 홈에서도 바로 보이게).
+       학생회 임원의 메시지는 워크스페이스 메시지라 이 탭의 수에서 빼 둔다. */
+    const studentItems = STUDENT_GROUPS.map((g) => ({
+      ...g,
+      count: g.id === "talk" && !store.isCouncilMember() ? store.totalUnread() : 0,
+    }));
     const items = m === "council"
       ? councilItems
       : studentItems.map((g) => ({ id: g.id, label: g.label, icon: g.icon, href: g.href, count: g.count }));
