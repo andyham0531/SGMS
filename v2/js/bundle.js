@@ -7070,7 +7070,10 @@
       const start = new Date(weekStartYmd + "T00:00:00");
       const key = { from: compact(ymdOf(start)), grade: Number(grade), cls: Number(cls) };
       const cached = readCache("timetable", key);
-      if (cached) return Array.isArray(cached) ? { days: cached, capped: false } : cached;
+      if (cached) {
+        const out = Array.isArray(cached) ? { days: cached, capped: false } : cached;
+        return { ...out, days: fillMajorPractice(out.days, weekStartYmd, grade) };
+      }
       const daysOfWeek = Array.from({ length: 5 }, (_, i) => new Date(start.getTime() + i * 86400000));
       const rows = [];
       let capped = false;
@@ -7103,9 +7106,46 @@
       }
       const days = timetableDays(rows);
       if (days.length) writeCache("timetable", key, { days, capped });
-      return { days, capped };
+      return { days: fillMajorPractice(days, weekStartYmd, grade), capped };
     },
   };
+
+  function fillMajorPractice(days, weekStartYmd, grade) {
+    if (Number(grade) !== 2 || !Array.isArray(days) || !days.length) return days;
+    const start = new Date(String(weekStartYmd).slice(0, 10) + "T00:00:00");
+    const slots = [
+      { offset: 0, periods: [4, 5, 6] },
+      { offset: 1, periods: [4, 5, 6, 7] },
+    ];
+    const next = days.map((d) => ({
+      ...d,
+      periods: Array.isArray(d.periods) ? d.periods.slice() : [],
+    }));
+    slots.forEach(({ offset, periods }) => {
+      const ymd = ymdOf(new Date(start.getTime() + offset * 86400000));
+      let day = next.find((d) => String(d.date).slice(0, 10) === ymd);
+      if (!day) {
+        day = { date: ymd, periods: [] };
+        next.push(day);
+      }
+      periods.forEach((period) => {
+        if (day.periods.some((p) => p.period === period)) return;
+        day.periods.push({
+          period,
+          subject: "전공실기",
+          subjectFirst: "전공실기",
+          subjectAlt: "",
+          room: "",
+          teacher: "",
+          moving: false,
+          time: PERIOD_TIMES[period - 1] || "",
+        });
+      });
+      day.periods.sort((a, b) => a.period - b.period);
+    });
+    next.sort((a, b) => String(a.date).localeCompare(String(b.date)));
+    return next;
+  }
 
   /* ── 앱 상태에 반영 ───────────────────────────────────── */
   function store() {
