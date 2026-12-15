@@ -178,3 +178,23 @@ python3 build.py --check   # 번들만 만들고 지문은 그대로
 - 데스크톱(1025px 이상)은 그대로다 — 사이드바 항목·계정 메뉴·`학생회 모드로 전환` 카드 모두 이전과 같다.
   다만 묶음 화면(급식·시간표·학사일정·공지·투표·우산·커뮤니티·인권 Ask)은 세그먼트와 같은 760px 한 줄로
   모은다(`.group-screen .content`).
+
+## 인쇄 / PDF · 워드(.docx) 내려받기 (2026-12-15)
+
+- **인쇄는 「모달이 떠 있는 동안」이 기준이다.** iOS 사파리는 `window.print()` 가 돌아온 **뒤에**
+  미리보기를 만들기 때문에, 버튼을 누른 순간에만 `body.is-print-doc` 을 붙였다 떼면 인쇄 시점엔
+  클래스가 없어 앱 화면·모달 머리가 문서와 겹쳐 찍힌다(2026-12-15 아이패드 제보).
+  `js/app.js` 의 `syncPrintClass()` 가 `#modalRoot` 를 `MutationObserver` 로 지켜보며
+  `.doc-print-sheet` → `is-print-doc`, `.poster-print-sheet` → `is-print-poster` 를 붙이고,
+  모달이 닫히면 뗀다. `beforeprint`·`afterprint` 에서도 한 번 더 맞춘다.
+- **인쇄 규칙은 `css/views.css` 의 「문서 한 장 인쇄」 한 곳에만 있다.** `body.is-print-doc > *` 를
+  통째로 `display: none` 으로 지우고 `#modalRoot` 안에서 실제 인쇄할 모달 하나(`.is-print-active`)만
+  남긴다 — `visibility: hidden` 은 자리를 차지해 겹침·2쪽을 만들므로 쓰지 않는다.
+  새 인쇄 화면을 만들 때는 `.doc-print-sheet` 안에 서식을 넣기만 하면 이 규칙을 그대로 탄다.
+- **인쇄 버튼(`doc-print-run`·`poster-print-run`·`umb-qr-print`)은 클래스를 직접 떼지 않는다.**
+  떼는 일은 모달이 닫힐 때 `syncPrintClass` 가 한다. 여기에 타이머로 제거를 넣으면 위 버그가 되살아난다.
+- **기획안 내려받기는 진짜 OOXML `.docx`** (`js/views/dept/planning.js` 의 `proposalDocx`).
+  외부 라이브러리 없이 무압축 zip(store)으로 `[Content_Types].xml` · `_rels/.rels` ·
+  `word/document.xml` · `word/_rels/document.xml.rels` · `word/styles.xml` 을 만든다.
+  HTML 을 `application/msword`·`.doc` 으로 저장하던 방식은 카카오톡·아이패드 파일 앱에서 열리지 않았다.
+  파일 이름은 `프로젝트명_기획안.docx`, 버튼 이름은 「워드(.docx)」.
