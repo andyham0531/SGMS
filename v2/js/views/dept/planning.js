@@ -40,8 +40,8 @@
     const dept = store.dept(p.deptId) || store.dept("planning");
     /* 문서에 찍히는 부서명은 그 기획안을 실제로 올린 부서 — 푸터도 같은 이름을 쓴다. */
     const deptName = dept?.name || "기획부";
-    /* 작성자 — 올린 계정의 이름·부서·직책(예전 문서는 ownerId로 되짚는다). 학번은 쓰지 않는다. */
-    const writer = store.authorText(p);
+    /* 작성자 — 올린 계정의 이름·직책(가운뎃점 '·' 대신 줄바꿈으로 두 줄 표기). 학번은 쓰지 않는다. */
+    const writer = store.authorText(p).replace(/\s*·\s*/g, "\n");
     const start = p.eventDate;
     const end = p.endDate || p.eventDate;
     const content = p.sections.content || [p.sections.overview, p.sections.program].filter(Boolean).join("\n\n");
@@ -82,7 +82,7 @@
           <h1 class="pform-title">프로젝트 기획안</h1>
           <table class="pform-meta">
             <tr><th>담당부서</th><td>${f.deptName}</td></tr>
-            <tr><th>작성자</th><td>${f.writer}</td></tr>
+            <tr><th>작성자</th><td style="white-space:pre-line">${f.writer}</td></tr>
             <tr><th>담당교사</th><td data-pf-out="teacher">${f.teacher}</td></tr>
           </table>
         </div>
@@ -283,26 +283,26 @@
       + rowsArr.map((r) => `<hp:tr>${r}</hp:tr>`).join("")
       + '</hp:tbl>';
 
-    /* 우측 상단 3행 메타표 (담당부서/작성자/담당교사) */
+    /* 우측 상단 3행 메타표 (담당부서/작성자/담당교사) — 오른쪽 테두리가 잘리지 않도록 본문 폭(44500)보다 살짝 안쪽으로 배치 */
     const metaRows = [
-      ["담당부서", f.deptName],
-      ["작성자", f.writer],
-      ["담당교사", f.teacher],
-    ].map(([k, v], r) =>
-      tcXml(0, r, 4600, 1500, pXml(k, { paraPr: 1, charPr: 2 }), { margin: "200,200,80,80" })
-      + tcXml(1, r, 8600, 1500, pXml(v, { paraPr: 0, charPr: 2 }), { margin: "220,200,80,80" })
+      ["담당부서", f.deptName, 1500],
+      ["작성자", f.writer, 2100],
+      ["담당교사", f.teacher, 1500],
+    ].map(([k, v, mh], r) =>
+      tcXml(0, r, 4500, mh, pXml(k, { paraPr: 1, charPr: 2 }), { margin: "180,180,80,80" })
+      + tcXml(1, r, 8500, mh, pXml(v, { paraPr: 0, charPr: 2 }), { margin: "200,180,80,80" })
     );
-    const metaTbl = tblXml(2, metaRows, 13200, 4500, 2, 3, { bf: 2 });
+    const metaTbl = tblXml(2, metaRows, 13000, 5100, 2, 3, { bf: 2 });
 
     /* 상단 헤더 (좌: 프로젝트 기획안 / 우: 3행 메타표) */
     const headRow =
-      tcXml(0, 0, 31300, 4600, pXml("프로젝트 기획안", { paraPr: 0, charPr: 1 }), { bf: 1, valign: "CENTER", margin: "0,200,0,0" })
-      + tcXml(1, 0, 13200, 4600, `<hp:p id="${nextP()}" paraPrIDRef="3" styleIDRef="0" pageBreak="0" columnBreak="0" merged="0"><hp:run charPrIDRef="0">${metaTbl}</hp:run></hp:p>`, { bf: 1, valign: "TOP", margin: "0,0,0,0" });
-    const headTbl = tblXml(1, [headRow], 44500, 4600, 2, 1, { bf: 1 });
+      tcXml(0, 0, 30700, 5200, pXml("프로젝트 기획안", { paraPr: 0, charPr: 1 }), { bf: 1, valign: "CENTER", margin: "0,200,0,0" })
+      + tcXml(1, 0, 13400, 5200, `<hp:p id="${nextP()}" paraPrIDRef="3" styleIDRef="0" pageBreak="0" columnBreak="0" merged="0"><hp:run charPrIDRef="0">${metaTbl}</hp:run></hp:p>`, { bf: 1, valign: "TOP", margin: "0,150,0,0" });
+    const headTbl = tblXml(1, [headRow], 44100, 5200, 2, 1, { bf: 1 });
 
-    /* 본문 8행 표 — 독립된 표 셀 + 길이에 따른 글자 크기 자동 축소 */
+    /* 본문 8행 표 — 독립된 표 셀 + 길이에 따른 글자 크기 자동 축소 (폭 44100으로 우측 테두리 여유 확보) */
     const LW = 6400;
-    const VW = 38100;
+    const VW = 37700;
     const pCp = fitCharPr(f.purpose, 34, 2);
     const cCp = fitCharPr(f.content, 38, 17);
     const eCp = fitCharPr(f.effect, 34, 2);
