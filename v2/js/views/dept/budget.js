@@ -16,118 +16,212 @@
   }
 
   /* ============================================================
-     물품 주문 보고서 — 실제 엑셀 서식
-     “{행사명} 물품 주문 보고서” / no. 내용 옵션 수량 단가 배송비 합계금액 구매사이트 링크 / 총액
+     물품 주문 보고서 — 학교 공식 엑셀(.xlsx) 서식 1:1 동일
      ============================================================ */
   const numText = (v) => Number(v || 0).toLocaleString("ko-KR");
-  const plainNum = (v) => String(Math.max(0, Math.round(Number(v) || 0)));
+  const XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+  const xEsc = (v) => String(v == null ? "" : v)
+    .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
   function linkCell(row) {
     const url = String(row?.url || "").trim();
-    if (!/^https?:\/\//i.test(url)) return h`<span class="orpt-nolink">—</span>`;
+    if (!/^https?:\/\//i.test(url)) return h`<span class="orpt-nolink"></span>`;
     let host = "";
-    try {
-      host = new URL(url).hostname.replace(/^www\./, "");
-    } catch (e) {
-      host = "";
-    }
+    try { host = new URL(url).hostname.replace(/^www\./, ""); } catch (e) { host = ""; }
     return h`<a class="orpt-link" href="${url}" target="_blank" rel="noreferrer noopener" title="${url}">${host || "링크"}${icon("arrowUpRight")}</a>`;
   }
   S.orderLinkCell = linkCell;
 
-  /* CSV — 엑셀에서 바로 열리도록 UTF-8 BOM · 쉼표 구분 · 숫자는 서식 없이 */
-  function csvField(v) {
-    const s = v == null ? "" : String(v);
-    return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+  function buyerLabel(rep) {
+    return String(store.authorText(rep) || "").trim();
   }
-  /* 링크 열 — 엑셀·구글 시트에서 바로 눌리는 하이퍼링크 수식으로 내보낸다.
-     =HYPERLINK("https://…","구매링크") · 주소가 없으면 빈 칸 · 쉼표/따옴표는 csvField가 이스케이프한다. */
-  function csvLink(url) {
-    const u = String(url || "").trim();
-    if (!/^https?:\/\//i.test(u)) return "";
-    return `=HYPERLINK("${u}","구매링크")`;
+
+  /* 진짜 .xlsx 생성기 — 첨부한 공식 양식과 열 너비 · 행 높이 · 폰트 · 테두리 · 수식까지 동일 */
+  function orderXlsx(rep) {
+    const rows = rep.rows || [];
+    const slotCount = Math.max(10, rows.length);
+    const sumRow = 3 + slotCount;
+    const defaultBuyer = buyerLabel(rep);
+    const title = store.orderTitle(rep);
+
+    const colWidths = [4.13, 6.63, 54.38, 52.13, 7.13, 11.755, 13.0, 18.63, 20.38];
+    const colsXml = colWidths.map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`).join("");
+    const strCell = (ref, sIdx, val) =>
+      `<c r="${ref}" s="${sIdx}" t="inlineStr"><is><t xml:space="preserve">${xEsc(val)}</t></is></c>`;
+    const numCell = (ref, sIdx, val) =>
+      `<c r="${ref}" s="${sIdx}"><v>${Number(val) || 0}</v></c>`;
+    const fmlCell = (ref, sIdx, formula, cached) =>
+      `<c r="${ref}" s="${sIdx}"><f>${xEsc(formula)}</f><v>${Number(cached) || 0}</v></c>`;
+
+    const sheetRows = [];
+    /* 1행: 제목 (A1:I1 병합 · 20pt Bold · 아래 실선) */
+    sheetRows.push(`<row r="1" ht="39" customHeight="1">${strCell("A1", 1, title)}${"BCDEFGHI".split("").map((c) => `<c r="${c}1" s="2"/>`).join("")}</row>`);
+    /* 2행: 헤더 (A2 빈칸 · B2~I2) */
+    const headers = ["", "구매자", "품목", "옵션", "수량", "단가(원)", "배송비", "합계금액(원)", "링크"];
+    sheetRows.push(`<row r="2" ht="29.25" customHeight="1">${headers.map((t, i) => strCell(`${"ABCDEFGHI"[i]}2`, 3, t)).join("")}</row>`);
+
+    /* 3..(2+slotCount)행: 품목 (최소 10행, 항목 추가 시 자동 확장 + 테두리 유지) */
+    let grandTotal = 0;
+    for (let i = 0; i < slotCount; i += 1) {
+      const rNum = 3 + i;
+      const r = rows[i];
+      if (r) {
+        const qty = Number(r.qty) || 0;
+        const unit = Number(r.unit) || 0;
+        const ship = Number(r.ship) || 0;
+        const rowTotal = qty * unit + ship;
+        grandTotal += rowTotal;
+        sheetRows.push(
+          `<row r="${rNum}" ht="16.5" customHeight="1">`
+          + numCell(`A${rNum}`, 4, i + 1)
+          + strCell(`B${rNum}`, 5, r.buyer || defaultBuyer)
+          + strCell(`C${rNum}`, 4, r.name || "")
+          + strCell(`D${rNum}`, 4, r.option || "")
+          + numCell(`E${rNum}`, 4, qty)
+          + numCell(`F${rNum}`, 6, unit)
+          + numCell(`G${rNum}`, 6, ship)
+          + fmlCell(`H${rNum}`, 6, `E${rNum}*F${rNum}+G${rNum}`, rowTotal)
+          + strCell(`I${rNum}`, 5, r.url || "")
+          + `</row>`
+        );
+      } else {
+        sheetRows.push(
+          `<row r="${rNum}" ht="16.5" customHeight="1">`
+          + numCell(`A${rNum}`, 4, i + 1)
+          + strCell(`B${rNum}`, 5, "")
+          + strCell(`C${rNum}`, 4, "")
+          + strCell(`D${rNum}`, 4, "")
+          + strCell(`E${rNum}`, 4, "")
+          + strCell(`F${rNum}`, 6, "")
+          + strCell(`G${rNum}`, 6, "")
+          + fmlCell(`H${rNum}`, 6, `E${rNum}*F${rNum}+G${rNum}`, 0)
+          + strCell(`I${rNum}`, 5, "")
+          + `</row>`
+        );
+      }
+    }
+    /* 마지막 행: 합계 (A{sumRow}:G{sumRow} 병합 + H{sumRow}=SUM(H3:H{sumRow-1})) */
+    sheetRows.push(
+      `<row r="${sumRow}" ht="16.5" customHeight="1">`
+      + strCell(`A${sumRow}`, 4, "합계")
+      + "BCDEFG".split("").map((c) => `<c r="${c}${sumRow}" s="4"/>`).join("")
+      + fmlCell(`H${sumRow}`, 6, `SUM(H3:H${sumRow - 1})`, grandTotal)
+      + `<c r="${"I"}${sumRow}" s="6"/>`
+      + `</row>`
+    );
+
+    const XML_H = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\r\n';
+    const contentTypes = XML_H
+      + '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+      + '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+      + '<Default Extension="xml" ContentType="application/xml"/>'
+      + '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>'
+      + '<Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>'
+      + '<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>'
+      + '</Types>';
+    const rootRels = XML_H
+      + '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+      + '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>'
+      + '</Relationships>';
+    const wbRels = XML_H
+      + '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+      + '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>'
+      + '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>'
+      + '</Relationships>';
+    const workbook = XML_H
+      + '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
+      + '<sheets><sheet name="Sheet1" sheetId="1" r:id="rId1"/></sheets></workbook>';
+    const styles = XML_H
+      + '<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+      + '<numFmts count="1"><numFmt numFmtId="164" formatCode="_-* #,##0_-;\\-* #,##0_-;_-* &quot;-&quot;_-;_-@"/></numFmts>'
+      + '<fonts count="3">'
+      + '<font><sz val="11"/><name val="Malgun Gothic"/></font>'
+      + '<font><b/><sz val="20"/><name val="Malgun Gothic"/></font>'
+      + '<font><b/><sz val="11"/><name val="Malgun Gothic"/></font>'
+      + '</fonts>'
+      + '<fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills>'
+      + '<borders count="3">'
+      + '<border><left/><right/><top/><bottom/><diagonal/></border>'
+      + '<border><left/><right/><top/><bottom style="thin"><color rgb="FF000000"/></bottom><diagonal/></border>'
+      + '<border><left style="thin"><color rgb="FF000000"/></left><right style="thin"><color rgb="FF000000"/></right><top style="thin"><color rgb="FF000000"/></top><bottom style="thin"><color rgb="FF000000"/></bottom><diagonal/></border>'
+      + '</borders>'
+      + '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>'
+      + '<cellXfs count="7">'
+      + '<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>'
+      + '<xf numFmtId="0" fontId="1" fillId="0" borderId="1" xfId="0" applyFont="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>'
+      + '<xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyBorder="1"/>'
+      + '<xf numFmtId="0" fontId="2" fillId="0" borderId="2" xfId="0" applyFont="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>'
+      + '<xf numFmtId="0" fontId="0" fillId="0" borderId="2" xfId="0" applyFont="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>'
+      + '<xf numFmtId="0" fontId="0" fillId="0" borderId="2" xfId="0" applyFont="1" applyBorder="1" applyAlignment="1"><alignment vertical="center"/></xf>'
+      + '<xf numFmtId="164" fontId="0" fillId="0" borderId="2" xfId="0" applyNumberFormat="1" applyFont="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>'
+      + '</cellXfs>'
+      + '</styleSheet>';
+    const sheet = XML_H
+      + '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+      + `<cols>${colsXml}</cols>`
+      + `<sheetData>${sheetRows.join("")}</sheetData>`
+      + `<mergeCells count="2"><mergeCell ref="A1:I1"/><mergeCell ref="A${sumRow}:G${sumRow}"/></mergeCells>`
+      + '</worksheet>';
+
+    return S.zipStore([
+      { name: "[Content_Types].xml", data: S.utf8(contentTypes) },
+      { name: "_rels/.rels", data: S.utf8(rootRels) },
+      { name: "xl/workbook.xml", data: S.utf8(workbook) },
+      { name: "xl/_rels/workbook.xml.rels", data: S.utf8(wbRels) },
+      { name: "xl/styles.xml", data: S.utf8(styles) },
+      { name: "xl/worksheets/sheet1.xml", data: S.utf8(sheet) },
+    ]);
   }
-  S.csvLink = csvLink;
-  function orderCsv(rep) {
-    const head = ["no.", "내용", "옵션", "수량", "단가(원)", "배송비", "합계금액(원)", "구매사이트", "링크"];
-    const lines = [csvField(store.orderTitle(rep))];
-    /* 누가 올린 보고서인지 — 엑셀로 내려받아도 작성자 줄이 함께 남는다. */
-    lines.push(["작성자", store.authorText(rep)].map(csvField).join(","));
-    lines.push(head.map(csvField).join(","));
-    (rep.rows || []).forEach((r, i) => {
-      lines.push(
-        [
-          i + 1,
-          r.name,
-          r.option,
-          Number(r.qty) || 0,
-          Number(r.unit) || 0,
-          Number(r.ship) || 0,
-          store.orderRowTotal(r),
-          r.site,
-          csvLink(r.url),
-        ]
-          .map(csvField)
-          .join(",")
-      );
-    });
-    lines.push(["", "", "", "", "", "총액", store.orderReportTotal(rep), "", ""].map(csvField).join(","));
-    return "\uFEFF" + lines.join("\r\n") + "\r\n";
-  }
-  S.orderCsv = orderCsv;
+  S.orderXlsx = orderXlsx;
 
   S.exportOrderCsv = function (rep) {
     if (!rep) return;
-    const blob = new Blob([orderCsv(rep)], { type: "text/csv;charset=utf-8" });
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob);
-    a.download = store.orderTitle(rep).replace(/[\\/:*?"<>|]/g, "-") + ".csv";
-    a.style.display = "none";
-    document.body.appendChild(a);
-    a.click();
-    setTimeout(() => {
-      URL.revokeObjectURL(a.href);
-      a.remove();
-    }, 800);
+    const base = String(rep.eventName || "물품_주문_보고서").replace(/[\\/:*?"<>|]/g, "-").trim() || "물품_주문_보고서";
+    S.downloadFile(`(주문)${base}.xlsx`, orderXlsx(rep), XLSX_MIME);
   };
 
   function orderDoc(rep) {
     const rows = rep.rows || [];
+    const slotCount = Math.max(10, rows.length);
+    const defaultBuyer = buyerLabel(rep);
+    const slots = Array.from({ length: slotCount }, (_, i) => rows[i] || null);
     return h`
       <div class="orpt-wrap">
         <div class="orpt" id="orderDoc">
           <div class="orpt-title" data-orout="title"><span data-orout="event">${rep.eventName}</span> 물품 주문 보고서</div>
-          <div class="orpt-sub">${store.authorLine(rep)}</div>
           <div class="orpt-tablescroll">
             <table class="orpt-table">
             <colgroup>
-              <col class="c-no"><col class="c-name"><col class="c-opt"><col class="c-qty">
-              <col class="c-unit"><col class="c-ship"><col class="c-total"><col class="c-site"><col class="c-link">
+              <col class="c-no"><col class="c-buyer"><col class="c-name"><col class="c-opt"><col class="c-qty">
+              <col class="c-unit"><col class="c-ship"><col class="c-total"><col class="c-link">
             </colgroup>
             <thead>
-              <tr><th>no.</th><th>내용</th><th>옵션</th><th>수량</th><th>단가(원)</th><th>배송비</th><th>합계금액(원)</th><th>구매사이트</th><th>링크</th></tr>
+              <tr><th></th><th>구매자</th><th>품목</th><th>옵션</th><th>수량</th><th>단가(원)</th><th>배송비</th><th>합계금액(원)</th><th>링크</th></tr>
             </thead>
             <tbody>
-              ${rows.length
-                ? rows.map((r, i) => h`
+              ${slots.map((r, i) => r
+                ? h`
                   <tr>
                     <td class="c">${i + 1}</td>
-                    <td data-orout="${r.id}|name">${r.name || ""}</td>
+                    <td class="c">${r.buyer || defaultBuyer}</td>
+                    <td class="c" data-orout="${r.id}|name">${r.name || ""}</td>
                     <td class="c" data-orout="${r.id}|option">${r.option || ""}</td>
-                    <td class="num" data-orout="${r.id}|qty">${numText(r.qty)}</td>
-                    <td class="num" data-orout="${r.id}|unit">${numText(r.unit)}</td>
-                    <td class="num" data-orout="${r.id}|ship">${numText(r.ship)}</td>
-                    <td class="num" data-orout="${r.id}|total">${numText(store.orderRowTotal(r))}</td>
-                    <td class="c" data-orout="${r.id}|site">${r.site || ""}</td>
-                    <td class="c" data-orlink="${r.id}">${linkCell(r)}</td>
-                  </tr>`)
-                : h`<tr><td class="c orpt-empty" colspan="9">아직 담긴 항목이 없습니다.</td></tr>`}
+                    <td class="c" data-orout="${r.id}|qty">${numText(r.qty)}</td>
+                    <td class="c" data-orout="${r.id}|unit">${numText(r.unit)}</td>
+                    <td class="c" data-orout="${r.id}|ship">${numText(r.ship)}</td>
+                    <td class="c" data-orout="${r.id}|total">${numText(store.orderRowTotal(r))}</td>
+                    <td class="l" data-orlink="${r.id}">${linkCell(r)}</td>
+                  </tr>`
+                : h`
+                  <tr class="orpt-blank">
+                    <td class="c">${i + 1}</td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td>
+                  </tr>`)}
             </tbody>
             <tfoot>
               <tr class="total">
-                <td class="orpt-sumlabel" colspan="6">총액</td>
-                <td class="num" data-orout="sum">${numText(store.orderReportTotal(rep))}</td>
-                <td colspan="2"></td>
+                <td class="orpt-sumlabel" colspan="7">합계</td>
+                <td class="c" data-orout="sum">${numText(store.orderReportTotal(rep))}</td>
+                <td></td>
               </tr>
             </tfoot>
             </table>
@@ -583,7 +677,7 @@
             badge: orderBadge(selected),
             hint: stHint ? h`<span class="doc-bar-hint">${icon(st === "approved" ? "lock" : "info")}<span>${stHint}</span></span>` : "",
             actions: h`
-              <button class="btn btn-secondary btn-sm" data-action="order-csv" data-arg="${selected.id}">${icon("download")} 엑셀 (CSV)</button>
+              <button class="btn btn-secondary btn-sm" data-action="order-csv" data-arg="${selected.id}">${icon("download")} 엑셀 (.xlsx)</button>
               <button class="btn btn-secondary btn-sm" data-action="order-print" data-arg="${selected.id}">${icon("file")} 인쇄 / PDF</button>
               ${canEdit && (st === "draft" || st === "revision")
                 ? h`<button class="btn btn-sm" data-action="order-submit" data-arg="${selected.id}">${icon("send")} ${st === "revision" ? "다시 제출" : "선생님께 제출"}</button>`

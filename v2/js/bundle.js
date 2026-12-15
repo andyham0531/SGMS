@@ -14729,7 +14729,7 @@
         <div class="review-foot">
           <span class="faint" style="font-size:11px">${rep.submittedAt ? U.relative(rep.submittedAt) + " 제출" : U.relative(rep.updatedAt) + " 수정"}</span>
           <span class="grow"></span>
-          <button class="btn btn-secondary btn-sm" data-action="order-csv" data-arg="${rep.id}">${icon("download")} 엑셀 (CSV)</button>
+          <button class="btn btn-secondary btn-sm" data-action="order-csv" data-arg="${rep.id}">${icon("download")} 엑셀 (.xlsx)</button>
           <button class="btn btn-secondary btn-sm" data-action="doc-print-sheet" data-arg="order|${rep.id}">${icon("file")} 인쇄 / PDF</button>
           ${st === "submitted"
             ? (store.canDecideDocs()
@@ -18529,118 +18529,212 @@
   }
 
   /* ============================================================
-     물품 주문 보고서 — 실제 엑셀 서식
-     “{행사명} 물품 주문 보고서” / no. 내용 옵션 수량 단가 배송비 합계금액 구매사이트 링크 / 총액
+     물품 주문 보고서 — 학교 공식 엑셀(.xlsx) 서식 1:1 동일
      ============================================================ */
   const numText = (v) => Number(v || 0).toLocaleString("ko-KR");
-  const plainNum = (v) => String(Math.max(0, Math.round(Number(v) || 0)));
+  const XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+  const xEsc = (v) => String(v == null ? "" : v)
+    .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
   function linkCell(row) {
     const url = String(row?.url || "").trim();
-    if (!/^https?:\/\//i.test(url)) return h`<span class="orpt-nolink">—</span>`;
+    if (!/^https?:\/\//i.test(url)) return h`<span class="orpt-nolink"></span>`;
     let host = "";
-    try {
-      host = new URL(url).hostname.replace(/^www\./, "");
-    } catch (e) {
-      host = "";
-    }
+    try { host = new URL(url).hostname.replace(/^www\./, ""); } catch (e) { host = ""; }
     return h`<a class="orpt-link" href="${url}" target="_blank" rel="noreferrer noopener" title="${url}">${host || "링크"}${icon("arrowUpRight")}</a>`;
   }
   S.orderLinkCell = linkCell;
 
-  /* CSV — 엑셀에서 바로 열리도록 UTF-8 BOM · 쉼표 구분 · 숫자는 서식 없이 */
-  function csvField(v) {
-    const s = v == null ? "" : String(v);
-    return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+  function buyerLabel(rep) {
+    return String(store.authorText(rep) || "").trim();
   }
-  /* 링크 열 — 엑셀·구글 시트에서 바로 눌리는 하이퍼링크 수식으로 내보낸다.
-     =HYPERLINK("https://…","구매링크") · 주소가 없으면 빈 칸 · 쉼표/따옴표는 csvField가 이스케이프한다. */
-  function csvLink(url) {
-    const u = String(url || "").trim();
-    if (!/^https?:\/\//i.test(u)) return "";
-    return `=HYPERLINK("${u}","구매링크")`;
+
+  /* 진짜 .xlsx 생성기 — 첨부한 공식 양식과 열 너비 · 행 높이 · 폰트 · 테두리 · 수식까지 동일 */
+  function orderXlsx(rep) {
+    const rows = rep.rows || [];
+    const slotCount = Math.max(10, rows.length);
+    const sumRow = 3 + slotCount;
+    const defaultBuyer = buyerLabel(rep);
+    const title = store.orderTitle(rep);
+
+    const colWidths = [4.13, 6.63, 54.38, 52.13, 7.13, 11.755, 13.0, 18.63, 20.38];
+    const colsXml = colWidths.map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`).join("");
+    const strCell = (ref, sIdx, val) =>
+      `<c r="${ref}" s="${sIdx}" t="inlineStr"><is><t xml:space="preserve">${xEsc(val)}</t></is></c>`;
+    const numCell = (ref, sIdx, val) =>
+      `<c r="${ref}" s="${sIdx}"><v>${Number(val) || 0}</v></c>`;
+    const fmlCell = (ref, sIdx, formula, cached) =>
+      `<c r="${ref}" s="${sIdx}"><f>${xEsc(formula)}</f><v>${Number(cached) || 0}</v></c>`;
+
+    const sheetRows = [];
+    /* 1행: 제목 (A1:I1 병합 · 20pt Bold · 아래 실선) */
+    sheetRows.push(`<row r="1" ht="39" customHeight="1">${strCell("A1", 1, title)}${"BCDEFGHI".split("").map((c) => `<c r="${c}1" s="2"/>`).join("")}</row>`);
+    /* 2행: 헤더 (A2 빈칸 · B2~I2) */
+    const headers = ["", "구매자", "품목", "옵션", "수량", "단가(원)", "배송비", "합계금액(원)", "링크"];
+    sheetRows.push(`<row r="2" ht="29.25" customHeight="1">${headers.map((t, i) => strCell(`${"ABCDEFGHI"[i]}2`, 3, t)).join("")}</row>`);
+
+    /* 3..(2+slotCount)행: 품목 (최소 10행, 항목 추가 시 자동 확장 + 테두리 유지) */
+    let grandTotal = 0;
+    for (let i = 0; i < slotCount; i += 1) {
+      const rNum = 3 + i;
+      const r = rows[i];
+      if (r) {
+        const qty = Number(r.qty) || 0;
+        const unit = Number(r.unit) || 0;
+        const ship = Number(r.ship) || 0;
+        const rowTotal = qty * unit + ship;
+        grandTotal += rowTotal;
+        sheetRows.push(
+          `<row r="${rNum}" ht="16.5" customHeight="1">`
+          + numCell(`A${rNum}`, 4, i + 1)
+          + strCell(`B${rNum}`, 5, r.buyer || defaultBuyer)
+          + strCell(`C${rNum}`, 4, r.name || "")
+          + strCell(`D${rNum}`, 4, r.option || "")
+          + numCell(`E${rNum}`, 4, qty)
+          + numCell(`F${rNum}`, 6, unit)
+          + numCell(`G${rNum}`, 6, ship)
+          + fmlCell(`H${rNum}`, 6, `E${rNum}*F${rNum}+G${rNum}`, rowTotal)
+          + strCell(`I${rNum}`, 5, r.url || "")
+          + `</row>`
+        );
+      } else {
+        sheetRows.push(
+          `<row r="${rNum}" ht="16.5" customHeight="1">`
+          + numCell(`A${rNum}`, 4, i + 1)
+          + strCell(`B${rNum}`, 5, "")
+          + strCell(`C${rNum}`, 4, "")
+          + strCell(`D${rNum}`, 4, "")
+          + strCell(`E${rNum}`, 4, "")
+          + strCell(`F${rNum}`, 6, "")
+          + strCell(`G${rNum}`, 6, "")
+          + fmlCell(`H${rNum}`, 6, `E${rNum}*F${rNum}+G${rNum}`, 0)
+          + strCell(`I${rNum}`, 5, "")
+          + `</row>`
+        );
+      }
+    }
+    /* 마지막 행: 합계 (A{sumRow}:G{sumRow} 병합 + H{sumRow}=SUM(H3:H{sumRow-1})) */
+    sheetRows.push(
+      `<row r="${sumRow}" ht="16.5" customHeight="1">`
+      + strCell(`A${sumRow}`, 4, "합계")
+      + "BCDEFG".split("").map((c) => `<c r="${c}${sumRow}" s="4"/>`).join("")
+      + fmlCell(`H${sumRow}`, 6, `SUM(H3:H${sumRow - 1})`, grandTotal)
+      + `<c r="${"I"}${sumRow}" s="6"/>`
+      + `</row>`
+    );
+
+    const XML_H = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\r\n';
+    const contentTypes = XML_H
+      + '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+      + '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+      + '<Default Extension="xml" ContentType="application/xml"/>'
+      + '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>'
+      + '<Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>'
+      + '<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>'
+      + '</Types>';
+    const rootRels = XML_H
+      + '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+      + '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>'
+      + '</Relationships>';
+    const wbRels = XML_H
+      + '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+      + '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>'
+      + '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>'
+      + '</Relationships>';
+    const workbook = XML_H
+      + '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
+      + '<sheets><sheet name="Sheet1" sheetId="1" r:id="rId1"/></sheets></workbook>';
+    const styles = XML_H
+      + '<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+      + '<numFmts count="1"><numFmt numFmtId="164" formatCode="_-* #,##0_-;\\-* #,##0_-;_-* &quot;-&quot;_-;_-@"/></numFmts>'
+      + '<fonts count="3">'
+      + '<font><sz val="11"/><name val="Malgun Gothic"/></font>'
+      + '<font><b/><sz val="20"/><name val="Malgun Gothic"/></font>'
+      + '<font><b/><sz val="11"/><name val="Malgun Gothic"/></font>'
+      + '</fonts>'
+      + '<fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills>'
+      + '<borders count="3">'
+      + '<border><left/><right/><top/><bottom/><diagonal/></border>'
+      + '<border><left/><right/><top/><bottom style="thin"><color rgb="FF000000"/></bottom><diagonal/></border>'
+      + '<border><left style="thin"><color rgb="FF000000"/></left><right style="thin"><color rgb="FF000000"/></right><top style="thin"><color rgb="FF000000"/></top><bottom style="thin"><color rgb="FF000000"/></bottom><diagonal/></border>'
+      + '</borders>'
+      + '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>'
+      + '<cellXfs count="7">'
+      + '<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>'
+      + '<xf numFmtId="0" fontId="1" fillId="0" borderId="1" xfId="0" applyFont="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>'
+      + '<xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyBorder="1"/>'
+      + '<xf numFmtId="0" fontId="2" fillId="0" borderId="2" xfId="0" applyFont="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>'
+      + '<xf numFmtId="0" fontId="0" fillId="0" borderId="2" xfId="0" applyFont="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>'
+      + '<xf numFmtId="0" fontId="0" fillId="0" borderId="2" xfId="0" applyFont="1" applyBorder="1" applyAlignment="1"><alignment vertical="center"/></xf>'
+      + '<xf numFmtId="164" fontId="0" fillId="0" borderId="2" xfId="0" applyNumberFormat="1" applyFont="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>'
+      + '</cellXfs>'
+      + '</styleSheet>';
+    const sheet = XML_H
+      + '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+      + `<cols>${colsXml}</cols>`
+      + `<sheetData>${sheetRows.join("")}</sheetData>`
+      + `<mergeCells count="2"><mergeCell ref="A1:I1"/><mergeCell ref="A${sumRow}:G${sumRow}"/></mergeCells>`
+      + '</worksheet>';
+
+    return S.zipStore([
+      { name: "[Content_Types].xml", data: S.utf8(contentTypes) },
+      { name: "_rels/.rels", data: S.utf8(rootRels) },
+      { name: "xl/workbook.xml", data: S.utf8(workbook) },
+      { name: "xl/_rels/workbook.xml.rels", data: S.utf8(wbRels) },
+      { name: "xl/styles.xml", data: S.utf8(styles) },
+      { name: "xl/worksheets/sheet1.xml", data: S.utf8(sheet) },
+    ]);
   }
-  S.csvLink = csvLink;
-  function orderCsv(rep) {
-    const head = ["no.", "내용", "옵션", "수량", "단가(원)", "배송비", "합계금액(원)", "구매사이트", "링크"];
-    const lines = [csvField(store.orderTitle(rep))];
-    /* 누가 올린 보고서인지 — 엑셀로 내려받아도 작성자 줄이 함께 남는다. */
-    lines.push(["작성자", store.authorText(rep)].map(csvField).join(","));
-    lines.push(head.map(csvField).join(","));
-    (rep.rows || []).forEach((r, i) => {
-      lines.push(
-        [
-          i + 1,
-          r.name,
-          r.option,
-          Number(r.qty) || 0,
-          Number(r.unit) || 0,
-          Number(r.ship) || 0,
-          store.orderRowTotal(r),
-          r.site,
-          csvLink(r.url),
-        ]
-          .map(csvField)
-          .join(",")
-      );
-    });
-    lines.push(["", "", "", "", "", "총액", store.orderReportTotal(rep), "", ""].map(csvField).join(","));
-    return "\uFEFF" + lines.join("\r\n") + "\r\n";
-  }
-  S.orderCsv = orderCsv;
+  S.orderXlsx = orderXlsx;
 
   S.exportOrderCsv = function (rep) {
     if (!rep) return;
-    const blob = new Blob([orderCsv(rep)], { type: "text/csv;charset=utf-8" });
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob);
-    a.download = store.orderTitle(rep).replace(/[\\/:*?"<>|]/g, "-") + ".csv";
-    a.style.display = "none";
-    document.body.appendChild(a);
-    a.click();
-    setTimeout(() => {
-      URL.revokeObjectURL(a.href);
-      a.remove();
-    }, 800);
+    const base = String(rep.eventName || "물품_주문_보고서").replace(/[\\/:*?"<>|]/g, "-").trim() || "물품_주문_보고서";
+    S.downloadFile(`(주문)${base}.xlsx`, orderXlsx(rep), XLSX_MIME);
   };
 
   function orderDoc(rep) {
     const rows = rep.rows || [];
+    const slotCount = Math.max(10, rows.length);
+    const defaultBuyer = buyerLabel(rep);
+    const slots = Array.from({ length: slotCount }, (_, i) => rows[i] || null);
     return h`
       <div class="orpt-wrap">
         <div class="orpt" id="orderDoc">
           <div class="orpt-title" data-orout="title"><span data-orout="event">${rep.eventName}</span> 물품 주문 보고서</div>
-          <div class="orpt-sub">${store.authorLine(rep)}</div>
           <div class="orpt-tablescroll">
             <table class="orpt-table">
             <colgroup>
-              <col class="c-no"><col class="c-name"><col class="c-opt"><col class="c-qty">
-              <col class="c-unit"><col class="c-ship"><col class="c-total"><col class="c-site"><col class="c-link">
+              <col class="c-no"><col class="c-buyer"><col class="c-name"><col class="c-opt"><col class="c-qty">
+              <col class="c-unit"><col class="c-ship"><col class="c-total"><col class="c-link">
             </colgroup>
             <thead>
-              <tr><th>no.</th><th>내용</th><th>옵션</th><th>수량</th><th>단가(원)</th><th>배송비</th><th>합계금액(원)</th><th>구매사이트</th><th>링크</th></tr>
+              <tr><th></th><th>구매자</th><th>품목</th><th>옵션</th><th>수량</th><th>단가(원)</th><th>배송비</th><th>합계금액(원)</th><th>링크</th></tr>
             </thead>
             <tbody>
-              ${rows.length
-                ? rows.map((r, i) => h`
+              ${slots.map((r, i) => r
+                ? h`
                   <tr>
                     <td class="c">${i + 1}</td>
-                    <td data-orout="${r.id}|name">${r.name || ""}</td>
+                    <td class="c">${r.buyer || defaultBuyer}</td>
+                    <td class="c" data-orout="${r.id}|name">${r.name || ""}</td>
                     <td class="c" data-orout="${r.id}|option">${r.option || ""}</td>
-                    <td class="num" data-orout="${r.id}|qty">${numText(r.qty)}</td>
-                    <td class="num" data-orout="${r.id}|unit">${numText(r.unit)}</td>
-                    <td class="num" data-orout="${r.id}|ship">${numText(r.ship)}</td>
-                    <td class="num" data-orout="${r.id}|total">${numText(store.orderRowTotal(r))}</td>
-                    <td class="c" data-orout="${r.id}|site">${r.site || ""}</td>
-                    <td class="c" data-orlink="${r.id}">${linkCell(r)}</td>
-                  </tr>`)
-                : h`<tr><td class="c orpt-empty" colspan="9">아직 담긴 항목이 없습니다.</td></tr>`}
+                    <td class="c" data-orout="${r.id}|qty">${numText(r.qty)}</td>
+                    <td class="c" data-orout="${r.id}|unit">${numText(r.unit)}</td>
+                    <td class="c" data-orout="${r.id}|ship">${numText(r.ship)}</td>
+                    <td class="c" data-orout="${r.id}|total">${numText(store.orderRowTotal(r))}</td>
+                    <td class="l" data-orlink="${r.id}">${linkCell(r)}</td>
+                  </tr>`
+                : h`
+                  <tr class="orpt-blank">
+                    <td class="c">${i + 1}</td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td>
+                  </tr>`)}
             </tbody>
             <tfoot>
               <tr class="total">
-                <td class="orpt-sumlabel" colspan="6">총액</td>
-                <td class="num" data-orout="sum">${numText(store.orderReportTotal(rep))}</td>
-                <td colspan="2"></td>
+                <td class="orpt-sumlabel" colspan="7">합계</td>
+                <td class="c" data-orout="sum">${numText(store.orderReportTotal(rep))}</td>
+                <td></td>
               </tr>
             </tfoot>
             </table>
@@ -19096,7 +19190,7 @@
             badge: orderBadge(selected),
             hint: stHint ? h`<span class="doc-bar-hint">${icon(st === "approved" ? "lock" : "info")}<span>${stHint}</span></span>` : "",
             actions: h`
-              <button class="btn btn-secondary btn-sm" data-action="order-csv" data-arg="${selected.id}">${icon("download")} 엑셀 (CSV)</button>
+              <button class="btn btn-secondary btn-sm" data-action="order-csv" data-arg="${selected.id}">${icon("download")} 엑셀 (.xlsx)</button>
               <button class="btn btn-secondary btn-sm" data-action="order-print" data-arg="${selected.id}">${icon("file")} 인쇄 / PDF</button>
               ${canEdit && (st === "draft" || st === "revision")
                 ? h`<button class="btn btn-sm" data-action="order-submit" data-arg="${selected.id}">${icon("send")} ${st === "revision" ? "다시 제출" : "선생님께 제출"}</button>`
@@ -19761,8 +19855,20 @@
   }
   S.proposalDocFields = docFields;
 
-  /* 화면용 문서 — 표 구조·data-pf-out 은 기존 양식 작성 미리보기와 같다. */
+  /* 글자 수에 맞춰 칸 안에 들어가도록 폰트 크기(px)를 자동 조절한다. */
+  function fitPreviewPx(text, charsPerLine, maxLines, basePx = 12, minPx = 9) {
+    const lines = String(text || "").split("\n").reduce((n, l) => n + Math.max(1, Math.ceil(l.length / charsPerLine)), 0);
+    if (lines <= maxLines) return basePx;
+    const scaled = Math.floor((basePx * maxLines / lines) * 10) / 10;
+    return Math.max(minPx, Math.min(basePx, scaled));
+  }
+
+  /* 화면용 문서 — 선생님께 제출하는 한글 기획안 양식과 1:1 동일(흰 바탕 · 검은 선 · 굴림 · 독립 셀) */
   function docMarkup(f) {
+    const pSz = fitPreviewPx(f.purpose, 34, 2, 12, 9.5);
+    const cSz = fitPreviewPx(f.content, 36, 17, 12, 8.5);
+    const eSz = fitPreviewPx(f.effect, 34, 2, 12, 9.5);
+    const rSz = fitPreviewPx(f.requests, 34, 2, 12, 9.5);
     return h`
       <div class="pform" id="proposalDoc">
         <div class="pform-top">
@@ -19778,10 +19884,10 @@
             <tr><th>행사명</th><td data-pf-out="title">${f.title}</td></tr>
             <tr><th>일시</th><td data-pf-out="period" class="pform-period">${f.period}</td></tr>
             <tr><th>장소</th><td data-pf-out="place">${f.place}</td></tr>
-            <tr><th>시행목적</th><td data-pf-out="purpose">${f.purpose}</td></tr>
-            <tr class="pform-big"><th>일정<br>및<br>내용</th><td data-pf-out="content">${f.content}</td></tr>
-            <tr><th>기대효과</th><td data-pf-out="effect">${f.effect}</td></tr>
-            <tr><th>제안 및 요<br>구사항</th><td data-pf-out="requests">${f.requests}</td></tr>
+            <tr><th>시행목적</th><td data-pf-out="purpose" style="font-size:${pSz}px">${f.purpose}</td></tr>
+            <tr class="pform-big"><th>일정<br>및<br>내용</th><td data-pf-out="content" style="font-size:${cSz}px">${f.content}</td></tr>
+            <tr><th>기대효과</th><td data-pf-out="effect" style="font-size:${eSz}px">${f.effect}</td></tr>
+            <tr><th>제안 및<br>요구사항</th><td data-pf-out="requests" style="font-size:${rSz}px">${f.requests}</td></tr>
             <tr><th>작성일자</th><td data-pf-out="written">${f.written}</td></tr>
           </tbody>
         </table>
@@ -19803,35 +19909,37 @@
   const xmlEsc = (v) => String(v == null ? "" : v)
     .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
   /* 한 칸의 글 — 줄바꿈은 <w:br/> 로 남겨 엔터가 사라지지 않게 한다. */
-  const wRuns = (text, { bold = false, size = 21 } = {}) => {
-    const rpr = '<w:rPr><w:rFonts w:ascii="Malgun Gothic" w:eastAsia="맑은 고딕" w:hAnsi="Malgun Gothic" w:cs="Malgun Gothic"/>'
+  const wRuns = (text, { bold = false, size = 20, font = "굴림체" } = {}) => {
+    const rpr = `<w:rPr><w:rFonts w:ascii="${font}" w:eastAsia="${font}" w:hAnsi="${font}" w:cs="${font}"/>`
       + (bold ? "<w:b/>" : "")
       + `<w:sz w:val="${size}"/><w:szCs w:val="${size}"/></w:rPr>`;
     return String(text == null ? "" : text).replace(/\r\n/g, "\n").split("\n")
       .map((line, i) => `<w:r>${rpr}${i ? "<w:br/>" : ""}<w:t xml:space="preserve">${xmlEsc(line)}</w:t></w:r>`)
       .join("");
   };
-  const wPara = (runs, { jc = "", before = 0, after = 0 } = {}) => {
+  const wPara = (runs, { jc = "", before = 0, after = 0, line = 260 } = {}) => {
     const ppr = (jc ? `<w:jc w:val="${jc}"/>` : "")
-      + (before || after ? `<w:spacing w:before="${before}" w:after="${after}"/>` : "");
-    return `<w:p>${ppr ? `<w:pPr>${ppr}</w:pPr>` : ""}${runs}</w:p>`;
+      + `<w:spacing w:before="${before}" w:after="${after}" w:line="${line}" w:lineRule="auto"/>`;
+    return `<w:p><w:pPr>${ppr}</w:pPr>${runs}</w:p>`;
   };
-  const wCell = (text, { w = 2000, fill = "", bold = false, size = 21, jc = "", valign = "center" } = {}) =>
+  const wCell = (text, { w = 2000, fill = "", bold = false, size = 20, jc = "", valign = "center", line = 260 } = {}) =>
     "<w:tc><w:tcPr>"
     + `<w:tcW w:w="${w}" w:type="dxa"/>`
     + (fill ? `<w:shd w:val="clear" w:color="auto" w:fill="${fill}"/>` : "")
     + `<w:vAlign w:val="${valign}"/></w:tcPr>`
-    + wPara(wRuns(text, { bold, size }), { jc })
+    + wPara(wRuns(text, { bold, size }), { jc, line })
     + "</w:tc>";
   const wRow = (cells, { minH = 0 } = {}) =>
     "<w:tr>" + (minH ? `<w:trPr><w:trHeight w:val="${minH}" w:hRule="atLeast"/></w:trPr>` : "") + cells.join("") + "</w:tr>";
-  const wTable = (rows, { w, widths, jc = "" }) =>
+  const wTable = (rows, { w, widths, jc = "", outerSz = 12, innerSz = 4, borderless = false } = {}) =>
     "<w:tbl><w:tblPr>"
     + `<w:tblW w:w="${w}" w:type="dxa"/>`
     + (jc ? `<w:jc w:val="${jc}"/>` : "")
     + "<w:tblBorders>"
-    + ["top", "left", "bottom", "right", "insideH", "insideV"]
-      .map((side) => `<w:${side} w:val="single" w:sz="4" w:space="0" w:color="000000"/>`).join("")
+    + (borderless
+      ? ["top", "left", "bottom", "right", "insideH", "insideV"].map((s2) => `<w:${s2} w:val="none"/>`).join("")
+      : ["top", "left", "bottom", "right"].map((s2) => `<w:${s2} w:val="single" w:sz="${outerSz}" w:space="0" w:color="000000"/>`).join("")
+        + ["insideH", "insideV"].map((s2) => `<w:${s2} w:val="single" w:sz="${innerSz}" w:space="0" w:color="000000"/>`).join(""))
     + "</w:tblBorders>"
     + '<w:tblLayout w:type="fixed"/></w:tblPr>'
     + `<w:tblGrid>${widths.map((x) => `<w:gridCol w:w="${x}"/>`).join("")}</w:tblGrid>`
@@ -19885,6 +19993,10 @@
     return joinBytes(chunks);
   }
 
+  S.zipStore = zipStore;
+  S.utf8 = utf8;
+  S.xmlEsc = xmlEsc;
+
   const CONTENT_TYPES = XML_HEAD
     + '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
     + '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
@@ -19903,43 +20015,60 @@
   const STYLES = XML_HEAD
     + `<w:styles ${NS_W}>`
     + "<w:docDefaults><w:rPrDefault><w:rPr>"
-    + '<w:rFonts w:ascii="Malgun Gothic" w:eastAsia="맑은 고딕" w:hAnsi="Malgun Gothic" w:cs="Malgun Gothic"/>'
-    + '<w:sz w:val="21"/><w:szCs w:val="21"/></w:rPr></w:rPrDefault>'
-    + '<w:pPrDefault><w:pPr><w:spacing w:after="0" w:line="276" w:lineRule="auto"/></w:pPr></w:pPrDefault>'
+    + '<w:rFonts w:ascii="굴림체" w:eastAsia="굴림체" w:hAnsi="굴림체" w:cs="굴림체"/>'
+    + '<w:sz w:val="20"/><w:szCs w:val="20"/></w:rPr></w:rPrDefault>'
+    + '<w:pPrDefault><w:pPr><w:spacing w:after="0" w:line="260" w:lineRule="auto"/></w:pPr></w:pPrDefault>'
     + "</w:docDefaults>"
     + '<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/></w:style>'
     + "</w:styles>";
 
-  /* A4 한 장 · 여백 20mm — 본문 폭 9638 twips(11906 - 1134×2) */
+  /* 칸 높이를 넘지 않도록 긴 글은 half-pt 단위로 자동 축소한다. */
+  function fitHalfPt(text, charsPerLine, maxLines, baseHalfPt = 20, minHalfPt = 14) {
+    const lines = String(text || "").split("\n").reduce((n, l) => n + Math.max(1, Math.ceil(l.length / charsPerLine)), 0);
+    if (lines <= maxLines) return baseHalfPt;
+    const scaled = Math.floor((baseHalfPt * maxLines) / lines);
+    return Math.max(minHalfPt, Math.min(baseHalfPt, scaled));
+  }
+
+  /* A4 한 장 · 여백 18mm — 한글 기획안 양식과 1:1 동일(흰 바탕 · 검은 선 · 굴림체 · 독립 셀) */
   function docxDocument(f) {
-    const LABEL_W = 1900;
-    const VALUE_W = 7738;
-    const th = (label) => wCell(label, { w: LABEL_W, fill: "F1F3F9", bold: true });
-    const td = (value, opts = {}) => wCell(value, Object.assign({ w: VALUE_W }, opts));
+    const LABEL_W = 1450;
+    const VALUE_W = 8450;
+    const th = (label) => wCell(label, { w: LABEL_W, jc: "center", size: 20 });
+    const td = (value, opts = {}) => wCell(value, Object.assign({ w: VALUE_W, size: 20 }, opts));
     const meta = wTable([
-      wRow([wCell("담당부서", { w: 1500, fill: "F1F3F9", bold: true, size: 19 }), wCell(f.deptName, { w: 3600, size: 19 })]),
-      wRow([wCell("작성자", { w: 1500, fill: "F1F3F9", bold: true, size: 19 }), wCell(f.writer, { w: 3600, size: 19 })]),
-      wRow([wCell("담당교사", { w: 1500, fill: "F1F3F9", bold: true, size: 19 }), wCell(f.teacher, { w: 3600, size: 19 })]),
-    ], { w: 5100, widths: [1500, 3600], jc: "right" });
+      wRow([wCell("담당부서", { w: 1150, jc: "center", size: 18 }), wCell(f.deptName, { w: 1950, size: 18 })], { minH: 340 }),
+      wRow([wCell("작성자", { w: 1150, jc: "center", size: 18 }), wCell(f.writer, { w: 1950, size: 18 })], { minH: 340 }),
+      wRow([wCell("담당교사", { w: 1150, jc: "center", size: 18 }), wCell(f.teacher, { w: 1950, size: 18 })], { minH: 340 }),
+    ], { w: 3100, widths: [1150, 1950], jc: "right", outerSz: 8, innerSz: 4 });
+    const header = `<w:tbl><w:tblPr><w:tblW w:w="9900" w:type="dxa"/><w:tblBorders>`
+      + ["top", "left", "bottom", "right", "insideH", "insideV"].map((s2) => `<w:${s2} w:val="none"/>`).join("")
+      + `</w:tblBorders><w:tblLayout w:type="fixed"/></w:tblPr><w:tblGrid><w:gridCol w:w="6600"/><w:gridCol w:w="3300"/></w:tblGrid>`
+      + `<w:tr><w:tc><w:tcPr><w:tcW w:w="6600" w:type="dxa"/><w:vAlign w:val="center"/></w:tcPr>`
+      + wPara(wRuns("프로젝트 기획안", { size: 44 }), { jc: "left", after: 60 })
+      + `</w:tc><w:tc><w:tcPr><w:tcW w:w="3300" w:type="dxa"/><w:vAlign w:val="top"/></w:tcPr>${meta}<w:p/></w:tc></w:tr></w:tbl>`;
+    const pSz = fitHalfPt(f.purpose, 34, 2, 20, 15);
+    const cSz = fitHalfPt(f.content, 38, 18, 20, 14);
+    const eSz = fitHalfPt(f.effect, 34, 2, 20, 15);
+    const rSz = fitHalfPt(f.requests, 34, 2, 20, 15);
     const main = wTable([
-      wRow([th("행사명"), td(f.title)]),
-      wRow([th("일시"), td(f.period)]),
-      wRow([th("장소"), td(f.place)]),
-      wRow([th("시행목적"), td(f.purpose)]),
-      wRow([th("일정\n및\n내용"), td(f.content, { valign: "top" })], { minH: 4000 }),
-      wRow([th("기대효과"), td(f.effect)]),
-      wRow([th("제안 및 요구사항"), td(f.requests)]),
-      wRow([th("작성일자"), td(f.written)]),
-    ], { w: LABEL_W + VALUE_W, widths: [LABEL_W, VALUE_W] });
+      wRow([th("행사명"), td(f.title, { size: fitHalfPt(f.title, 34, 1, 20, 16) })], { minH: 540 }),
+      wRow([th("일시"), td(f.period)], { minH: 540 }),
+      wRow([th("장소"), td(f.place)], { minH: 540 }),
+      wRow([th("시행목적"), td(f.purpose, { size: pSz, line: pSz < 18 ? 220 : 250 })], { minH: 760 }),
+      wRow([th("일정\n및\n내용"), td(f.content, { valign: "top", size: cSz, line: cSz < 18 ? 220 : 250 })], { minH: 5200 }),
+      wRow([th("기대효과"), td(f.effect, { size: eSz, line: eSz < 18 ? 220 : 250 })], { minH: 760 }),
+      wRow([th("제안 및\n요구사항"), td(f.requests, { size: rSz, line: rSz < 18 ? 220 : 250 })], { minH: 820 }),
+      wRow([th("작성일자"), td(f.written)], { minH: 540 }),
+    ], { w: LABEL_W + VALUE_W, widths: [LABEL_W, VALUE_W], outerSz: 12, innerSz: 4 });
     return XML_HEAD
       + `<w:document ${NS_W}><w:body>`
-      + wPara(wRuns("프로젝트 기획안", { bold: true, size: 36 }), { jc: "center", after: 240 })
-      + meta
-      + wPara(wRuns("", { size: 12 }))
+      + header
+      + wPara(wRuns("", { size: 10 }), { after: 60 })
       + main
-      + wPara(wRuns(f.foot, { bold: true, size: 21 }), { jc: "center", before: 240 })
+      + wPara(wRuns(f.foot, { size: 22 }), { jc: "center", before: 220 })
       + '<w:sectPr><w:pgSz w:w="11906" w:h="16838"/>'
-      + '<w:pgMar w:top="1134" w:right="1134" w:bottom="1134" w:left="1134" w:header="720" w:footer="720" w:gutter="0"/>'
+      + '<w:pgMar w:top="1020" w:right="1000" w:bottom="960" w:left="1000" w:header="720" w:footer="720" w:gutter="0"/>'
       + "</w:sectPr></w:body></w:document>";
   }
 
@@ -20779,7 +20908,7 @@
             <button class="btn btn-secondary btn-sm" data-action="submission-open" data-arg="${s.kind}|${s.id}">보기 · 의견</button>
             ${s.download === "poster" ? h`<button class="btn btn-secondary btn-sm" data-action="poster-download" data-arg="${s.id}">${icon("download")} 내려받기</button>` : ""}
             ${s.download === "sports" ? h`<button class="btn btn-secondary btn-sm" data-action="sports-report-html" data-arg="${s.id}">${icon("download")} 파일</button>` : ""}
-            ${s.download === "order" ? h`<button class="btn btn-secondary btn-sm" data-action="order-csv" data-arg="${s.id}">${icon("download")} CSV</button>` : ""}
+            ${s.download === "order" ? h`<button class="btn btn-secondary btn-sm" data-action="order-csv" data-arg="${s.id}">${icon("download")} 엑셀 (.xlsx)</button>` : ""}
           </div>
         </div>
       </article>`;
@@ -21165,7 +21294,7 @@
         <button class="btn btn-secondary" data-modal-close="1">닫기</button>
         ${s.download === "poster" ? h`<button class="btn btn-secondary" data-action="poster-download" data-arg="${id}">${icon("download")} 포스터 내려받기</button>` : ""}
         ${s.download === "sports" ? h`<button class="btn btn-secondary" data-action="sports-report-html" data-arg="${id}">${icon("download")} 파일 내려받기</button>` : ""}
-        ${s.download === "order" ? h`<button class="btn btn-secondary" data-action="order-csv" data-arg="${id}">${icon("download")} CSV 내려받기</button>` : ""}
+        ${s.download === "order" ? h`<button class="btn btn-secondary" data-action="order-csv" data-arg="${id}">${icon("download")} 엑셀 (.xlsx)</button>` : ""}
         ${s.print ? h`<button class="btn btn-secondary" data-action="submission-print" data-arg="${kind}|${id}">${icon("file")} 인쇄 / PDF</button>` : ""}
         ${canNote ? h`<button class="btn" data-action="submission-note-save" data-arg="${kind}|${id}">의견 남기기</button>` : ""}`,
     });
@@ -24378,7 +24507,7 @@
     const rep = store.orderReport(arg);
     if (!rep) return;
     S.exportOrderCsv(rep);
-    UI.toast("엑셀용 CSV를 만들었어요");
+    UI.toast("엑셀(.xlsx) 파일을 만들었어요");
   };
   /* 인쇄 / PDF — 화면 전체가 아니라 “물품 주문 보고서” 한 장만 A4로 인쇄한다. */
   A["order-print"] = (arg) => {

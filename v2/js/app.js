@@ -3203,7 +3203,7 @@
     const rep = store.orderReport(arg);
     if (!rep) return;
     S.exportOrderCsv(rep);
-    UI.toast("엑셀용 CSV를 만들었어요");
+    UI.toast("엑셀(.xlsx) 파일을 만들었어요");
   };
   /* 인쇄 / PDF — 화면 전체가 아니라 “물품 주문 보고서” 한 장만 A4로 인쇄한다. */
   A["order-print"] = (arg) => {

@@ -42,7 +42,7 @@
             <button class="btn btn-secondary btn-sm" data-action="submission-open" data-arg="${s.kind}|${s.id}">보기 · 의견</button>
             ${s.download === "poster" ? h`<button class="btn btn-secondary btn-sm" data-action="poster-download" data-arg="${s.id}">${icon("download")} 내려받기</button>` : ""}
             ${s.download === "sports" ? h`<button class="btn btn-secondary btn-sm" data-action="sports-report-html" data-arg="${s.id}">${icon("download")} 파일</button>` : ""}
-            ${s.download === "order" ? h`<button class="btn btn-secondary btn-sm" data-action="order-csv" data-arg="${s.id}">${icon("download")} CSV</button>` : ""}
+            ${s.download === "order" ? h`<button class="btn btn-secondary btn-sm" data-action="order-csv" data-arg="${s.id}">${icon("download")} 엑셀 (.xlsx)</button>` : ""}
           </div>
         </div>
       </article>`;
@@ -428,7 +428,7 @@
         <button class="btn btn-secondary" data-modal-close="1">닫기</button>
         ${s.download === "poster" ? h`<button class="btn btn-secondary" data-action="poster-download" data-arg="${id}">${icon("download")} 포스터 내려받기</button>` : ""}
         ${s.download === "sports" ? h`<button class="btn btn-secondary" data-action="sports-report-html" data-arg="${id}">${icon("download")} 파일 내려받기</button>` : ""}
-        ${s.download === "order" ? h`<button class="btn btn-secondary" data-action="order-csv" data-arg="${id}">${icon("download")} CSV 내려받기</button>` : ""}
+        ${s.download === "order" ? h`<button class="btn btn-secondary" data-action="order-csv" data-arg="${id}">${icon("download")} 엑셀 (.xlsx)</button>` : ""}
         ${s.print ? h`<button class="btn btn-secondary" data-action="submission-print" data-arg="${kind}|${id}">${icon("file")} 인쇄 / PDF</button>` : ""}
         ${canNote ? h`<button class="btn" data-action="submission-note-save" data-arg="${kind}|${id}">의견 남기기</button>` : ""}`,
     });

@@ -4962,45 +4962,49 @@ button.dw-day:hover { border-color: var(--brand-300); background: var(--brand-50
   border: 1px solid var(--line);
   border-radius: 8px;
   box-shadow: var(--shadow-card);
-  color: #1a1a1a;
-  font-family: "Pretendard", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+.pform {
+  color: #000;
+  font-family: "Gulim", "굴림", "굴림체", "Malgun Gothic", sans-serif;
 }
 .pform-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; }
 .pform-title {
-  font-size: 26px; font-weight: 800; letter-spacing: 0.06em;
-  color: #111; padding-top: 2px;
+  font-size: 26px; font-weight: 400; letter-spacing: 0.04em;
+  color: #000; padding-top: 6px;
 }
-.pform-meta { border-collapse: collapse; width: 190px; flex: none; }
+.pform-meta { border-collapse: collapse; width: 196px; flex: none; border: 1.5px solid #000; }
 .pform-meta th, .pform-meta td {
-  border: 1px solid #3a3a3a;
+  border: 1px solid #000;
   padding: 4px 7px;
   font-size: 11px; line-height: 1.4;
+  background: #fff; color: #000;
 }
-.pform-meta th { width: 74px; background: #f4f5f8; text-align: center; font-weight: 600; color: #222; }
-.pform-meta td { background: #fff; color: #111; word-break: keep-all; }
+.pform-meta th { width: 70px; text-align: center; font-weight: 400; }
+.pform-meta td { word-break: keep-all; }
 
 .pform-table {
   width: 100%; border-collapse: collapse; margin-top: 14px; table-layout: fixed;
+  border: 1.5px solid #000;
 }
 .pform-table th, .pform-table td {
-  border: 1px solid #3a3a3a;
-  padding: 9px 10px;
+  border: 1px solid #000;
+  padding: 8px 10px;
   font-size: 12px;
   vertical-align: middle;
-  line-height: 1.6;
+  line-height: 1.5;
+  background: #fff; color: #000;
 }
 .pform-table th {
-  width: 112px; background: #f4f5f8; text-align: center;
-  font-weight: 600; color: #222; line-height: 1.5;
+  width: 96px; text-align: center;
+  font-weight: 400; line-height: 1.45;
   word-break: keep-all;
 }
-.pform-table td { color: #111; white-space: pre-line; word-break: keep-all; overflow-wrap: anywhere; }
+.pform-table td { white-space: pre-line; word-break: keep-all; overflow-wrap: anywhere; }
 .pform-table .pform-period { font-variant-numeric: tabular-nums; }
 .pform-table tr.pform-big th { vertical-align: middle; }
 .pform-table tr.pform-big td { height: 350px; vertical-align: top; }
 .pform-foot {
   margin-top: 16px; text-align: center;
-  font-size: 12.5px; font-weight: 600; color: #222; letter-spacing: 0.02em;
+  font-size: 13px; font-weight: 400; color: #000; letter-spacing: 0.02em;
 }
 
 @media (max-width: 640px) {
@@ -5223,44 +5227,42 @@ button.dw-day:hover { border-color: var(--brand-300); background: var(--brand-50
 .orpt-tablescroll { width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
 .orpt-scroll-hint { display: none; margin: 8px 2px 0; font-size: 10.5px; color: var(--gray-40); }
 .orpt {
-  max-width: 794px; margin: 0 auto; padding: 26px 24px 22px;
+  max-width: 794px; margin: 0 auto; padding: 24px 20px 20px;
   background: #fff; border: 1px solid var(--line); border-radius: 8px;
-  box-shadow: var(--shadow-card); color: #1a1a1a;
-  font-family: "Pretendard", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+  box-shadow: var(--shadow-card); color: #000;
+  font-family: "Malgun Gothic", "맑은 고딕", "Apple SD Gothic Neo", sans-serif;
 }
 .orpt-title {
-  text-align: center; font-size: 21px; font-weight: 800;
-  letter-spacing: 0.01em; color: #111; line-height: 1.4;
-  margin-bottom: 16px; word-break: keep-all;
-}
-/* 작성자 줄 — 누가 올린 보고서인지 서식 위에서 바로 보이게 */
-.orpt-sub {
-  margin: -10px 0 12px; text-align: right;
-  font-size: 10px; color: #555; word-break: keep-all;
+  text-align: center; font-size: 20px; font-weight: 700;
+  color: #000; line-height: 1.45; padding-bottom: 8px;
+  border-bottom: 1px solid #000; word-break: keep-all;
 }
 .orpt-table { width: 100%; border-collapse: collapse; table-layout: fixed; }
 .orpt-table th, .orpt-table td {
-  border: 1px solid #3a3a3a; padding: 6px 5px;
-  font-size: 10.5px; line-height: 1.45; vertical-align: middle;
+  border: 1px solid #000; padding: 4px 5px;
+  font-size: 10.5px; line-height: 1.4; vertical-align: middle;
+  background: #fff; color: #000;
   word-break: keep-all; overflow-wrap: anywhere;
 }
 .orpt-table th {
-  background: #eff1f6; font-weight: 600; font-size: 10px;
-  color: #222; text-align: center;
+  height: 30px; font-weight: 700; font-size: 10.5px;
+  text-align: center;
 }
+.orpt-table td { height: 22px; }
 .orpt-table td.c { text-align: center; }
+.orpt-table td.l { text-align: left; }
 .orpt-table td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.orpt-table col.c-no { width: 4.5%; }
-.orpt-table col.c-name { width: 30%; }
-.orpt-table col.c-opt { width: 11%; }
+.orpt-table col.c-no { width: 4%; }
+.orpt-table col.c-buyer { width: 7.5%; }
+.orpt-table col.c-name { width: 23%; }
+.orpt-table col.c-opt { width: 20%; }
 .orpt-table col.c-qty { width: 5.5%; }
 .orpt-table col.c-unit { width: 8.5%; }
-.orpt-table col.c-ship { width: 7%; }
-.orpt-table col.c-total { width: 11%; }
-.orpt-table col.c-site { width: 8.5%; }
-.orpt-table col.c-link { width: 14%; }
-.orpt-table tfoot .total td { background: #f4f5f8; font-weight: 700; font-size: 11px; }
-.orpt-sumlabel { text-align: right; padding-right: 8px !important; letter-spacing: 0.02em; }
+.orpt-table col.c-ship { width: 8%; }
+.orpt-table col.c-total { width: 11.5%; }
+.orpt-table col.c-link { width: 12%; }
+.orpt-table tfoot .total td { background: #fff; font-weight: 400; font-size: 10.5px; }
+.orpt-sumlabel { text-align: center !important; }
 .orpt-empty { color: #666; font-size: 10.5px; padding: 18px 8px !important; }
 .orpt-link {
   display: block; max-width: 100%;
