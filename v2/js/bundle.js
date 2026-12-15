@@ -17397,86 +17397,45 @@
           ...seondoMembers.filter((u) => /차장/.test(String(u.position || ""))),
         ].slice(0, 2).map((u) => u.name);
         return h`
-          <div class="grid grid-2 duty-rule-grid">
-            ${S.duty.widgets.morningCard({ todayPlan: plan })}
-            <section class="card card-pad">
-              <div class="sec-head"><h2>급식선도 규칙</h2><span class="badge badge-info">1→2학년 격주</span></div>
-              <details class="duty-rules">
-                <summary>규칙 자세히 보기</summary>
-              <ul class="rule-list">
-                <li>학생회는 <b>1·2학년이 각 8명</b>이라, <b>A~H조 8개 조에 2명씩</b> 들어갑니다.</li>
-                <li>한 주는 <b>한 학년</b>이 맡고, 다음 주에 다음 학년으로 넘어갑니다 — <b>1학년 → 2학년</b> 순서입니다(3학년은 서지 않습니다).</li>
-                <li><b>2주 단위 8개 조</b>입니다. <b>1주차(홀수 주)</b> 월~목 = A·B·C·D조, <b>2주차(짝수 주)</b> 월~목 = E·F·G·H조 — 각 <b>2명</b>이라 서로 겹치지 않습니다.</li>
-                <li><b>A~H조 편성은 한 번 정하면 바꾸기 전까지 그대로</b>입니다. 날짜마다 다시 정하지 않습니다.</li>
-                <li>금요일은 <b>8주 순환</b> — 1주 A → 2주 E → 3주 B → 4주 F → 5주 C → 6주 G → 7주 D → 8주 H.</li>
-                <li><b>급식이 있는 날만</b> 섭니다. 기말고사·휴업일·공휴일·방학처럼 급식이 없는 날은 빠지고, <b>그 조가 다음 주로 밀리지 않아요</b> — 다음 주는 원래 순서 그대로 이어집니다.</li>
-                <li>시간은 ${store.state.seondo.duty.lunch.start} – ${store.state.seondo.duty.lunch.end}, 장소는 ${store.state.seondo.duty.lunch.place}입니다.</li>
-              </ul>
-              </details>
-              <div class="helper mt-8">한 주는 한 학년(1→2학년), 월~목은 A~D·E~H조가 2주씩, 금요일은 8주 순환으로 맡아요.</div>
-            </section>
-          </div>
-
           ${S.duty.widgets.weekCard({ editable })}
 
-          ${S.duty.widgets.rostersCard({ editable, week })}
-
-          <div class="split-main mt-16">
-            <section class="card">
-              <div class="card-head">
-                <div><h2 class="section-title">이번 주 근무표</h2><div class="section-desc">${S.duty.weekLabel(week)}</div></div>
-              </div>
-              <div class="table-wrap duty-table-wrap">
-              <table class="table duty-table">
-                <thead><tr><th>날짜</th><th>아침선도 (07:30–08:55)</th><th>급식선도 (${store.state.seondo.duty.lunch.start})</th><th>조원</th></tr></thead>
-                <tbody>
-                  ${week.days.map((d) => h`
-                    <tr class="${d.isToday ? "is-today" : ""} ${d.serving ? "" : "is-off"}">
-                      <td class="t-strong">${d.label} ${d.day.getMonth() + 1}/${d.day.getDate()}${d.isToday ? U.raw(' <span class="badge badge-info">오늘</span>') : ""}</td>
-                      <td>${d.dow === 1 ? (morningNames.length ? morningNames.join(" · ") : h`<span class="faint">미배정</span>`) : h`<span class="faint">—</span>`}</td>
-                      <td>${d.serving
-                        ? h`${d.pair}${d.friday ? h` <span class="faint">순환</span>` : ""}`
-                        : h`<span class="faint">급식 없음${d.mealNote ? " · " + d.mealNote : ""}</span>`}</td>
-                      <td>${d.serving
-                        ? (d.members.length ? d.members.map((u) => u.name).join(" · ") : h`<span class="faint">미배정</span>`)
-                        : h`<span class="faint">—</span>`}</td>
-                    </tr>`)}
-                </tbody>
-              </table>
-              </div>
-              <div class="duty-list">
-                ${week.days.map((d) => h`
-                  <div class="dl-row ${d.isToday ? "is-today" : ""} ${d.serving ? "" : "is-off"}">
-                    <span class="dl-day">${d.label}<b>${d.day.getMonth() + 1}/${d.day.getDate()}</b></span>
-                    <span class="dl-info">
-                      ${d.serving ? h`<b>${d.pair}</b>${d.friday ? " · 월~목 순환" : ""}` : h`<b class="is-off">급식 없음</b>${d.mealNote ? " · " + d.mealNote : ""}`}
-                      <span>${d.serving ? (d.members.length ? d.members.map((u) => u.name).join(" · ") : "미배정") : "이 날은 서지 않아요"}</span>
-                    </span>
-                    <span class="dl-morning">${d.dow === 1 ? "아침선도" : ""}</span>
-                  </div>`)}
-              </div>
-              <div class="panel-foot">
-                <div class="row gap-8"><span class="faint" style="font-size:11px">근무 변경은 선도부 채널에서 공유한 뒤 반영해 주세요.</span><span class="grow"></span><a class="sec-link" href="#/messages/dept-seondo">선도부 채널 ${icon("arrowRight")}</a></div>
-              </div>
-            </section>
-
-            <div class="stack-16">
-              ${rotationList()}
-              <section class="card card-pad">
-                <div class="sec-head"><h2>선도부</h2><span class="faint" style="font-size:11.5px">${store.usersInDept("seondo").length}명</span></div>
-                <div class="stack-16">
-                  ${store.usersInDept("seondo").map((u) => h`
-                    <div class="row gap-10">
-                      ${UI.avatar(u, "avatar-sm")}
-                      <div class="grow"><div style="font-size:12.5px;font-weight:600">${u.name}</div><div class="faint" style="font-size:10.5px">${u.position}</div></div>
-                    </div>`)}
-                  ${UI.kv("학생부", "담당 선생님이 함께 지도")}
-                  ${UI.kv("아침선도", "매주 월요일 07:30 – 08:55")}
-                </div>
-              </section>
-              <div class="callout">${icon("info")}<div><b>조원 수정</b>에서 A~H조에 2명씩 정하면 선도부·회장단·선생님 화면에 함께 저장돼요. 개인정보라 기본은 비워 두었어요.</div></div>
+          <section class="card mt-16">
+            <div class="card-head">
+              <div><h2 class="section-title">이번 주 근무표</h2><div class="section-desc">${S.duty.weekLabel(week)} · 급식 ${store.state.seondo.duty.lunch.start}–${store.state.seondo.duty.lunch.end}</div></div>
+              <a class="sec-link" href="#/messages/dept-seondo">선도부 채널 ${icon("arrowRight")}</a>
             </div>
-          </div>
+            <div class="table-wrap duty-table-wrap">
+            <table class="table duty-table">
+              <thead><tr><th>날짜</th><th>아침선도 (07:30–08:55)</th><th>급식선도 (${store.state.seondo.duty.lunch.start})</th><th>조원</th></tr></thead>
+              <tbody>
+                ${week.days.map((d) => h`
+                  <tr class="${d.isToday ? "is-today" : ""} ${d.serving ? "" : "is-off"}">
+                    <td class="t-strong">${d.label} ${d.day.getMonth() + 1}/${d.day.getDate()}${d.isToday ? U.raw(' <span class="badge badge-info">오늘</span>') : ""}</td>
+                    <td>${d.dow === 1 ? (morningNames.length ? morningNames.join(" · ") : h`<span class="faint">미배정</span>`) : h`<span class="faint">—</span>`}</td>
+                    <td>${d.serving
+                      ? h`${d.pair}${d.friday ? h` <span class="faint">순환</span>` : ""}`
+                      : h`<span class="faint">급식 없음${d.mealNote ? " · " + d.mealNote : ""}</span>`}</td>
+                    <td>${d.serving
+                      ? (d.members.length ? d.members.map((u) => u.name).join(" · ") : h`<span class="faint">미배정</span>`)
+                      : h`<span class="faint">—</span>`}</td>
+                  </tr>`)}
+              </tbody>
+            </table>
+            </div>
+            <div class="duty-list">
+              ${week.days.map((d) => h`
+                <div class="dl-row ${d.isToday ? "is-today" : ""} ${d.serving ? "" : "is-off"}">
+                  <span class="dl-day">${d.label}<b>${d.day.getMonth() + 1}/${d.day.getDate()}</b></span>
+                  <span class="dl-info">
+                    ${d.serving ? h`<b>${d.pair}</b>${d.friday ? " · 순환" : ""}` : h`<b class="is-off">급식 없음</b>${d.mealNote ? " · " + d.mealNote : ""}`}
+                    <span>${d.serving ? (d.members.length ? d.members.map((u) => u.name).join(" · ") : "미배정") : "이 날은 서지 않아요"}</span>
+                  </span>
+                  <span class="dl-morning">${d.dow === 1 ? "아침선도" : ""}</span>
+                </div>`)}
+            </div>
+          </section>
+
+          ${S.duty.widgets.rostersCard({ editable, week })}
         `;
       }
 
