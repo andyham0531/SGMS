@@ -218,11 +218,19 @@ button:disabled { cursor: not-allowed; }
    오른쪽으로 삐져나온다. 폭을 칸에 못 박고(min-width: 0 · max-width: 100%),
    테두리까지 폭에 포함시켜 어느 화면에서도 카드 안에 딱 맞게 둔다. */
 input[type="date"], input[type="time"], input[type="datetime-local"], input[type="month"] {
+  -webkit-appearance: none;
+  appearance: none;
   display: block;
   width: 100%;
   min-width: 0;
   max-width: 100%;
   box-sizing: border-box;
+  overflow: hidden;
+  padding: 10px 10px;
+  font-size: 13.5px;
+  line-height: 20px;
+  text-align: left;
+  background-color: var(--surface);
 }
 .textarea { min-height: 96px; resize: vertical; line-height: 1.65; }
 .select {
@@ -234,9 +242,9 @@ input[type="date"], input[type="time"], input[type="datetime-local"], input[type
   background-position: right 11px center;
   cursor: pointer;
 }
-.field { margin-bottom: 14px; min-width: 0; }
-.field-row { display: flex; gap: 10px; }
-.field-row > * { flex: 1; min-width: 0; }
+.field { margin-bottom: 14px; min-width: 0; max-width: 100%; }
+.field-row { display: flex; gap: 10px; max-width: 100%; }
+.field-row > * { flex: 1 1 0%; min-width: 0; max-width: 100%; }
 .input-wrap { position: relative; display: flex; align-items: center; }
 .input-wrap .input { padding-left: 38px; }
 .input-wrap .input-icon {
