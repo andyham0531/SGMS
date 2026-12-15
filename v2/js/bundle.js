@@ -17942,7 +17942,6 @@
                   <li>삭제 기록은 30일간 운영 로그에 보관</li>
                 </ul>
               </section>
-              <div class="callout">${icon("shield")}<div>커뮤니티는 <b>인권부</b>가 운영합니다. 공식 질문·답변은 Ask 게시판을 사용하세요.</div></div>
             </div>
           </div>
         `;
@@ -18003,7 +18002,6 @@
                   <li>반복 질문은 FAQ로 승격</li>
                 </ul>
               </section>
-              <div class="callout">${icon("info")}<div>FAQ는 저장하는 즉시 학생 화면의 <b>인권 Ask</b>에 보입니다.</div></div>
             </div>
           </div>
         `;
@@ -18054,7 +18052,6 @@
                 <div class="timeline-item ok"><b style="font-size:12px">3. 게시</b><div class="faint" style="font-size:11.5px">커뮤니티에 공개</div></div>
               </div>
             </section>
-            <div class="callout">${icon("info")}<div>답변은 <b>검토중</b>으로 저장한 뒤 내부 확인을 거쳐 게시하세요. 게시하면 전교생 Ask 화면에 보입니다.</div></div>
           </div>
         </div>
       `;
