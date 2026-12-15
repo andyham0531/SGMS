@@ -4453,6 +4453,48 @@
     S.app.refresh();
     UI.toast(action === "hide" ? "댓글을 숨김 처리했어요" : action === "show" ? "다시 표시했어요" : "신고를 반려했어요");
   };
+  A["mod-detail"] = (arg) => {
+    const [kind, postId, commentId, editFlag] = String(arg).split("|");
+    const post = store.posts().find((p) => p.id === postId);
+    if (!post) return UI.toast("원본 글을 찾을 수 없어요", "warn");
+    const isComment = kind === "comment";
+    const comment = isComment ? (post.comments || []).find((c) => c.id === commentId) : null;
+    if (isComment && !comment) return UI.toast("댓글을 찾을 수 없어요", "warn");
+    const target = isComment ? comment : post;
+    const editable = editFlag === "1";
+    const modAction = isComment ? "moderate-comment" : "moderate";
+    const modArgBase = isComment ? `${post.id}|${comment.id}` : post.id;
+    UI.modal({
+      title: isComment ? "신고된 댓글" : "신고된 글",
+      desc: isComment ? "커뮤니티 댓글 신고 내용이에요." : "커뮤니티 게시글 신고 내용이에요.",
+      body: h`
+        <div class="stack-12">
+          <div class="row gap-8" style="flex-wrap:wrap;align-items:center">
+            <span class="badge ${isComment ? "badge-info" : "badge-neutral"}">${isComment ? "댓글" : "글"}</span>
+            ${!isComment && post.category ? h`<span class="badge badge-neutral">${post.category}</span>` : ""}
+            <span class="badge badge-danger">신고 ${target.reports || 0}회</span>
+            ${target.hidden ? h`<span class="badge badge-warn">숨김</span>` : ""}
+            <span class="faint" style="font-size:12px">${target.nick || "익명"} · ${U.relative(target.at)}</span>
+          </div>
+          <div class="card card-pad" style="background:var(--gray-5)">
+            <div class="kicker">${isComment ? "신고된 댓글 내용" : "신고된 글 내용"}</div>
+            <p style="margin:6px 0 0;white-space:pre-wrap;line-height:1.55">${target.body}</p>
+          </div>
+          ${isComment ? h`
+            <div class="card card-pad" style="background:var(--bg)">
+              <div class="kicker">달린 원문 글 (${post.nick || "익명"})</div>
+              <p class="faint" style="margin:6px 0 0;white-space:pre-wrap;line-height:1.5">${post.body}</p>
+            </div>` : ""}
+          ${target.lastReport ? h`<div class="mod-reason">신고 사유 · ${target.lastReport}</div>` : ""}
+        </div>
+      `,
+      foot: editable ? h`
+        <button class="btn btn-secondary" data-action="${modAction}" data-arg="${modArgBase}|dismiss" onclick="SGMS.ui.closeModal()">신고 반려</button>
+        <button class="btn btn-secondary" data-action="${modAction}" data-arg="${modArgBase}|${target.hidden ? "show" : "hide"}" onclick="SGMS.ui.closeModal()">${target.hidden ? "다시 표시" : "숨김"}</button>
+        <button class="btn btn-danger" data-action="${modAction}" data-arg="${modArgBase}|delete" onclick="SGMS.ui.closeModal()">삭제</button>
+      ` : h`<button class="btn btn-primary" data-action="modal-close">닫기</button>`,
+    });
+  };
   A["banned-add"] = () => {
     const w = U.byId("bannedWord")?.value.trim();
     if (!w) return UI.toast("금칙어를 입력해 주세요", "warn");

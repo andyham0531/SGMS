@@ -17833,11 +17833,40 @@
 
       if (tab === "moderation") {
         const posts = store.posts();
-        const reported = posts.filter((p) => p.reports > 0).sort((a, b) => b.reports - a.reports);
-        const reportedComments = posts.flatMap((p) =>
-          p.comments.filter((c) => (c.reports || 0) > 0).map((c) => ({ ...c, postId: p.id, postBody: p.body }))
-        ).sort((a, b) => b.reports - a.reports);
-        const hidden = posts.filter((p) => p.hidden);
+        const reportedItems = [
+          ...posts
+            .filter((p) => p.reports > 0)
+            .map((p) => ({
+              kind: "post",
+              id: p.id,
+              postId: p.id,
+              commentId: "",
+              nick: p.nick,
+              category: p.category,
+              reports: p.reports,
+              hidden: p.hidden,
+              at: p.at,
+              body: p.body,
+              lastReport: p.lastReport,
+            })),
+          ...posts.flatMap((p) =>
+            p.comments
+              .filter((c) => (c.reports || 0) > 0)
+              .map((c) => ({
+                kind: "comment",
+                id: c.id,
+                postId: p.id,
+                commentId: c.id,
+                nick: c.nick,
+                category: "",
+                reports: c.reports,
+                hidden: c.hidden,
+                at: c.at,
+                body: c.body,
+                lastReport: c.lastReport,
+              }))
+          ),
+        ].sort((a, b) => (b.reports - a.reports) || (b.at - a.at));
         const words = (store.state.community && store.state.community.bannedWords) || [];
         return h`
 
@@ -17845,55 +17874,36 @@
             <div class="stack-16">
               <section class="card">
                 <div class="card-head">
-                  <div><h2 class="section-title">신고된 글</h2><div class="section-desc">신고 사유와 글 내용을 확인하고 숨김·삭제·반려를 결정합니다.</div></div>
-                  <span class="badge badge-warn">${reported.length}건</span>
+                  <div><h2 class="section-title">신고 내역</h2><div class="section-desc">신고된 글·댓글을 한곳에서 확인하고, 눌러서 상세 내용을 볼 수 있어요.</div></div>
+                  <span class="badge badge-warn">${reportedItems.length}건</span>
                 </div>
                 <div class="card-body" style="padding-top:8px">
-                  ${reported.length ? reported.map((p) => h`
+                  ${reportedItems.length ? reportedItems.map((item) => {
+                    const isComment = item.kind === "comment";
+                    const modAction = isComment ? "moderate-comment" : "moderate";
+                    const modArgBase = isComment ? `${item.postId}|${item.commentId}` : item.postId;
+                    return h`
                     <div class="mod-card">
-                      <div class="mod-top">
-                        <span class="cm-nick">${icon("user")} ${p.nick}</span>
-                        <span class="badge badge-neutral">${p.category}</span>
-                        <span class="badge badge-danger">신고 ${p.reports}회</span>
-                        ${p.hidden ? h`<span class="badge badge-warn">숨김</span>` : ""}
-                        <span class="cm-time">${U.relative(p.at)}</span>
+                      <div role="button" tabindex="0" style="cursor:pointer" data-action="mod-detail" data-arg="${item.kind}|${item.postId}|${item.commentId}|${editable ? "1" : "0"}">
+                        <div class="mod-top">
+                          <span class="badge ${isComment ? "badge-info" : "badge-neutral"}">${isComment ? "댓글" : "글"}</span>
+                          <span class="cm-nick">${icon("user")} ${item.nick}</span>
+                          ${!isComment && item.category ? h`<span class="badge badge-neutral">${item.category}</span>` : ""}
+                          <span class="badge badge-danger">신고 ${item.reports}회</span>
+                          ${item.hidden ? h`<span class="badge badge-warn">숨김</span>` : ""}
+                          <span class="cm-time">${U.relative(item.at)}</span>
+                        </div>
+                        <p class="mod-body">${item.body}</p>
+                        ${item.lastReport ? h`<div class="mod-reason">신고 사유 · ${item.lastReport}</div>` : ""}
                       </div>
-                      <p class="mod-body">${p.body}</p>
-                      ${p.lastReport ? h`<div class="mod-reason">마지막 신고 사유 · ${p.lastReport}</div>` : ""}
                       <div class="mod-actions">
                         ${editable ? h`
-                          <button class="btn btn-secondary btn-sm" data-action="moderate" data-arg="${p.id}|dismiss">신고 반려</button>
-                          <button class="btn btn-secondary btn-sm" data-action="moderate" data-arg="${p.id}|${p.hidden ? "show" : "hide"}">${p.hidden ? "다시 표시" : "숨김"}</button>
-                          <button class="btn btn-danger btn-sm" data-action="moderate" data-arg="${p.id}|delete">삭제</button>` : h`<span class="faint" style="font-size:11px">읽기 전용</span>`}
+                          <button class="btn btn-secondary btn-sm" data-action="${modAction}" data-arg="${modArgBase}|dismiss">신고 반려</button>
+                          <button class="btn btn-secondary btn-sm" data-action="${modAction}" data-arg="${modArgBase}|${item.hidden ? "show" : "hide"}">${item.hidden ? "다시 표시" : "숨김"}</button>
+                          <button class="btn btn-danger btn-sm" data-action="${modAction}" data-arg="${modArgBase}|delete">삭제</button>` : h`<span class="faint" style="font-size:11px">읽기 전용</span>`}
                       </div>
-                    </div>`) : UI.empty("checkCircle", "신고된 글이 없어요", "신고가 접수되면 이곳에 표시됩니다.")}
-                </div>
-              </section>
-
-              <section class="card">
-                <div class="card-head">
-                  <div><h2 class="section-title">신고된 댓글</h2><div class="section-desc">신고 3회면 자동 숨김, 인권부가 최종 판단합니다.</div></div>
-                  <span class="badge badge-warn">${reportedComments.length}건</span>
-                </div>
-                <div class="card-body" style="padding-top:8px">
-                  ${reportedComments.length ? reportedComments.map((c) => h`
-                    <div class="mod-card">
-                      <div class="mod-top">
-                        <span class="cm-nick">${icon("user")} ${c.nick}</span>
-                        <span class="badge badge-danger">신고 ${c.reports}회</span>
-                        ${c.hidden ? `<span class="badge badge-warn">숨김</span>` : ""}
-                        <span class="cm-time">${U.relative(c.at)}</span>
-                      </div>
-                      <p class="mod-body">${c.body}</p>
-                      <div class="mod-reason">원문 · ${c.postBody}</div>
-                      ${c.lastReport ? h`<div class="mod-reason">신고 사유 · ${c.lastReport}</div>` : ""}
-                      <div class="mod-actions">
-                        ${editable ? h`
-                          <button class="btn btn-secondary btn-sm" data-action="moderate-comment" data-arg="${c.postId}|${c.id}|dismiss">신고 반려</button>
-                          <button class="btn btn-secondary btn-sm" data-action="moderate-comment" data-arg="${c.postId}|${c.id}|${c.hidden ? "show" : "hide"}">${c.hidden ? "다시 표시" : "숨김"}</button>
-                          <button class="btn btn-danger btn-sm" data-action="moderate-comment" data-arg="${c.postId}|${c.id}|delete">삭제</button>` : ""}
-                      </div>
-                    </div>`) : UI.empty("checkCircle", "신고된 댓글이 없어요", "댓글 신고가 들어오면 이곳에 표시됩니다.")}
+                    </div>`;
+                  }) : UI.empty("checkCircle", "신고 내역이 없어요", "글이나 댓글 신고가 접수되면 이곳에 표시됩니다.")}
                 </div>
               </section>
 
@@ -25799,6 +25809,48 @@
     store.moderateComment(postId, commentId, action);
     S.app.refresh();
     UI.toast(action === "hide" ? "댓글을 숨김 처리했어요" : action === "show" ? "다시 표시했어요" : "신고를 반려했어요");
+  };
+  A["mod-detail"] = (arg) => {
+    const [kind, postId, commentId, editFlag] = String(arg).split("|");
+    const post = store.posts().find((p) => p.id === postId);
+    if (!post) return UI.toast("원본 글을 찾을 수 없어요", "warn");
+    const isComment = kind === "comment";
+    const comment = isComment ? (post.comments || []).find((c) => c.id === commentId) : null;
+    if (isComment && !comment) return UI.toast("댓글을 찾을 수 없어요", "warn");
+    const target = isComment ? comment : post;
+    const editable = editFlag === "1";
+    const modAction = isComment ? "moderate-comment" : "moderate";
+    const modArgBase = isComment ? `${post.id}|${comment.id}` : post.id;
+    UI.modal({
+      title: isComment ? "신고된 댓글" : "신고된 글",
+      desc: isComment ? "커뮤니티 댓글 신고 내용이에요." : "커뮤니티 게시글 신고 내용이에요.",
+      body: h`
+        <div class="stack-12">
+          <div class="row gap-8" style="flex-wrap:wrap;align-items:center">
+            <span class="badge ${isComment ? "badge-info" : "badge-neutral"}">${isComment ? "댓글" : "글"}</span>
+            ${!isComment && post.category ? h`<span class="badge badge-neutral">${post.category}</span>` : ""}
+            <span class="badge badge-danger">신고 ${target.reports || 0}회</span>
+            ${target.hidden ? h`<span class="badge badge-warn">숨김</span>` : ""}
+            <span class="faint" style="font-size:12px">${target.nick || "익명"} · ${U.relative(target.at)}</span>
+          </div>
+          <div class="card card-pad" style="background:var(--gray-5)">
+            <div class="kicker">${isComment ? "신고된 댓글 내용" : "신고된 글 내용"}</div>
+            <p style="margin:6px 0 0;white-space:pre-wrap;line-height:1.55">${target.body}</p>
+          </div>
+          ${isComment ? h`
+            <div class="card card-pad" style="background:var(--bg)">
+              <div class="kicker">달린 원문 글 (${post.nick || "익명"})</div>
+              <p class="faint" style="margin:6px 0 0;white-space:pre-wrap;line-height:1.5">${post.body}</p>
+            </div>` : ""}
+          ${target.lastReport ? h`<div class="mod-reason">신고 사유 · ${target.lastReport}</div>` : ""}
+        </div>
+      `,
+      foot: editable ? h`
+        <button class="btn btn-secondary" data-action="${modAction}" data-arg="${modArgBase}|dismiss" onclick="SGMS.ui.closeModal()">신고 반려</button>
+        <button class="btn btn-secondary" data-action="${modAction}" data-arg="${modArgBase}|${target.hidden ? "show" : "hide"}" onclick="SGMS.ui.closeModal()">${target.hidden ? "다시 표시" : "숨김"}</button>
+        <button class="btn btn-danger" data-action="${modAction}" data-arg="${modArgBase}|delete" onclick="SGMS.ui.closeModal()">삭제</button>
+      ` : h`<button class="btn btn-primary" data-action="modal-close">닫기</button>`,
+    });
   };
   A["banned-add"] = () => {
     const w = U.byId("bannedWord")?.value.trim();
