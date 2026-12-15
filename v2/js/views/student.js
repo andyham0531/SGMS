@@ -240,6 +240,8 @@
     const maxPeriod = Math.max(7, ...week.map((w) => (w.day ? w.day.periods.reduce((m, p) => Math.max(m, p.period || 0), 0) : 0)));
     const nowIdx = currentPeriodIndex();
 
+    const todayIdx = week.findIndex((w) => w.ymd === todayYmd);
+
     let body;
     if (!mine) {
       body = h`<div class="hw-empty">
@@ -248,20 +250,22 @@
       </div>`;
     } else if (hasCells) {
       body = h`<div class="hwg" role="table" aria-label="${label} ${weekRange} 주간 시간표">
+        ${todayIdx >= 0 ? h`<div class="hwg-today-frame" aria-hidden="true" style="grid-column:${todayIdx + 2};grid-row:1 / ${maxPeriod + 2}"></div>` : ""}
         <div class="hwg-head" role="row">
-          <span class="hwg-corner" aria-hidden="true"></span>
-          ${week.map((w) => h`<span class="hwg-dow ${w.ymd === todayYmd ? "is-today" : ""}" role="columnheader">
+          <span class="hwg-corner" aria-hidden="true" style="grid-column:1;grid-row:1"></span>
+          ${week.map((w, di) => h`<span class="hwg-dow ${w.ymd === todayYmd ? "is-today" : ""}" role="columnheader" style="grid-column:${di + 2};grid-row:1">
             <b>${w.dow}</b><i>${w.date.getDate()}</i>
           </span>`)}
         </div>
         ${Array.from({ length: maxPeriod }, (_, i) => i + 1).map((period) => h`
           <div class="hwg-row" role="row">
-            <span class="hwg-period" role="rowheader">${period}</span>
-            ${week.map((w) => {
+            <span class="hwg-period" role="rowheader" style="grid-column:1;grid-row:${period + 1}">${period}</span>
+            ${week.map((w, di) => {
               const cell = w.day ? w.day.periods.find((p) => p.period === period) : null;
               const isToday = w.ymd === todayYmd;
               const isNow = isToday && period - 1 === nowIdx;
               return h`<div class="hwg-cell ${cell ? "" : "is-empty"} ${isToday ? "is-today" : ""} ${isNow ? "is-now" : ""}"
+                style="grid-column:${di + 2};grid-row:${period + 1}"
                 role="cell" aria-label="${w.dow}요일 ${period}교시 ${cell ? (cell.subjectFirst || cell.subject) : "수업 없음"}">
                 ${cell ? h`<b>${cell.subjectFirst || cell.subject}</b>${cell.subjectAlt ? h`<span class="hwg-alt">${cell.subjectAlt}</span>` : ""}${cell.moving ? h`<em>이동</em>` : ""}` : ""}
               </div>`;
@@ -591,22 +595,28 @@
 
         ${loaded ? h`
           <div class="ttg-card">
-            <div class="ttg-head">
-              <span class="ttg-corner"></span>
-              ${week.map((w) => h`<span class="ttg-dow ${w.ymd === todayYmd ? "is-today" : ""}">${w.dow}</span>`)}
+            <div class="ttg-grid">
+              ${(() => {
+                const ti = week.findIndex((w) => w.ymd === todayYmd);
+                return ti >= 0 ? h`<div class="ttg-today-frame" aria-hidden="true" style="grid-column:${ti + 2};grid-row:1 / ${maxPeriod + 2}"></div>` : "";
+              })()}
+              <div class="ttg-head">
+                <span class="ttg-corner" style="grid-column:1;grid-row:1"></span>
+                ${week.map((w, di) => h`<span class="ttg-dow ${w.ymd === todayYmd ? "is-today" : ""}" style="grid-column:${di + 2};grid-row:1">${w.dow}</span>`)}
+              </div>
+              ${Array.from({ length: maxPeriod }, (_, i) => i + 1).map((period) => h`
+                <div class="ttg-row">
+                  <span class="ttg-period" style="grid-column:1;grid-row:${period + 1}">${period}</span>
+                  ${week.map((w, di) => {
+                    const cell = w.day ? w.day.periods.find((p) => p.period === period) : null;
+                    const isToday = w.ymd === todayYmd;
+                    const isNow = isToday && period - 1 === nowIdx;
+                    return h`<div class="ttg-cell ${cell ? "" : "is-empty"} ${isToday ? "is-today" : ""} ${isNow ? "is-now" : ""}" style="grid-column:${di + 2};grid-row:${period + 1}">
+                      ${cell ? h`<b>${cell.subjectFirst || cell.subject}</b>${cell.subjectAlt ? h`<span class="ttg-alt">${cell.subjectAlt}</span>` : cell.room ? h`<span>${cell.room}</span>` : ""}${cell.moving ? h`<em>이동</em>` : ""}` : ""}
+                    </div>`;
+                  })}
+                </div>`)}
             </div>
-            ${Array.from({ length: maxPeriod }, (_, i) => i + 1).map((period) => h`
-              <div class="ttg-row">
-                <span class="ttg-period">${period}</span>
-                ${week.map((w) => {
-                  const cell = w.day ? w.day.periods.find((p) => p.period === period) : null;
-                  const isToday = w.ymd === todayYmd;
-                  const isNow = isToday && period - 1 === nowIdx;
-                  return h`<div class="ttg-cell ${cell ? "" : "is-empty"} ${isToday ? "is-today" : ""} ${isNow ? "is-now" : ""}">
-                    ${cell ? h`<b>${cell.subjectFirst || cell.subject}</b>${cell.subjectAlt ? h`<span class="ttg-alt">${cell.subjectAlt}</span>` : cell.room ? h`<span>${cell.room}</span>` : ""}${cell.moving ? h`<em>이동</em>` : ""}` : ""}
-                  </div>`;
-                })}
-              </div>`)}
             ${tt.capped ? h`<p class="ttg-note">${icon("info")} 학교 시간표에 아직 올라오지 않은 교시가 있어 비어 보일 수 있어요.</p>` : ""}
           </div>` : h`
           <section class="card card-pad">

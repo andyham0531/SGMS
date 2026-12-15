@@ -72,7 +72,7 @@
   .home-dash-main > .home-cards:first-child { margin-top: 0; }
   /* 주간 시간표 7교시가 820px 높이의 첫 화면 안에 들어오도록 교시 칸을 조금 낮춘다. */
   .home-dash > .hw-card .hwg-cell { min-height: 50px; }
-  .home-dash > .hw-card .hwg-row + .hwg-row { margin-top: 5px; }
+  .home-dash > .hw-card .hwg { row-gap: 5px; }
   .home-dash > .hw-card .hw-empty { padding: 30px 8px 34px; }
 }
 
