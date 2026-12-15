@@ -15,10 +15,8 @@
   /* 부서별 도구 — 타일 하나가 하위 화면 하나다. */
   const TOOLS = {
     exec: [
-      { id: "overview", label: "회장단 요약", desc: "부서 현황·승인·결재·일정을 한 화면에서", icon: "chart" },
       { id: "submissions", label: "전 부서 제출물", desc: "모든 부서가 올린 기획안·보고서·포스터·예산안", icon: "layers" },
       { id: "schedule", label: "학생회 일정", desc: "다가오는 일정과 부서별 준비 상황", icon: "calendar" },
-      { id: "review", label: "기획서 결재", desc: "제출된 기획서를 먼저 확인하고 승인", icon: "checkCircle" },
       { id: "minutes", label: "회의록", desc: "회의 안건·결정 사항·다음 할 일 기록", icon: "file" },
     ],
     seondo: [
