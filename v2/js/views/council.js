@@ -228,6 +228,10 @@
     const sub = l.serving
       ? `${cfg.start} – ${cfg.end} · ${names.length ? names.join(" · ") : "조원 미배정"}`
       : nextLabel ? `다음 ${nextLabel}` : l.mealNote || "";
+    /* 근무표는 선도부·회장단·선생님만 열 수 있는 화면이다(다른 부서는 잠금).
+       그 밖의 부서원에게는 잠금 화면으로 보내지 않고 「기록하기」 하나만 둔다. */
+    const me = store.me();
+    const canSeeRoster = store.canViewAll() || (me && me.deptId === "seondo");
     return h`
       <section class="card ch-duty-card" aria-label="급식선도 바로가기">
         <div class="chd-info">
@@ -239,7 +243,7 @@
         </div>
         <div class="chd-acts">
           <a class="btn btn-sm chd-btn" href="#/council/lunch">${icon("plus")} 기록하기</a>
-          <a class="btn btn-secondary btn-sm chd-btn" href="#/dept/seondo/duty">${icon("calendar")} 근무표</a>
+          ${canSeeRoster ? h`<a class="btn btn-secondary btn-sm chd-btn" href="#/dept/seondo/duty">${icon("calendar")} 근무표</a>` : ""}
         </div>
       </section>`;
   }
