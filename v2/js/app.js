@@ -6039,6 +6039,7 @@
       if (["student", "teacher"].includes(el.value)) f.dept = "all";
       S.app.refresh({ focus: "memberSearch" });
     }
+    if (el.id === "subDept") { (S.ui.submissionFilter = S.ui.submissionFilter || {}).dept = el.value; S.app.refresh(); }
     if (el.id === "subKind") { (S.ui.submissionFilter = S.ui.submissionFilter || {}).kind = el.value; S.app.refresh(); }
     if (el.id === "subStatus") { (S.ui.submissionFilter = S.ui.submissionFilter || {}).status = el.value; S.app.refresh(); }
     if (el.id === "signupPhoto" || el.id === "signupPhotoCam" || el.id === "signupPhotoFile") {

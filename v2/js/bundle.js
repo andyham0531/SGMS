@@ -20896,29 +20896,24 @@
   function submissionRow(s) {
     const dept = store.dept(s.deptId);
     const owner = s.ownerId ? store.user(s.ownerId) : null;
-    const notes = store.submissionNotes(s.kind, s.id);
-    const last = notes[notes.length - 1];
     return h`
       <article class="sub-item" data-kind="${s.kind}">
-        <span class="mini-dept-ic" style="width:32px;height:32px" data-dept="${s.deptId}">${icon(KIND_ICON[s.kind] || "doc")}</span>
         <div class="si-main">
           <div class="si-title">${s.title}</div>
           <div class="si-meta">
-            <span class="badge badge-neutral">${s.kindLabel}</span>
             <span>${dept?.name || "부서 미지정"}</span>
+            <span class="dot-sep">·</span><span>${s.kindLabel}</span>
             ${owner ? h`<span class="dot-sep">·</span><span>${owner.name}</span>` : ""}
-            <span class="dot-sep">·</span><span>${s.at ? U.relative(s.at) + (s.submitted ? " 제출" : " 수정") : "기록 없음"}</span>
+            ${s.at ? h`<span class="dot-sep">·</span><span>${U.relative(s.at)}</span>` : ""}
           </div>
-          ${s.note ? h`<div class="si-note">${s.note}</div>` : ""}
-          ${last ? h`<div class="si-lastnote">${icon("chat")}<span><b>${store.user(last.byId)?.name || "검토"}</b> ${last.text}</span></div>` : ""}
         </div>
         <div class="si-end">
           <span class="badge ${s.tone}">${s.statusLabel}</span>
           <div class="si-actions">
-            <button class="btn btn-secondary btn-sm" data-action="submission-open" data-arg="${s.kind}|${s.id}">보기 · 의견</button>
+            <button class="btn btn-secondary btn-sm" data-action="submission-open" data-arg="${s.kind}|${s.id}">보기</button>
             ${s.download === "poster" ? h`<button class="btn btn-secondary btn-sm" data-action="poster-download" data-arg="${s.id}">${icon("download")} 내려받기</button>` : ""}
             ${s.download === "sports" ? h`<button class="btn btn-secondary btn-sm" data-action="sports-report-html" data-arg="${s.id}">${icon("download")} 파일</button>` : ""}
-            ${s.download === "order" ? h`<button class="btn btn-secondary btn-sm" data-action="order-csv" data-arg="${s.id}">${icon("download")} 엑셀 (.xlsx)</button>` : ""}
+            ${s.download === "order" ? h`<button class="btn btn-secondary btn-sm" data-action="order-csv" data-arg="${s.id}">${icon("download")} 엑셀</button>` : ""}
           </div>
         </div>
       </article>`;
@@ -20934,70 +20929,40 @@
       (f.kind === "all" || s.kind === f.kind) &&
       (f.status === "all" || s.phase === f.status)
     );
-    const groups = (f.dept === "all" ? depts.map((d) => ({ dept: d, list: shown.filter((s) => s.deptId === d.id) })) : [{ dept: store.dept(f.dept), list: shown }])
-      .filter((g) => g.dept);
-    const kindCount = (id) => all.filter((s) => s.kind === id).length;
     const waiting = all.filter((s) => s.phase === "wait").length;
+    const hasFilter = f.dept !== "all" || f.kind !== "all" || f.status !== "all";
     return h`
       ${compact ? "" : h`
         <div class="sec-head">
-          <div>
-            <h2>전 부서 제출물</h2>
-            <div class="sec-sub">8개 부서가 올린 기획안 · 보고서 · 포스터 · 예산안을 한곳에서 확인합니다.</div>
-          </div>
-          <span class="badge ${waiting ? "badge-info" : "badge-neutral"}">${waiting ? "검토 대기 " + waiting + "건" : "모두 확인"}</span>
+          <h2>전 부서 제출물</h2>
+          <span class="badge ${waiting ? "badge-info" : "badge-neutral"}">${waiting ? "검토 대기 " + waiting + "건" : "전체 " + all.length + "건"}</span>
         </div>`}
 
-      <div class="sub-stat-row">
-        ${store.submissionKinds().map((k) => h`
-          <button class="sub-stat ${f.kind === k.id ? "is-active" : ""}" data-action="submission-kind" data-arg="${k.id}">
-            <span class="ss-ic">${icon(KIND_ICON[k.id])}</span>
-            <span class="ss-label">${k.label}</span>
-            <b>${kindCount(k.id)}</b>
-          </button>`)}
+      <div class="row gap-8 mt-12" style="flex-wrap:wrap;align-items:center">
+        <select class="select" id="subDept" style="width:120px" aria-label="부서 선택">
+          <option value="all">부서 전체</option>
+          ${depts.map((d) => h`<option value="${d.id}" ${f.dept === d.id ? "selected" : ""}>${d.name}</option>`)}
+        </select>
+        <select class="select" id="subKind" style="width:120px" aria-label="제출물 종류">
+          <option value="all">종류 전체</option>
+          ${store.submissionKinds().map((k) => h`<option value="${k.id}" ${f.kind === k.id ? "selected" : ""}>${k.label}</option>`)}
+        </select>
+        <select class="select" id="subStatus" style="width:120px" aria-label="제출 상태">
+          <option value="all">상태 전체</option>
+          <option value="wait" ${f.status === "wait" ? "selected" : ""}>검토 대기</option>
+          <option value="approved" ${f.status === "approved" ? "selected" : ""}>승인</option>
+          <option value="revision" ${f.status === "revision" ? "selected" : ""}>수정 요청 · 반려</option>
+          <option value="draft" ${f.status === "draft" ? "selected" : ""}>작성 중</option>
+        </select>
+        <span class="badge badge-neutral">${shown.length}건</span>
+        ${hasFilter ? h`<button class="btn btn-ghost btn-sm" data-action="submission-reset">초기화</button>` : ""}
       </div>
 
-      <div class="sub-filters mt-16">
-        <div class="chip-row" role="group" aria-label="부서 선택">
-          <button class="chip ${f.dept === "all" ? "is-active" : ""}" data-action="submission-dept" data-arg="all">
-            전체<span class="count">${all.length}</span>
-          </button>
-          ${depts.map((d) => h`
-            <button class="chip ${f.dept === d.id ? "is-active" : ""}" data-action="submission-dept" data-arg="${d.id}">
-              ${d.name}<span class="count">${all.filter((s) => s.deptId === d.id).length}</span>
-            </button>`)}
-        </div>
-        <div class="row gap-8 mt-8" style="flex-wrap:wrap">
-          <select class="select" id="subKind" style="width:150px" aria-label="제출물 종류">
-            <option value="all">종류 전체</option>
-            ${store.submissionKinds().map((k) => h`<option value="${k.id}" ${f.kind === k.id ? "selected" : ""}>${k.label}</option>`)}
-          </select>
-          <select class="select" id="subStatus" style="width:150px" aria-label="제출 상태">
-            <option value="all">상태 전체</option>
-            <option value="wait" ${f.status === "wait" ? "selected" : ""}>검토 대기</option>
-            <option value="approved" ${f.status === "approved" ? "selected" : ""}>승인</option>
-            <option value="revision" ${f.status === "revision" ? "selected" : ""}>수정 요청 · 반려</option>
-            <option value="draft" ${f.status === "draft" ? "selected" : ""}>작성 중</option>
-          </select>
-          <span class="badge badge-neutral">${shown.length}건</span>
-          ${f.dept !== "all" || f.kind !== "all" || f.status !== "all" ? h`<button class="btn btn-ghost btn-sm" data-action="submission-reset">필터 초기화</button>` : ""}
-        </div>
-      </div>
-
-      <div class="sub-groups mt-16">
-        ${groups.map((g) => h`
-          <section class="card sub-group">
-            <div class="sub-group-head">
-              <span class="mini-dept-ic" style="width:26px;height:26px" data-dept="${g.dept.id}">${icon(g.dept.icon)}</span>
-              <b>${g.dept.name}</b>
-              <span class="badge badge-neutral">${g.list.length}</span>
-              ${g.list.length ? "" : h`<span class="faint" style="font-size:11.5px">아직 제출된 것이 없어요</span>`}
-            </div>
-            ${g.list.map(submissionRow)}
-          </section>`)}
-      </div>
-      ${f.status === "wait" && shown.length ? h`
-        <div class="callout mt-16">${icon("info")}<div>문예부 포스터는 회장단이 확인한 뒤에도 <b>선생님 최종 승인</b>을 거쳐 게시됩니다.</div></div>` : ""}`;
+      <section class="card mt-12" style="padding:0;overflow:hidden">
+        ${shown.length
+          ? shown.map(submissionRow)
+          : h`<div class="faint" style="padding:28px 16px;text-align:center;font-size:13px">제출된 문서가 없어요</div>`}
+      </section>`;
   }
 
   function upcomingEvents(limit) {
@@ -27353,6 +27318,7 @@
       if (["student", "teacher"].includes(el.value)) f.dept = "all";
       S.app.refresh({ focus: "memberSearch" });
     }
+    if (el.id === "subDept") { (S.ui.submissionFilter = S.ui.submissionFilter || {}).dept = el.value; S.app.refresh(); }
     if (el.id === "subKind") { (S.ui.submissionFilter = S.ui.submissionFilter || {}).kind = el.value; S.app.refresh(); }
     if (el.id === "subStatus") { (S.ui.submissionFilter = S.ui.submissionFilter || {}).status = el.value; S.app.refresh(); }
     if (el.id === "signupPhoto" || el.id === "signupPhotoCam" || el.id === "signupPhotoFile") {
