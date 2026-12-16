@@ -35,6 +35,8 @@
   <link rel="manifest" href="manifest.json">
   <link rel="icon" type="image/png" href="assets/icons/favicon-64.png">
   <link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png">
+  <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
 
   <!-- 화면 테마 — 첫 화면이 어두운 테마로 그려지기 전에 미리 정한다(FOUC 방지).
        번들이 실행되면 js/theme.js 가 같은 값을 이어받아 맞춘다. -->
@@ -55,7 +57,7 @@
   <!-- 첫 화면이 번들을 기다리지 않고 바로 뜨도록 — 인라인 스플래시 -->
   <style>
     html,body{margin:0;padding:0;background:#F4F5FA;color:#2B2F3B;
-      font-family:-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Pretendard","Malgun Gothic",sans-serif;
+      font-family:"Pretendard Variable","Pretendard",-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Malgun Gothic",sans-serif;
       -webkit-text-size-adjust:100%}
     .boot-splash{min-height:100vh;min-height:100dvh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:24px}
     .boot-splash img{width:64px;height:64px;object-fit:contain;opacity:.95}
