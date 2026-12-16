@@ -1048,6 +1048,20 @@
     signIn, signUp, sendPasswordReset,
     savePushSub, removePushSub,
     reapplyMyApplication,
+    async updateUserDoc(uid, patch) {
+      if (!FB.fs || !user || !uid || !patch) return { ok: false, code: "no-auth" };
+      try {
+        const ref = FB.api.doc(FB.fs, "v2_users", uid);
+        await FB.api.setDoc(ref, clean(patch), { merge: true });
+        const row = (appState.users || []).find((x) => x.id === uid);
+        if (row) Object.assign(row, patch);
+        if (mirror.users !== undefined) mirror.users = cstr(appState.users);
+        raws.users = clone(appState.users);
+        return { ok: true };
+      } catch (err) {
+        return { ok: false, code: (err && err.code) || "write-failed", message: (err && err.message) || String(err) };
+      }
+    },
     signInWithFallback,
     resolveAuthEmail,
     saveLoginAliases,

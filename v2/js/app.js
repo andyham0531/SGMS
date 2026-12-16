@@ -4808,7 +4808,7 @@
         <button class="btn" data-action="member-save" data-arg="${u.id}">저장</button>`,
     });
   };
-  A["member-save"] = (arg) => {
+  A["member-save"] = async (arg) => {
     const u = store.user(arg);
     const deptId = U.byId("meDept").value || null;
     const role = U.byId("meRole").value;
@@ -4850,12 +4850,25 @@
       nextRole = "teacher";
       nextDept = null;
     }
-    store.updateUser(arg, {
+    const prevSnapshot = u ? { deptId: u.deptId ?? null, position: u.position || "", role: u.role, studentId: u.studentId } : null;
+    const patch = {
       deptId: nextDept,
       position: !nextDept && nextRole === "student" ? (nextPosition || "학생") : nextPosition,
       role: nextRole,
       ...(typedId ? { studentId: typedId } : {}),
-    });    if (typedId && typedId !== oldId) {
+    };
+    store.updateUser(arg, patch);
+    if (S.db && S.db.updateUserDoc) {
+      const res = await S.db.updateUserDoc(arg, patch);
+      if (!res || !res.ok) {
+        if (prevSnapshot) store.updateUser(arg, prevSnapshot);
+        UI.toast(res && res.code === "permission-denied"
+          ? "저장 권한이 없어 반영되지 않았어요"
+          : "서버에 저장하지 못했어요. 네트워크를 확인해 주세요", "warn");
+        return;
+      }
+    }
+    if (typedId && typedId !== oldId) {
       /* 새 학번으로 로그인해도 같은 계정으로 이어지게 별칭을 남긴다. */
       const link = store.linkAccountToStudentId(arg, typedId, oldId);
       if (link) UI.toast(`${link.to} 학번으로 이어 두었어요. 새 학번 + 기존 비밀번호로 로그인할 수 있어요`);

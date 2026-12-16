@@ -74,7 +74,7 @@
               : h`<span class="faint" style="font-weight:400;font-size:11px">${[u.studentId, cls].filter(Boolean).join(" · ")}</span>${v?.type ? h`<span class="badge badge-neutral">${v.type === "idcard" ? "학생증" : "리로스쿨"}</span>` : ""}`}
           </div>
           <div class="approval-meta">
-            <span>${u.email}</span><span class="dot-sep">·</span>
+            ${u.email && !/@seoulart\.local$/i.test(u.email) ? h`<span>${u.email}</span><span class="dot-sep">·</span>` : ""}
             <span>${isTeacher
               ? h`교사 · ${schoolDept || "소속 부서 미입력"}`
               : h`${u.signupRole === "council" ? h`학생회 <b>${dept?.name || "미지정"}</b>` : "일반 학생"}`}</span><span class="dot-sep">·</span>
@@ -337,11 +337,11 @@
                   <td>
                     <div class="member-cell">
                       ${UI.avatar(u, "avatar-sm")}
-                      <div><div class="n">${u.name}${u.id === store.me().id ? U.raw(' <span class="badge badge-info">나</span>') : ""}${u.transferred ? U.raw(' <span class="badge badge-neutral">전출</span>') : ""}</div><div class="e">${u.studentId || (u.role === "teacher" ? "교사" : "학번 비공개")}${u.email ? " · " + u.email : ""}</div></div>
+                      <div><div class="n">${u.name}${u.id === store.me().id ? U.raw(' <span class="badge badge-info">나</span>') : ""}${u.transferred ? U.raw(' <span class="badge badge-neutral">전출</span>') : ""}</div><div class="e">${u.studentId || (u.role === "teacher" ? "교사" : "학번 비공개")}${u.email && !/@seoulart\.local$/i.test(u.email) ? " · " + u.email : ""}</div></div>
                     </div>
                   </td>
                   <td>${deptLabel(u)}</td>
-                  <td>${kind === "student" ? h`<span class="faint">—</span>` : (u.position || "—")}</td>
+                  <td>${u.position && u.position !== "학생" ? u.position : h`<span class="faint">—</span>`}</td>
                   <td>${UI.badge(kind === "student" ? "neutral" : "approved", store.leaderLabel(u))}</td>
                   <td class="faint" style="font-size:11.5px">${U.relative(u.lastActive)}</td>
                   <td class="num"><button class="btn-icon" data-action="member-edit" data-arg="${u.id}" aria-label="${u.name} 정보 수정">${icon("more")}</button></td>

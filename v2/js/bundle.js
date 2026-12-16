@@ -1050,6 +1050,20 @@
     signIn, signUp, sendPasswordReset,
     savePushSub, removePushSub,
     reapplyMyApplication,
+    async updateUserDoc(uid, patch) {
+      if (!FB.fs || !user || !uid || !patch) return { ok: false, code: "no-auth" };
+      try {
+        const ref = FB.api.doc(FB.fs, "v2_users", uid);
+        await FB.api.setDoc(ref, clean(patch), { merge: true });
+        const row = (appState.users || []).find((x) => x.id === uid);
+        if (row) Object.assign(row, patch);
+        if (mirror.users !== undefined) mirror.users = cstr(appState.users);
+        raws.users = clone(appState.users);
+        return { ok: true };
+      } catch (err) {
+        return { ok: false, code: (err && err.code) || "write-failed", message: (err && err.message) || String(err) };
+      }
+    },
     signInWithFallback,
     resolveAuthEmail,
     saveLoginAliases,
@@ -16426,7 +16440,7 @@
               : h`<span class="faint" style="font-weight:400;font-size:11px">${[u.studentId, cls].filter(Boolean).join(" · ")}</span>${v?.type ? h`<span class="badge badge-neutral">${v.type === "idcard" ? "학생증" : "리로스쿨"}</span>` : ""}`}
           </div>
           <div class="approval-meta">
-            <span>${u.email}</span><span class="dot-sep">·</span>
+            ${u.email && !/@seoulart\.local$/i.test(u.email) ? h`<span>${u.email}</span><span class="dot-sep">·</span>` : ""}
             <span>${isTeacher
               ? h`교사 · ${schoolDept || "소속 부서 미입력"}`
               : h`${u.signupRole === "council" ? h`학생회 <b>${dept?.name || "미지정"}</b>` : "일반 학생"}`}</span><span class="dot-sep">·</span>
@@ -16689,11 +16703,11 @@
                   <td>
                     <div class="member-cell">
                       ${UI.avatar(u, "avatar-sm")}
-                      <div><div class="n">${u.name}${u.id === store.me().id ? U.raw(' <span class="badge badge-info">나</span>') : ""}${u.transferred ? U.raw(' <span class="badge badge-neutral">전출</span>') : ""}</div><div class="e">${u.studentId || (u.role === "teacher" ? "교사" : "학번 비공개")}${u.email ? " · " + u.email : ""}</div></div>
+                      <div><div class="n">${u.name}${u.id === store.me().id ? U.raw(' <span class="badge badge-info">나</span>') : ""}${u.transferred ? U.raw(' <span class="badge badge-neutral">전출</span>') : ""}</div><div class="e">${u.studentId || (u.role === "teacher" ? "교사" : "학번 비공개")}${u.email && !/@seoulart\.local$/i.test(u.email) ? " · " + u.email : ""}</div></div>
                     </div>
                   </td>
                   <td>${deptLabel(u)}</td>
-                  <td>${kind === "student" ? h`<span class="faint">—</span>` : (u.position || "—")}</td>
+                  <td>${u.position && u.position !== "학생" ? u.position : h`<span class="faint">—</span>`}</td>
                   <td>${UI.badge(kind === "student" ? "neutral" : "approved", store.leaderLabel(u))}</td>
                   <td class="faint" style="font-size:11.5px">${U.relative(u.lastActive)}</td>
                   <td class="num"><button class="btn-icon" data-action="member-edit" data-arg="${u.id}" aria-label="${u.name} 정보 수정">${icon("more")}</button></td>
@@ -26289,7 +26303,7 @@
         <button class="btn" data-action="member-save" data-arg="${u.id}">저장</button>`,
     });
   };
-  A["member-save"] = (arg) => {
+  A["member-save"] = async (arg) => {
     const u = store.user(arg);
     const deptId = U.byId("meDept").value || null;
     const role = U.byId("meRole").value;
@@ -26331,12 +26345,25 @@
       nextRole = "teacher";
       nextDept = null;
     }
-    store.updateUser(arg, {
+    const prevSnapshot = u ? { deptId: u.deptId ?? null, position: u.position || "", role: u.role, studentId: u.studentId } : null;
+    const patch = {
       deptId: nextDept,
       position: !nextDept && nextRole === "student" ? (nextPosition || "학생") : nextPosition,
       role: nextRole,
       ...(typedId ? { studentId: typedId } : {}),
-    });    if (typedId && typedId !== oldId) {
+    };
+    store.updateUser(arg, patch);
+    if (S.db && S.db.updateUserDoc) {
+      const res = await S.db.updateUserDoc(arg, patch);
+      if (!res || !res.ok) {
+        if (prevSnapshot) store.updateUser(arg, prevSnapshot);
+        UI.toast(res && res.code === "permission-denied"
+          ? "저장 권한이 없어 반영되지 않았어요"
+          : "서버에 저장하지 못했어요. 네트워크를 확인해 주세요", "warn");
+        return;
+      }
+    }
+    if (typedId && typedId !== oldId) {
       /* 새 학번으로 로그인해도 같은 계정으로 이어지게 별칭을 남긴다. */
       const link = store.linkAccountToStudentId(arg, typedId, oldId);
       if (link) UI.toast(`${link.to} 학번으로 이어 두었어요. 새 학번 + 기존 비밀번호로 로그인할 수 있어요`);
