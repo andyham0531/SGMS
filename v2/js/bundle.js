@@ -19207,15 +19207,16 @@
     store.orderReports().forEach((rep) => {
       const stLabel = store.submissionStatus("order", store.orderStatus(rep))[0];
       const date = rep.submittedAt || rep.updatedAt || rep.createdAt || "";
-      (rep.rows || []).forEach((r) => {
-        out.push({
-          date,
-          event: store.orderTitle(rep),
-          label: [r.name, r.option].filter(Boolean).join(" · ") || "-",
-          kind: `예산안 · ${stLabel}`,
-          by: store.authorOf(rep).name || "총무부",
-          amount: store.orderRowTotal(r),
-        });
+      const items = rep.rows || [];
+      const total = items.reduce((n, r) => n + store.orderRowTotal(r), 0);
+      if (!items.length && !total) return;
+      out.push({
+        date,
+        event: store.orderTitle(rep),
+        label: `품목 ${items.length}건`,
+        kind: `예산안 · ${stLabel}`,
+        by: store.authorOf(rep).name || "총무부",
+        amount: total,
       });
     });
     return out.sort((a, b) => String(b.date).localeCompare(String(a.date)));
@@ -19437,7 +19438,7 @@
           <div class="bud-sum-head">
             <div>
               <span class="badge badge-info">집행 내역</span>
-              <div class="bud-sum-sub">예산안에 담긴 품목 ${rows.length}건 · 합계 ${U.won(sum)}원</div>
+              <div class="bud-sum-sub">${rows.length}건 · 합계 ${U.won(sum)}원</div>
             </div>
             <div class="row gap-6" style="flex-wrap:wrap">
               <button class="btn btn-secondary btn-sm" data-action="budget-export" ${rows.length ? "" : "disabled"}>${icon("download")} 내보내기</button>
