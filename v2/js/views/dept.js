@@ -46,8 +46,7 @@
       { id: "minutes", label: "회의록 작성", desc: "회의 날짜·참석자·안건·결정 사항 기록", icon: "file" },
     ],
     planning: [
-      { id: "write", label: "프로젝트 기획안 작성", desc: "공식 양식으로 새 기획안을 씁니다", icon: "pen" },
-      { id: "list", label: "기획안 목록 · 상태", desc: "작성·제출·검토·승인 상태를 추적", icon: "doc" },
+      { id: "list", label: "프로젝트 기획안", desc: "새 기획안 작성부터 제출·검토·승인 상태까지 한곳에서 관리", icon: "pen" },
     ],
     sports: [
       { id: "report", label: "진행 보고서", desc: "체육대회 운영 계획을 보고서로 정리해 결재 올리기", icon: "doc" },
