@@ -159,7 +159,6 @@
       ${UI.pageHead({
         eyebrow: "학생회 워크스페이스 · 급식선도",
         title: "급식선도",
-        sub: "학번을 입력해 등록하면 학생별 횟수가 쌓이고, 2회당 벌점 1점을 부여합니다.",
       })}
 
       <div class="split-main">
@@ -174,7 +173,7 @@
                     <span class="input-icon">${icon("user")}</span>
                     <input class="input" id="luId" inputmode="numeric" maxlength="5" placeholder="예: 20101" data-lookup="lu" ${editable ? "" : "disabled"}>
                   </div>
-                  <div class="lookup-result" id="luLookup">학번을 입력하면 이름을 확인합니다.</div>
+                  <div class="lookup-result" id="luLookup"></div>
                 </div>
                 <div class="field">
                   <label class="label" for="luName">이름</label>
@@ -183,12 +182,11 @@
               </div>
               <button class="btn btn-block" type="submit" ${editable ? "" : "disabled"}>${icon("plus")} 등록 (+1회)</button>
             </form>
-            <div class="helper mt-8">등록할 때마다 그 학생의 횟수가 1 늘어납니다. 이름은 명렬표에서 자동으로 채워집니다.</div>
           </section>
 
           <section class="card">
             <div class="card-head">
-              <div><h2 class="section-title">학생 목록</h2><div class="section-desc">횟수가 많은 학생부터 보여 줍니다. 행을 누르면 아래에서 조정할 수 있어요.</div></div>
+              <h2 class="section-title">학생 목록</h2>
               <span class="badge badge-neutral">${board.length}명</span>
             </div>
             <div class="table-wrap only-wide">
@@ -229,7 +227,7 @@
               }) : h`<p class="faint" style="padding:14px;text-align:center;font-size:12px">아직 등록된 학생이 없습니다.</p>`}
             </div>
             <div class="panel-foot">
-              <span class="faint" style="font-size:11px">벌점은 <b>2회당 1점</b>, 부여하면 남는 횟수는 2로 나눈 나머지입니다.</span>
+              <span class="faint" style="font-size:11px">2회당 벌점 1점</span>
               <span class="grow"></span>
               ${editable && board.length ? h`<button class="btn btn-ghost btn-sm text-danger" data-action="lunch-clear">${icon("trash")} 전체 삭제</button>` : ""}
             </div>
@@ -246,10 +244,9 @@
                 <span class="lu-count"><b>${sel.count}</b>회</span>
                 <button class="lu-circle plus" data-action="lunch-plus" data-arg="${sel.studentId}" aria-label="횟수 늘리기" ${editable ? "" : "disabled"}>＋</button>
               </div>
-              <div class="helper">− 를 눌러 0회가 되면 목록에서 사라집니다.</div>
               <button class="btn btn-secondary btn-block mt-12" data-action="lunch-grant" data-arg="${sel.studentId}" ${editable ? "" : "disabled"}>${icon("shield")} 벌점 부여</button>
               <button class="btn btn-ghost btn-block mt-8" data-action="lunch-deselect">선택 해제</button>
-            ` : h`<p class="faint" style="font-size:12px">목록에서 학생을 누르면 여기에서 횟수를 －/＋로 조정하고 벌점을 부여할 수 있어요.</p>`}
+            ` : ""}
           </section>
 
         </div>
