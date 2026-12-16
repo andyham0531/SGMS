@@ -4847,6 +4847,26 @@
         this.save();
       }
     },
+    rejectAsk(id) {
+      const a = state.rights.asks.find((x) => x.id === id);
+      if (!a) return false;
+      if (a.status === "rejected") {
+        a.status = "new";
+      } else {
+        a.status = "rejected";
+        a.answer = "";
+        a.answeredAt = null;
+      }
+      this.save();
+      return true;
+    },
+    deleteAsk(id) {
+      const before = state.rights.asks.length;
+      state.rights.asks = state.rights.asks.filter((x) => x.id !== id);
+      if (state.rights.asks.length === before) return false;
+      this.save();
+      return true;
+    },
 
     /* ── 홍보부 ───────────────────────────────────────── */
     removePromoPost(id) {
@@ -7840,7 +7860,7 @@
       return store.pendingUsers().length;
     },
     openAsks() {
-      return store.state.rights.asks.filter((a) => a.status !== "done").length;
+      return store.state.rights.asks.filter((a) => a.status !== "done" && a.status !== "rejected").length;
     },
     proposalsToReview() {
       return store.state.planning.proposals.filter((p) => p.status === "submitted").length;
@@ -13046,7 +13066,7 @@
     const gate = S.views.approvedGate({ title: "인권 Ask" });
     if (gate != null) return gate;
     const me = store.me();
-    const asks = store.state.rights.asks || [];
+    const asks = (store.state.rights.asks || []).filter((a) => a.status !== "rejected");
     /* 답변이 달린 질문은 상태값과 상관없이 보여 준다 — 학생과 선생님 화면의 건수가 달라지지 않게. */
     const answered = asks.filter((a) => String(a.answer || "").trim());
     const open = asks.filter((a) => !String(a.answer || "").trim());
@@ -17985,7 +18005,7 @@
   const icon = S.icon;
 
   function statusKey(s) {
-    return s === "done" ? "done" : s === "review" ? "review" : "new";
+    return s === "done" ? "done" : s === "review" ? "review" : s === "rejected" ? "rejected" : "new";
   }
 
   S.deptViews.rights = {
@@ -18180,7 +18200,11 @@
         `;
       }
 
-      const list = asks.filter((a) => filter === "all" || a.status === filter);
+      const activeAsks = asks.filter((a) => a.status !== "rejected");
+      const rejectedAsks = asks.filter((a) => a.status === "rejected");
+      const list = filter === "rejected"
+        ? rejectedAsks
+        : activeAsks.filter((a) => filter === "all" || a.status === filter);
       return h`
 
         <div class="split-main mt-16">
@@ -18191,7 +18215,7 @@
             </div>
             <div style="padding:12px 18px 0">
               <div class="chip-row">
-                ${[["all", "전체", asks.length], ["new", "미답변", asks.filter((a) => a.status === "new").length], ["review", "검토중", asks.filter((a) => a.status === "review").length], ["done", "완료", done.length]].map(([id, label, n]) => h`
+                ${[["all", "전체", activeAsks.length], ["new", "미답변", activeAsks.filter((a) => a.status === "new").length], ["review", "검토중", activeAsks.filter((a) => a.status === "review").length], ["done", "완료", done.length], ["rejected", "거부", rejectedAsks.length]].map(([id, label, n]) => h`
                   <button class="chip ${filter === id ? "is-active" : ""}" data-action="ask-filter" data-arg="${id}">${label}<span class="count">${n}</span></button>`)}
               </div>
             </div>
@@ -18201,19 +18225,44 @@
                   <div class="ask-top">
                     <span class="ask-anon">${icon("user")} ${a.anon}</span>
                     <span class="ask-tag">${a.category}</span>
-                    ${UI.badge(statusKey(a.status))}
+                    ${a.status === "rejected" ? UI.badge("rejected", "거부") : UI.badge(statusKey(a.status))}
                     <span class="ask-time">${U.relative(a.createdAt)} · 공감 ${a.empathy}</span>
                   </div>
                   <div class="ask-q">${a.question}</div>
-                  ${a.answer ? h`<div class="ask-a"><b>답변</b>${a.answer}</div>` : h`<div class="ask-a" style="border-color:var(--line-strong);color:var(--gray-40)">아직 답변이 없습니다.</div>`}
+                  ${a.status === "rejected" ? "" : (a.answer ? h`<div class="ask-a"><b>답변</b>${a.answer}</div>` : h`<div class="ask-a" style="border-color:var(--line-strong);color:var(--gray-40)">아직 답변이 없습니다.</div>`)}
                   <div class="ask-foot">
-                    <span class="faint" style="font-size:11px">${a.answeredAt ? U.relative(a.answeredAt) + " 답변" : "답변 대기"}</span>
+                    <span class="faint" style="font-size:11px">${a.status === "rejected" ? "거부됨" : (a.answeredAt ? U.relative(a.answeredAt) + " 답변" : "답변 대기")}</span>
                     <span class="grow"></span>
-                    ${editable ? h`<button class="btn btn-secondary btn-sm" data-action="ask-answer-open" data-arg="${a.id}">${a.answer ? "답변 수정" : "답변 작성"}</button>
-                      ${a.answer ? h`<button class="btn btn-ghost btn-sm text-danger" data-action="ask-answer-del" data-arg="${a.id}">삭제</button>` : ""}` : ""}
+                    ${editable ? h`
+                      ${a.status !== "rejected" ? h`<button class="btn btn-secondary btn-sm" data-action="ask-answer-open" data-arg="${a.id}">${a.answer ? "답변 수정" : "답변 작성"}</button>` : ""}
+                      <button class="btn btn-ghost btn-sm ${a.status === "rejected" ? "" : "text-danger"}" data-action="ask-reject" data-arg="${a.id}">${a.status === "rejected" ? "거부 취소" : "거부"}</button>
+                      ${a.status === "rejected" ? h`<button class="btn btn-ghost btn-sm text-danger" data-action="ask-delete" data-arg="${a.id}">삭제</button>` : ""}
+                      ${a.answer && a.status !== "rejected" ? h`<button class="btn btn-ghost btn-sm text-danger" data-action="ask-answer-del" data-arg="${a.id}">삭제</button>` : ""}` : ""}
                   </div>
                 </article>`) : UI.empty("heart", "해당하는 질문이 없어요", "필터를 바꿔 보세요.")}
             </div>
+            ${filter !== "rejected" && rejectedAsks.length ? h`
+              <details style="margin:12px 18px 18px;border-top:1px solid var(--line);padding-top:12px">
+                <summary class="faint" style="cursor:pointer;font-size:12.5px;font-weight:600">거부된 질문 ${rejectedAsks.length}건</summary>
+                <div style="margin-top:8px">
+                  ${rejectedAsks.map((a) => h`
+                    <article class="ask-card" style="opacity:.8">
+                      <div class="ask-top">
+                        <span class="ask-anon">${icon("user")} ${a.anon}</span>
+                        <span class="ask-tag">${a.category}</span>
+                        ${UI.badge("rejected", "거부")}
+                        <span class="ask-time">${U.relative(a.createdAt)}</span>
+                      </div>
+                      <div class="ask-q">${a.question}</div>
+                      ${editable ? h`
+                        <div class="ask-foot">
+                          <span class="grow"></span>
+                          <button class="btn btn-ghost btn-sm" data-action="ask-reject" data-arg="${a.id}">거부 취소</button>
+                          <button class="btn btn-ghost btn-sm text-danger" data-action="ask-delete" data-arg="${a.id}">삭제</button>
+                        </div>` : ""}
+                    </article>`)}
+                </div>
+              </details>` : ""}
           </section>
 
           <div class="stack-16">
@@ -18515,51 +18564,6 @@
               <div class="m"><div class="n">${PROMO_CH.youtube.name}</div><div class="s">유튜브 · ${PROMO_CH.youtube.host}</div></div>
               <span class="channel-go">열기${icon("external")}</span>
             </a>
-          </div>
-
-          <div class="sec-head mt-24">
-            <div><h2>영상 제작 파이프라인</h2><div class="sec-sub">기획 → 촬영·편집 → 썸네일 → 업로드</div></div>
-            <button class="btn btn-secondary btn-sm" data-action="promo-add-video">${icon("plus")} 영상 추가</button>
-          </div>
-          <div class="kanban">
-            ${STAGES.map((stage) => {
-              const items = st.videos.filter((v) => v.stage === stage.id);
-              return h`
-                <div class="kanban-col">
-                  <div class="kanban-head">
-                    <span class="kanban-title"><span class="dot"></span>${stage.label}</span>
-                    <span class="kanban-count">${items.length}</span>
-                  </div>
-                  ${items.map((v) => {
-                    const owner = store.user(v.ownerId);
-                    const late = new Date(v.due) < U.startOfDay(new Date());
-                    return h`
-                      <div class="kanban-card">
-                        <div class="t">${v.title}</div>
-                        <div class="meta">
-                          <span class="due ${late ? "late" : ""}">${icon("clock")} ${U.dday(v.due)}</span>
-                          ${UI.avatar(owner, "avatar-xs")}
-                        </div>
-                        ${editable && stage.id !== "upload" ? h`<button class="btn btn-ghost btn-sm mt-8" style="width:100%;height:26px;font-size:11px" data-action="promo-video-advance" data-arg="${v.id}">다음 단계로 →</button>` : ""}
-                      </div>`;
-                  })}
-                  ${items.length === 0 ? h`<div class="faint" style="font-size:11px;text-align:center;padding:12px 0">비어 있음</div>` : ""}
-                </div>`;
-            })}
-          </div>
-
-          <div class="grid grid-2 mt-16">
-            <div class="card card-pad">
-              <div class="sec-head"><h2>이번 달 업로드</h2><span class="badge badge-info">${now.getMonth() + 1}월</span></div>
-              <div class="stack-16">
-                ${posts.filter((p) => p.channel === "yt").slice(0, 4).map((p) => h`
-                  <div class="row gap-10" style="justify-content:space-between">
-                    <div class="row gap-8"><span class="notice-type">${p.kind}</span><span style="font-size:12.5px">${p.title}</span></div>
-                    <span class="faint" style="font-size:11px">${U.dateLabel(p.date)}</span>
-                  </div>`)}
-              </div>
-            </div>
-            <div class="callout callout-muted">${icon("youtube")}<div>학생회 공용 Google 계정으로 채널을 운영합니다. 업로드 권한은 홍보부장과 부서원 2명에게만 부여합니다.</div></div>
           </div>
         `;
       }
@@ -24103,6 +24107,32 @@
         const ok = store.clearAskAnswer(a.id);
         S.app.refresh();
         UI.toast(ok ? "답변을 삭제했어요" : "답변을 삭제하지 못했어요", ok ? undefined : "warn");
+      },
+    });
+  };
+  A["ask-reject"] = (arg) => {
+    const a = store.state.rights.asks.find((x) => x.id === arg);
+    if (!a) return;
+    if (!store.canEdit("rights")) return UI.toast("인권부·선생님만 거부할 수 있어요", "warn");
+    const isRejected = a.status === "rejected";
+    const ok = store.rejectAsk(a.id);
+    S.app.refresh();
+    UI.toast(ok ? (isRejected ? "거부를 취소했어요" : "질문을 거부했어요") : "처리하지 못했어요", ok ? undefined : "warn");
+  };
+  A["ask-delete"] = (arg) => {
+    const a = store.state.rights.asks.find((x) => x.id === arg);
+    if (!a) return;
+    if (!store.canEdit("rights")) return UI.toast("인권부·선생님만 삭제할 수 있어요", "warn");
+    UI.closeAll();
+    UI.confirm({
+      title: "질문을 영구 삭제할까요?",
+      desc: "거부 목록에서도 완전히 사라집니다.",
+      confirmLabel: "삭제",
+      danger: true,
+      onConfirm() {
+        const ok = store.deleteAsk(a.id);
+        S.app.refresh();
+        UI.toast(ok ? "질문을 삭제했어요" : "삭제하지 못했어요", ok ? undefined : "warn");
       },
     });
   };

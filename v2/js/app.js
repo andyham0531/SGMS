@@ -2642,6 +2642,32 @@
       },
     });
   };
+  A["ask-reject"] = (arg) => {
+    const a = store.state.rights.asks.find((x) => x.id === arg);
+    if (!a) return;
+    if (!store.canEdit("rights")) return UI.toast("인권부·선생님만 거부할 수 있어요", "warn");
+    const isRejected = a.status === "rejected";
+    const ok = store.rejectAsk(a.id);
+    S.app.refresh();
+    UI.toast(ok ? (isRejected ? "거부를 취소했어요" : "질문을 거부했어요") : "처리하지 못했어요", ok ? undefined : "warn");
+  };
+  A["ask-delete"] = (arg) => {
+    const a = store.state.rights.asks.find((x) => x.id === arg);
+    if (!a) return;
+    if (!store.canEdit("rights")) return UI.toast("인권부·선생님만 삭제할 수 있어요", "warn");
+    UI.closeAll();
+    UI.confirm({
+      title: "질문을 영구 삭제할까요?",
+      desc: "거부 목록에서도 완전히 사라집니다.",
+      confirmLabel: "삭제",
+      danger: true,
+      onConfirm() {
+        const ok = store.deleteAsk(a.id);
+        S.app.refresh();
+        UI.toast(ok ? "질문을 삭제했어요" : "삭제하지 못했어요", ok ? undefined : "warn");
+      },
+    });
+  };
 
   /* ── 선도부 ──────────────────────────────────────────── */
   A["sd-add"] = () => {

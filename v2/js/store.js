@@ -1539,6 +1539,26 @@
         this.save();
       }
     },
+    rejectAsk(id) {
+      const a = state.rights.asks.find((x) => x.id === id);
+      if (!a) return false;
+      if (a.status === "rejected") {
+        a.status = "new";
+      } else {
+        a.status = "rejected";
+        a.answer = "";
+        a.answeredAt = null;
+      }
+      this.save();
+      return true;
+    },
+    deleteAsk(id) {
+      const before = state.rights.asks.length;
+      state.rights.asks = state.rights.asks.filter((x) => x.id !== id);
+      if (state.rights.asks.length === before) return false;
+      this.save();
+      return true;
+    },
 
     /* ── 홍보부 ───────────────────────────────────────── */
     removePromoPost(id) {

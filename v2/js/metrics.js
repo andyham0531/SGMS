@@ -52,7 +52,7 @@
       return store.pendingUsers().length;
     },
     openAsks() {
-      return store.state.rights.asks.filter((a) => a.status !== "done").length;
+      return store.state.rights.asks.filter((a) => a.status !== "done" && a.status !== "rejected").length;
     },
     proposalsToReview() {
       return store.state.planning.proposals.filter((p) => p.status === "submitted").length;

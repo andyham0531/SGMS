@@ -10,7 +10,7 @@
   const icon = S.icon;
 
   function statusKey(s) {
-    return s === "done" ? "done" : s === "review" ? "review" : "new";
+    return s === "done" ? "done" : s === "review" ? "review" : s === "rejected" ? "rejected" : "new";
   }
 
   S.deptViews.rights = {
@@ -205,7 +205,11 @@
         `;
       }
 
-      const list = asks.filter((a) => filter === "all" || a.status === filter);
+      const activeAsks = asks.filter((a) => a.status !== "rejected");
+      const rejectedAsks = asks.filter((a) => a.status === "rejected");
+      const list = filter === "rejected"
+        ? rejectedAsks
+        : activeAsks.filter((a) => filter === "all" || a.status === filter);
       return h`
 
         <div class="split-main mt-16">
@@ -216,7 +220,7 @@
             </div>
             <div style="padding:12px 18px 0">
               <div class="chip-row">
-                ${[["all", "전체", asks.length], ["new", "미답변", asks.filter((a) => a.status === "new").length], ["review", "검토중", asks.filter((a) => a.status === "review").length], ["done", "완료", done.length]].map(([id, label, n]) => h`
+                ${[["all", "전체", activeAsks.length], ["new", "미답변", activeAsks.filter((a) => a.status === "new").length], ["review", "검토중", activeAsks.filter((a) => a.status === "review").length], ["done", "완료", done.length], ["rejected", "거부", rejectedAsks.length]].map(([id, label, n]) => h`
                   <button class="chip ${filter === id ? "is-active" : ""}" data-action="ask-filter" data-arg="${id}">${label}<span class="count">${n}</span></button>`)}
               </div>
             </div>
@@ -226,19 +230,44 @@
                   <div class="ask-top">
                     <span class="ask-anon">${icon("user")} ${a.anon}</span>
                     <span class="ask-tag">${a.category}</span>
-                    ${UI.badge(statusKey(a.status))}
+                    ${a.status === "rejected" ? UI.badge("rejected", "거부") : UI.badge(statusKey(a.status))}
                     <span class="ask-time">${U.relative(a.createdAt)} · 공감 ${a.empathy}</span>
                   </div>
                   <div class="ask-q">${a.question}</div>
-                  ${a.answer ? h`<div class="ask-a"><b>답변</b>${a.answer}</div>` : h`<div class="ask-a" style="border-color:var(--line-strong);color:var(--gray-40)">아직 답변이 없습니다.</div>`}
+                  ${a.status === "rejected" ? "" : (a.answer ? h`<div class="ask-a"><b>답변</b>${a.answer}</div>` : h`<div class="ask-a" style="border-color:var(--line-strong);color:var(--gray-40)">아직 답변이 없습니다.</div>`)}
                   <div class="ask-foot">
-                    <span class="faint" style="font-size:11px">${a.answeredAt ? U.relative(a.answeredAt) + " 답변" : "답변 대기"}</span>
+                    <span class="faint" style="font-size:11px">${a.status === "rejected" ? "거부됨" : (a.answeredAt ? U.relative(a.answeredAt) + " 답변" : "답변 대기")}</span>
                     <span class="grow"></span>
-                    ${editable ? h`<button class="btn btn-secondary btn-sm" data-action="ask-answer-open" data-arg="${a.id}">${a.answer ? "답변 수정" : "답변 작성"}</button>
-                      ${a.answer ? h`<button class="btn btn-ghost btn-sm text-danger" data-action="ask-answer-del" data-arg="${a.id}">삭제</button>` : ""}` : ""}
+                    ${editable ? h`
+                      ${a.status !== "rejected" ? h`<button class="btn btn-secondary btn-sm" data-action="ask-answer-open" data-arg="${a.id}">${a.answer ? "답변 수정" : "답변 작성"}</button>` : ""}
+                      <button class="btn btn-ghost btn-sm ${a.status === "rejected" ? "" : "text-danger"}" data-action="ask-reject" data-arg="${a.id}">${a.status === "rejected" ? "거부 취소" : "거부"}</button>
+                      ${a.status === "rejected" ? h`<button class="btn btn-ghost btn-sm text-danger" data-action="ask-delete" data-arg="${a.id}">삭제</button>` : ""}
+                      ${a.answer && a.status !== "rejected" ? h`<button class="btn btn-ghost btn-sm text-danger" data-action="ask-answer-del" data-arg="${a.id}">삭제</button>` : ""}` : ""}
                   </div>
                 </article>`) : UI.empty("heart", "해당하는 질문이 없어요", "필터를 바꿔 보세요.")}
             </div>
+            ${filter !== "rejected" && rejectedAsks.length ? h`
+              <details style="margin:12px 18px 18px;border-top:1px solid var(--line);padding-top:12px">
+                <summary class="faint" style="cursor:pointer;font-size:12.5px;font-weight:600">거부된 질문 ${rejectedAsks.length}건</summary>
+                <div style="margin-top:8px">
+                  ${rejectedAsks.map((a) => h`
+                    <article class="ask-card" style="opacity:.8">
+                      <div class="ask-top">
+                        <span class="ask-anon">${icon("user")} ${a.anon}</span>
+                        <span class="ask-tag">${a.category}</span>
+                        ${UI.badge("rejected", "거부")}
+                        <span class="ask-time">${U.relative(a.createdAt)}</span>
+                      </div>
+                      <div class="ask-q">${a.question}</div>
+                      ${editable ? h`
+                        <div class="ask-foot">
+                          <span class="grow"></span>
+                          <button class="btn btn-ghost btn-sm" data-action="ask-reject" data-arg="${a.id}">거부 취소</button>
+                          <button class="btn btn-ghost btn-sm text-danger" data-action="ask-delete" data-arg="${a.id}">삭제</button>
+                        </div>` : ""}
+                    </article>`)}
+                </div>
+              </details>` : ""}
           </section>
 
           <div class="stack-16">

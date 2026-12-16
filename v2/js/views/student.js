@@ -939,7 +939,7 @@
     const gate = S.views.approvedGate({ title: "인권 Ask" });
     if (gate != null) return gate;
     const me = store.me();
-    const asks = store.state.rights.asks || [];
+    const asks = (store.state.rights.asks || []).filter((a) => a.status !== "rejected");
     /* 답변이 달린 질문은 상태값과 상관없이 보여 준다 — 학생과 선생님 화면의 건수가 달라지지 않게. */
     const answered = asks.filter((a) => String(a.answer || "").trim());
     const open = asks.filter((a) => !String(a.answer || "").trim());

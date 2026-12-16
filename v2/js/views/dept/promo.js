@@ -254,51 +254,6 @@
               <span class="channel-go">열기${icon("external")}</span>
             </a>
           </div>
-
-          <div class="sec-head mt-24">
-            <div><h2>영상 제작 파이프라인</h2><div class="sec-sub">기획 → 촬영·편집 → 썸네일 → 업로드</div></div>
-            <button class="btn btn-secondary btn-sm" data-action="promo-add-video">${icon("plus")} 영상 추가</button>
-          </div>
-          <div class="kanban">
-            ${STAGES.map((stage) => {
-              const items = st.videos.filter((v) => v.stage === stage.id);
-              return h`
-                <div class="kanban-col">
-                  <div class="kanban-head">
-                    <span class="kanban-title"><span class="dot"></span>${stage.label}</span>
-                    <span class="kanban-count">${items.length}</span>
-                  </div>
-                  ${items.map((v) => {
-                    const owner = store.user(v.ownerId);
-                    const late = new Date(v.due) < U.startOfDay(new Date());
-                    return h`
-                      <div class="kanban-card">
-                        <div class="t">${v.title}</div>
-                        <div class="meta">
-                          <span class="due ${late ? "late" : ""}">${icon("clock")} ${U.dday(v.due)}</span>
-                          ${UI.avatar(owner, "avatar-xs")}
-                        </div>
-                        ${editable && stage.id !== "upload" ? h`<button class="btn btn-ghost btn-sm mt-8" style="width:100%;height:26px;font-size:11px" data-action="promo-video-advance" data-arg="${v.id}">다음 단계로 →</button>` : ""}
-                      </div>`;
-                  })}
-                  ${items.length === 0 ? h`<div class="faint" style="font-size:11px;text-align:center;padding:12px 0">비어 있음</div>` : ""}
-                </div>`;
-            })}
-          </div>
-
-          <div class="grid grid-2 mt-16">
-            <div class="card card-pad">
-              <div class="sec-head"><h2>이번 달 업로드</h2><span class="badge badge-info">${now.getMonth() + 1}월</span></div>
-              <div class="stack-16">
-                ${posts.filter((p) => p.channel === "yt").slice(0, 4).map((p) => h`
-                  <div class="row gap-10" style="justify-content:space-between">
-                    <div class="row gap-8"><span class="notice-type">${p.kind}</span><span style="font-size:12.5px">${p.title}</span></div>
-                    <span class="faint" style="font-size:11px">${U.dateLabel(p.date)}</span>
-                  </div>`)}
-              </div>
-            </div>
-            <div class="callout callout-muted">${icon("youtube")}<div>학생회 공용 Google 계정으로 채널을 운영합니다. 업로드 권한은 홍보부장과 부서원 2명에게만 부여합니다.</div></div>
-          </div>
         `;
       }
 
