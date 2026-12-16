@@ -4737,6 +4737,22 @@ details.faq p { padding: 8px 0 4px 24px; font-size: 11.5px; color: var(--gray-70
 .duty-next b { color: var(--ink-2); }
 
 /* 이번 주 급식선도 */
+.dw-list { display: flex; flex-direction: column; gap: 6px; }
+.dw-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  width: 100%; padding: 10px 12px;
+  border: 1px solid var(--line); border-radius: 10px;
+  background: var(--surface); color: var(--ink);
+  font-family: inherit; text-align: left; cursor: pointer;
+}
+.dw-row:hover:not(:disabled) { border-color: var(--brand); background: var(--surface-2); }
+.dw-row.is-today { border-color: var(--brand); border-width: 1.5px; background: var(--brand-soft); }
+.dw-row.is-past { opacity: .65; }
+.dw-row.is-off { border-style: dashed; background: var(--surface-2); opacity: .75; }
+.dw-row-date { display: flex; align-items: center; gap: 7px; font-size: 13px; color: var(--ink-2); flex: none; }
+.dw-row-date b { font-size: 13.5px; color: var(--ink); }
+.dw-row-today { font-size: 10.5px; font-weight: 700; color: var(--brand); background: #fff; padding: 1px 6px; border-radius: 999px; border: 1px solid var(--brand); }
+.dw-row-names { font-size: 13px; font-weight: 600; color: var(--ink); text-align: right; }
 .dw-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 7px; }
 .dw-day {
   position: relative;

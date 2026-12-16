@@ -197,55 +197,38 @@
     const w = opts.week || week();
     const editable = opts.editable !== false;
     const c = config();
-    const offDays = w.days.filter((d) => !d.serving);
-    const servingCount = w.days.length - offDays.length;
-    const offByNote = {};
-    offDays.forEach((d) => {
-      const k = d.mealNote || "급식 없음";
-      (offByNote[k] = offByNote[k] || []).push(d.label);
-    });
-    const offText = Object.keys(offByNote).map((k) => `${offByNote[k].join("·")} ${k}`).join(", ");
     return h`
       <section class="card duty-week-card">
         <div class="card-head">
           <div>
             <h2 class="section-title">이번 주 급식선도</h2>
-            <div class="section-desc">${weekLabel(w)} · ${w.grade}학년 주 · ${w.cycleWeek}주차 (${w.group.join(" · ")})</div>
+            <div class="section-desc">${weekLabel(w)} · ${w.grade}학년 주</div>
           </div>
           <span class="badge badge-info">${c.lunch.start} – ${c.lunch.end}</span>
         </div>
         <div class="card-body">
-          <div class="dw-grid">
+          <div class="dw-list">
             ${w.days.map((cell) => h`
-              <button class="dw-day ${cell.isToday ? "is-today" : ""} ${cell.friday ? "is-fri" : ""} ${cell.isPast ? "is-past" : ""} ${cell.serving ? "" : "is-off"}"
+              <button class="dw-row ${cell.isToday ? "is-today" : ""} ${cell.isPast ? "is-past" : ""} ${cell.serving ? "" : "is-off"}"
                 data-action="${editable ? "duty-assign" : "duty-day"}" data-arg="${cell.date}"
                 ${editable ? "" : "disabled"}
-                aria-label="${cell.label}요일 ${cell.serving ? cell.pair || "" : "급식 없음"} ${cell.serving ? cell.members.map((m) => m.name).join(" ") : cell.mealNote}">
-                <span class="dw-dow">${cell.label}</span>
-                <span class="dw-date">${cell.day.getMonth() + 1}/${cell.day.getDate()}</span>
-                <span class="dw-pair ${cell.serving ? "" : "is-off"}">${cell.serving ? cell.pair : "급식 없음"}</span>
-                <span class="dw-people">
+                aria-label="${cell.label}요일 ${cell.serving ? (cell.members.map((m) => m.name).join(" ") || "미배정") : (cell.mealNote || "급식 없음")}">
+                <span class="dw-row-date">
+                  <b>${cell.label}</b>
+                  <span>${cell.day.getMonth() + 1}/${cell.day.getDate()}</span>
+                  ${cell.isToday ? h`<span class="dw-row-today">오늘</span>` : ""}
+                </span>
+                <span class="dw-row-names">
                   ${!cell.serving
-                    ? h`<span class="dw-empty">${cell.mealNote || "—"}</span>`
+                    ? h`<span class="dw-empty">${cell.mealNote || "급식 없음"}</span>`
                     : cell.members.length
-                      ? cell.members.map((m) => h`<span class="dw-name">${m.name}</span>`)
+                      ? cell.members.map((m) => m.name).join(" · ")
                       : h`<span class="dw-empty">미배정</span>`}
                 </span>
-                ${cell.friday && cell.serving ? h`<span class="dw-flag">8주 순환</span>` : ""}
-                ${cell.isToday ? h`<span class="dw-now">오늘</span>` : ""}
               </button>`)}
-          </div>
-          ${offDays.length ? h`
-            <div class="dw-off-note">
-              ${icon("info")}
-              <span>이 주는 <b>${servingCount}일만 급식</b>이 있어요${offText ? ` · ${offText}` : ""}. 급식이 없는 날은 서지 않고, <b>그 조가 다음 주로 밀리지 않아요</b> — 다음 주는 원래 순서 그대로예요.</span>
-            </div>` : ""}
-          <div class="dw-rule">
-            <span>${icon("users")}이번 주는 <b>${w.grade}학년 주</b> · <b>${w.cycleWeek}주차</b> — 월~목은 <b>${w.days.slice(0, 4).map((d) => d.pair).join(" · ")}</b>가 2명씩 서고, 금요일은 <b>A → E → B → F → C → G → D → H</b> 8주 순서로 돌아가며 맡아요. 학년은 <b>${w.cycle.map((g) => g + "학년").join(" → ")}</b> 순서로 격주이고, 조 편성은 바꿀 때까지 그대로예요.</span>
           </div>
         </div>
         <div class="panel-foot">
-          <span class="faint" style="font-size:11px">${editable ? "요일을 누르면 그 조의 조원을 바꿀 수 있어요." : "조원은 선도부가 정합니다."}</span>
           <span class="grow"></span>
           <a class="sec-link" href="#/dept/seondo/duty">선도부 근무표 ${icon("arrowRight")}</a>
         </div>
