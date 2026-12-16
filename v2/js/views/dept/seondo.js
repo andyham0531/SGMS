@@ -174,8 +174,9 @@
                 <div class="dl-row ${d.isToday ? "is-today" : ""} ${d.serving ? "" : "is-off"}">
                   <span class="dl-day">${d.label}<b>${d.day.getMonth() + 1}/${d.day.getDate()}</b></span>
                   <span class="dl-info">
-                    ${d.serving ? h`<b>${d.pair}</b>${d.friday ? " · 순환" : ""}` : h`<b class="is-off">급식 없음</b>${d.mealNote ? " · " + d.mealNote : ""}`}
-                    <span>${d.serving ? (d.members.length ? d.members.map((u) => u.name).join(" · ") : "미배정") : "이 날은 서지 않아요"}</span>
+                    ${d.serving
+                      ? h`<b>${d.members.length ? d.members.map((u) => u.name).join(" · ") : "미배정"}</b>`
+                      : h`<b class="is-off">급식 없음</b>${d.mealNote ? " · " + d.mealNote : ""}`}
                   </span>
                   <span class="dl-morning">${d.dow === 1 ? "아침선도" : ""}</span>
                 </div>`)}

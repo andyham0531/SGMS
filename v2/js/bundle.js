@@ -7687,10 +7687,7 @@
     return h`
       <section class="card duty-roster-card">
         <div class="card-head">
-          <div>
-            <h2 class="section-title">A~H조 편성</h2>
-            <div class="section-desc">2주 단위 고정 — 한 번 정하면 바꾸기 전까지 모든 주에 그대로 씁니다.</div>
-          </div>
+          <h2 class="section-title">요일별 조 편성</h2>
           <span class="badge badge-neutral">고정 편성</span>
         </div>
         <div class="card-body">
@@ -7706,8 +7703,7 @@
                   return h`
                     <div class="dt-team ${todayTeam === team ? "is-today" : ""}">
                       <div class="dt-head">
-                        <span class="dt-name">${team}</span>
-                        <span class="dt-day">${DOW[i + 1]}요일</span>
+                        <span class="dt-name">${DOW[i + 1]}요일</span>
                       </div>
                       <div class="dt-members">
                         ${members.length
@@ -7721,20 +7717,6 @@
                 })}
               </div>
             </div>`)}
-          <div class="dt-fri">
-            <div class="dt-fri-head">
-              <span class="dt-fri-title">${icon("refresh")} 금요일 8주 순환</span>
-              <span class="dt-now">이번 주 <b>${w.days[4].serving ? w.days[4].pair : "급식 없음"}</b></span>
-            </div>
-            <div class="dt-fri-track">
-              ${c.lunch.teams.map((_, i) => {
-                const cycle = [0, 4, 1, 5, 2, 6, 3, 7][i] ?? i;
-                const team = c.lunch.teams[cycle];
-                return h`<span class="dt-fri-step ${w.days[4].pair === team ? "is-now" : ""}"><em>${i + 1}주</em>${team}</span>`;
-              })}
-            </div>
-          </div>
-          <div class="helper mt-8">${savedLabel() || "아직 저장된 조원이 없어요. 조원 수정으로 조마다 2명씩 정해 주세요."}</div>
         </div>
       </section>`;
   }
@@ -17683,8 +17665,9 @@
                 <div class="dl-row ${d.isToday ? "is-today" : ""} ${d.serving ? "" : "is-off"}">
                   <span class="dl-day">${d.label}<b>${d.day.getMonth() + 1}/${d.day.getDate()}</b></span>
                   <span class="dl-info">
-                    ${d.serving ? h`<b>${d.pair}</b>${d.friday ? " · 순환" : ""}` : h`<b class="is-off">급식 없음</b>${d.mealNote ? " · " + d.mealNote : ""}`}
-                    <span>${d.serving ? (d.members.length ? d.members.map((u) => u.name).join(" · ") : "미배정") : "이 날은 서지 않아요"}</span>
+                    ${d.serving
+                      ? h`<b>${d.members.length ? d.members.map((u) => u.name).join(" · ") : "미배정"}</b>`
+                      : h`<b class="is-off">급식 없음</b>${d.mealNote ? " · " + d.mealNote : ""}`}
                   </span>
                   <span class="dl-morning">${d.dow === 1 ? "아침선도" : ""}</span>
                 </div>`)}
