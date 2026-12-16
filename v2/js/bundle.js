@@ -4875,11 +4875,12 @@
       const before = state.promo.posts.length;
       state.promo.posts = state.promo.posts.filter((p) => p.id !== id);
       if (state.promo.posts.length === before) return false;
+      state.events = (state.events || []).filter((e) => e.promoPostId !== id);
       this.save();
       return true;
     },
     addPost({ title, channel, date }) {
-      state.promo.posts.push({
+      const post = {
         id: U.uid("po"),
         title,
         channel,
@@ -4888,6 +4889,21 @@
         status: "planned",
         ownerId: this.me()?.id,
         kind: channel === "yt" ? "영상" : "피드",
+      };
+      state.promo.posts.push(post);
+      state.events = state.events || [];
+      state.events.push({
+        id: U.uid("cs"),
+        date: String(date || U.ymd(new Date())).slice(0, 10),
+        title: `[홍보] ${String(title || "").trim()}`,
+        place: channel === "yt" ? "유튜브" : "인스타그램",
+        owner: "홍보부",
+        time: "18:00",
+        memo: "홍보 캘린더에서 자동 반영됨",
+        deptId: "promo",
+        type: "council",
+        promoPostId: post.id,
+        createdAt: new Date().toISOString(),
       });
       this.save();
     },
@@ -5016,6 +5032,20 @@
         images: Array.isArray(images) ? images.filter(Boolean).slice(0, 3) : [],
       };
       state.studentNotices.unshift(notice);
+      state.events = state.events || [];
+      state.events.push({
+        id: U.uid("cs"),
+        date: U.ymd(new Date()),
+        title: `[${notice.type}] ${notice.title}`,
+        place: "",
+        owner: this.dept(notice.deptId)?.name || "학생회",
+        time: "",
+        memo: "공지·홍보 작성에서 자동 반영됨",
+        deptId: notice.deptId || null,
+        type: "council",
+        noticeId: notice.id,
+        createdAt: new Date().toISOString(),
+      });
       this.save();
       return notice;
     },
@@ -17231,7 +17261,7 @@
       { id: "compose", label: "공지 · 홍보 작성", desc: "학생회 공지를 쓰고 게시를 요청", icon: "megaphone" },
       { id: "posters", label: "문예부 포스터", desc: "문예부가 만든 포스터를 확인하고 내려받기", icon: "palette" },
       { id: "channels", label: "공식 채널 · 링크", desc: "인스타그램·유튜브와 바로가기 링크", icon: "external" },
-      { id: "calendar", label: "콘텐츠 캘린더", desc: "이번 달 게시 계획과 게시 요청", icon: "calendar" },
+      { id: "calendar", label: "홍보 캘린더", desc: "이번 달 게시 계획과 게시 요청", icon: "calendar" },
     ],
     budget: [
       { id: "workspace", label: "물품 주문 보고서 · 예산 작성", desc: "기획안에 연결해 주문서와 예산을 한 화면에서 작성", icon: "wallet" },
@@ -18619,7 +18649,7 @@
           <div class="stack-16">
             <section class="card">
               <div class="card-head">
-                <div><h2 class="section-title">이번 주 콘텐츠</h2><div class="section-desc">${weekPosts.length}건 예정</div></div>
+                <div><h2 class="section-title">이번 주 홍보 일정</h2><div class="section-desc">${weekPosts.length}건 예정</div></div>
                 <button class="btn btn-secondary btn-sm" data-action="promo-add-post">${icon("plus")} 추가</button>
               </div>
               <div class="card-body" style="padding-top:6px">
@@ -18632,7 +18662,7 @@
                     </div>
                     ${UI.badge(p.status === "published" ? "published" : p.status === "working" ? "working" : "planned")}
                     <button class="btn-icon" style="width:26px;height:26px" data-action="promo-post-del" data-arg="${p.id}" aria-label="${p.title} 삭제" title="삭제">${icon("trash")}</button>
-                  </div>`) : UI.empty("calendar", "이번 주 콘텐츠가 없어요")}
+                  </div>`) : UI.empty("calendar", "이번 주 홍보 일정이 없어요")}
               </div>
             </section>
 
@@ -24550,7 +24580,7 @@
   A["promo-video-advance"] = (arg) => { store.advanceVideo(arg); S.app.refresh(); };
   A["promo-add-post"] = () => {
     UI.modal({
-      title: "콘텐츠 추가",
+      title: "홍보 일정 추가",
       desc: "인스타그램·유튜브 게시 일정을 캘린더에 추가합니다.",
       body: h`
         <div class="field"><label class="label" for="postTitle">제목</label><input class="input" id="postTitle" placeholder="예: 체육제 응원 영상"></div>
@@ -24567,7 +24597,7 @@
     store.addPost({ title, channel: U.byId("postChannel").value, date: U.byId("postDate").value });
     UI.closeModal();
     S.app.refresh();
-    UI.toast("콘텐츠를 추가했어요");
+    UI.toast("홍보 일정을 추가했어요");
   };
   A["promo-add-video"] = () => {
     UI.modal({
@@ -24596,14 +24626,14 @@
     const post = (store.state.promo?.posts || []).find((p) => p.id === arg);
     if (!post) return;
     UI.confirm({
-      title: "이 콘텐츠를 삭제할까요?",
+      title: "이 홍보 일정을 삭제할까요?",
       desc: `“${post.title}” 게시 일정을 캘린더에서 지웁니다.`,
       confirmLabel: "삭제",
       danger: true,
       onConfirm() {
         const ok = store.removePromoPost(post.id);
         S.app.refresh();
-        UI.toast(ok ? "콘텐츠를 삭제했어요" : "콘텐츠를 삭제하지 못했어요", ok ? undefined : "warn");
+        UI.toast(ok ? "홍보 일정을 삭제했어요" : "홍보 일정을 삭제하지 못했어요", ok ? undefined : "warn");
       },
     });
   };

@@ -34,7 +34,7 @@
       { id: "compose", label: "공지 · 홍보 작성", desc: "학생회 공지를 쓰고 게시를 요청", icon: "megaphone" },
       { id: "posters", label: "문예부 포스터", desc: "문예부가 만든 포스터를 확인하고 내려받기", icon: "palette" },
       { id: "channels", label: "공식 채널 · 링크", desc: "인스타그램·유튜브와 바로가기 링크", icon: "external" },
-      { id: "calendar", label: "콘텐츠 캘린더", desc: "이번 달 게시 계획과 게시 요청", icon: "calendar" },
+      { id: "calendar", label: "홍보 캘린더", desc: "이번 달 게시 계획과 게시 요청", icon: "calendar" },
     ],
     budget: [
       { id: "workspace", label: "물품 주문 보고서 · 예산 작성", desc: "기획안에 연결해 주문서와 예산을 한 화면에서 작성", icon: "wallet" },

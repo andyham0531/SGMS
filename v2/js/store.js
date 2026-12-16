@@ -1567,11 +1567,12 @@
       const before = state.promo.posts.length;
       state.promo.posts = state.promo.posts.filter((p) => p.id !== id);
       if (state.promo.posts.length === before) return false;
+      state.events = (state.events || []).filter((e) => e.promoPostId !== id);
       this.save();
       return true;
     },
     addPost({ title, channel, date }) {
-      state.promo.posts.push({
+      const post = {
         id: U.uid("po"),
         title,
         channel,
@@ -1580,6 +1581,21 @@
         status: "planned",
         ownerId: this.me()?.id,
         kind: channel === "yt" ? "영상" : "피드",
+      };
+      state.promo.posts.push(post);
+      state.events = state.events || [];
+      state.events.push({
+        id: U.uid("cs"),
+        date: String(date || U.ymd(new Date())).slice(0, 10),
+        title: `[홍보] ${String(title || "").trim()}`,
+        place: channel === "yt" ? "유튜브" : "인스타그램",
+        owner: "홍보부",
+        time: "18:00",
+        memo: "홍보 캘린더에서 자동 반영됨",
+        deptId: "promo",
+        type: "council",
+        promoPostId: post.id,
+        createdAt: new Date().toISOString(),
       });
       this.save();
     },
@@ -1708,6 +1724,20 @@
         images: Array.isArray(images) ? images.filter(Boolean).slice(0, 3) : [],
       };
       state.studentNotices.unshift(notice);
+      state.events = state.events || [];
+      state.events.push({
+        id: U.uid("cs"),
+        date: U.ymd(new Date()),
+        title: `[${notice.type}] ${notice.title}`,
+        place: "",
+        owner: this.dept(notice.deptId)?.name || "학생회",
+        time: "",
+        memo: "공지·홍보 작성에서 자동 반영됨",
+        deptId: notice.deptId || null,
+        type: "council",
+        noticeId: notice.id,
+        createdAt: new Date().toISOString(),
+      });
       this.save();
       return notice;
     },

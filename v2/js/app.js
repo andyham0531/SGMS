@@ -3082,7 +3082,7 @@
   A["promo-video-advance"] = (arg) => { store.advanceVideo(arg); S.app.refresh(); };
   A["promo-add-post"] = () => {
     UI.modal({
-      title: "콘텐츠 추가",
+      title: "홍보 일정 추가",
       desc: "인스타그램·유튜브 게시 일정을 캘린더에 추가합니다.",
       body: h`
         <div class="field"><label class="label" for="postTitle">제목</label><input class="input" id="postTitle" placeholder="예: 체육제 응원 영상"></div>
@@ -3099,7 +3099,7 @@
     store.addPost({ title, channel: U.byId("postChannel").value, date: U.byId("postDate").value });
     UI.closeModal();
     S.app.refresh();
-    UI.toast("콘텐츠를 추가했어요");
+    UI.toast("홍보 일정을 추가했어요");
   };
   A["promo-add-video"] = () => {
     UI.modal({
@@ -3128,14 +3128,14 @@
     const post = (store.state.promo?.posts || []).find((p) => p.id === arg);
     if (!post) return;
     UI.confirm({
-      title: "이 콘텐츠를 삭제할까요?",
+      title: "이 홍보 일정을 삭제할까요?",
       desc: `“${post.title}” 게시 일정을 캘린더에서 지웁니다.`,
       confirmLabel: "삭제",
       danger: true,
       onConfirm() {
         const ok = store.removePromoPost(post.id);
         S.app.refresh();
-        UI.toast(ok ? "콘텐츠를 삭제했어요" : "콘텐츠를 삭제하지 못했어요", ok ? undefined : "warn");
+        UI.toast(ok ? "홍보 일정을 삭제했어요" : "홍보 일정을 삭제하지 못했어요", ok ? undefined : "warn");
       },
     });
   };

@@ -308,7 +308,7 @@
           <div class="stack-16">
             <section class="card">
               <div class="card-head">
-                <div><h2 class="section-title">이번 주 콘텐츠</h2><div class="section-desc">${weekPosts.length}건 예정</div></div>
+                <div><h2 class="section-title">이번 주 홍보 일정</h2><div class="section-desc">${weekPosts.length}건 예정</div></div>
                 <button class="btn btn-secondary btn-sm" data-action="promo-add-post">${icon("plus")} 추가</button>
               </div>
               <div class="card-body" style="padding-top:6px">
@@ -321,7 +321,7 @@
                     </div>
                     ${UI.badge(p.status === "published" ? "published" : p.status === "working" ? "working" : "planned")}
                     <button class="btn-icon" style="width:26px;height:26px" data-action="promo-post-del" data-arg="${p.id}" aria-label="${p.title} 삭제" title="삭제">${icon("trash")}</button>
-                  </div>`) : UI.empty("calendar", "이번 주 콘텐츠가 없어요")}
+                  </div>`) : UI.empty("calendar", "이번 주 홍보 일정이 없어요")}
               </div>
             </section>
 
