@@ -3236,7 +3236,10 @@
     },
     saveRoster(map) {
       state.roster = map;
-      this.save();
+      /* 명렬표는 이 명시적 저장 때만 Firestore(v2_roster/main)에 쓴다 —
+         평범한 save() 의 flush 가 명렬표를 임의로 쓰지 않는다. */
+      if (S.db && S.db.requestWrite) S.db.requestWrite("roster");
+      else this.save();
     },
 
     /* ── 새 학년도 명렬표 ↔ 기존 계정 잇기 ─────────────────

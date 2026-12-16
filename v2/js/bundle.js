@@ -51,6 +51,15 @@
   let refreshFn = () => {};
   let mirror = {};        /* k → 마지막으로 Firestore와 맞춘 값(JSON) */
   let raws = {};          /* k → 마지막으로 Firestore와 맞춘 원본 */
+  /* k → Firestore의 실제 값을 한 번 이상 확인했는지(true).
+     비어 있으면 아직 서버 값을 읽지 못한 항목이므로 flush 가 쓰지 않는다.
+     (예전에는 읽기 전 초기 빈 값이 mirror 의 undefined 와 달라, 로딩 중 flush 가 돌면
+      기존 서버 문서를 빈 값으로 덮어썼다 — v2_roster/main 덮어쓰기 사고의 원인) */
+  let loadedKeys = {};
+  /* 명시적인 사용자 저장(saveRoster)으로만 쓰기 허용 — flush 가 임의로 쓰지 않는 항목 */
+  let explicitKeys = {};
+  /* 마지막으로 데이터를 맞춘 계정(uid) — 계정이 바뀌면 위 기록을 모두 버린다 */
+  let authUid = null;
   let unsubs = [];
   let saveTimer = null;
   let saving = false;
@@ -392,7 +401,12 @@
           applyEntryValue(e, v);
           mirror[e.k] = cstr(v);
           raws[e.k] = clone(v);
+        } else {
+          /* 서버에 문서가 없음을 확인했다. 지금 화면 상태(초기 기본값)를 기준선으로 두어,
+             그 값에서 실제로 바뀐 경우에만 새 문서를 쓰게 한다. */
+          mirror[e.k] = cstr(entryValue(e));
         }
+        loadedKeys[e.k] = true;
         return;
       }
       const target = readTarget(e);
@@ -402,6 +416,7 @@
       applyEntryValue(e, v);
       mirror[e.k] = cstr(v);
       raws[e.k] = clone(v);
+      loadedKeys[e.k] = true;
     } catch (err) {
       noteDenied(e, err);
     }
@@ -414,7 +429,15 @@
     const onNext = (snap) => {
       let v;
       if (e.kind === "doc" || e.kind === "profile") {
-        if (!snap.exists()) return;
+        if (!snap.exists()) {
+          /* 서버에 없는 문서다. 읽기는 확인됐으니(loadedKeys) 아직 기준선이 없을 때만
+             현재 화면 상태를 기준선으로 잡는다 — 빈 값으로 기존 문서를 덮어쓰지 않게. */
+          if (!loadedKeys[e.k]) {
+            loadedKeys[e.k] = true;
+            if (mirror[e.k] === undefined) mirror[e.k] = cstr(entryValue(e));
+          }
+          return;
+        }
         v = docValue(e, snap.data());
       } else {
         v = snapshotValue(e, snap.docs);
@@ -422,10 +445,11 @@
       const json = cstr(v);
       /* 내용이 그대로면(내 저장이 되돌아온 에코 · 목록 순서만 다른 경우) 상태도 화면도 건드리지 않는다.
          여기서 applyEntryValue·refresh 를 하면 입력 중인 칸의 커서·스크롤이 끊긴다. */
-      if (json === mirror[e.k]) return;
+      if (json === mirror[e.k]) { loadedKeys[e.k] = true; return; }
       applyEntryValue(e, v);
       mirror[e.k] = json;
       raws[e.k] = clone(v);
+      loadedKeys[e.k] = true;
       scheduleRefresh();
     };
     const onErr = (err) => noteDenied(e, err);
@@ -486,12 +510,22 @@
     try {
       for (const e of SCHEMA) {
         if (!canRead(e)) continue;
+        /* Firestore의 실제 값을 아직 한 번도 확인하지 못한 항목은 쓰지 않는다.
+           (읽기 전 초기 빈 값이 기존 서버 문서를 덮어쓰던 사고 방지) */
+        if (!loadedKeys[e.k]) continue;
+        /* 명렬표(v2_roster/main)는 명렬표 화면의 명시적 저장(saveRoster → requestWrite) 때만 쓴다.
+           다른 화면의 평범한 저장이 빈 값·예전 값으로 덮어쓰지 않게 한다. */
+        if (e.k === "roster" && !explicitKeys[e.k]) continue;
         const val = entryValue(e);
         if (val === undefined) continue;
         const json = cstr(val);
-        if (json === mirror[e.k]) continue;
+        if (json === mirror[e.k]) {
+          if (explicitKeys[e.k]) delete explicitKeys[e.k];
+          continue;
+        }
         try {
           await pushEntry(e, val);
+          if (explicitKeys[e.k]) delete explicitKeys[e.k];
         } catch (err) {
           if (err && err.code === "permission-denied") {
             console.info("[SGMS] 쓰기 권한 없음:", e.col);
@@ -695,10 +729,22 @@
   async function handleAuth(u) {
     user = u;
     clearSubs();
+    const uid = u ? u.uid : null;
+    if (authUid !== uid) {
+      /* 다른 계정으로 바뀌었거나 로그아웃했다 — 서버와 맞춘 기록을 모두 버린다.
+         다시 읽기를 확인(loadedKeys)하기 전까지는 flush 가 아무것도 쓰지 않는다. */
+      authUid = uid;
+      mirror = {};
+      raws = {};
+      loadedKeys = {};
+      explicitKeys = {};
+    }
     if (!u) {
       appState.session = { userId: null };
       mirror = {};
       raws = {};
+      loadedKeys = {};
+      explicitKeys = {};
       /* 로그아웃 후에는 빈 초기 상태로 되돌린다 */
       const blank = S.seed();
       Object.keys(appState).forEach((k) => delete appState[k]);
@@ -1045,6 +1091,12 @@
     },
 
     save() { enqueueSave(); },
+    /* 사용자가 명시적으로 저장한 항목 표시(예: 명렬표 저장).
+       flush 는 이 표시가 있는 항목만 해당 키를 쓴다. */
+    requestWrite(key) {
+      if (key) explicitKeys[key] = true;
+      enqueueSave();
+    },
     flushNow() { return flush(); },
 
     signIn, signUp, sendPasswordReset,
@@ -6558,7 +6610,10 @@
     },
     saveRoster(map) {
       state.roster = map;
-      this.save();
+      /* 명렬표는 이 명시적 저장 때만 Firestore(v2_roster/main)에 쓴다 —
+         평범한 save() 의 flush 가 명렬표를 임의로 쓰지 않는다. */
+      if (S.db && S.db.requestWrite) S.db.requestWrite("roster");
+      else this.save();
     },
 
     /* ── 새 학년도 명렬표 ↔ 기존 계정 잇기 ─────────────────
