@@ -25,6 +25,7 @@ CSS_FILES = [
     "css/app-screens.css",
     "css/tablet.css",
     "css/dark.css",
+    "css/demo.css",
 ]
 
 JS_FILES = [
@@ -68,6 +69,7 @@ JS_FILES = [
     "js/views/dept/planning.js",
     "js/views/dept/sports.js",
     "js/views/dept/exec.js",
+    "js/demo.js",
     "js/app.js",
 ]
 

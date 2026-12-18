@@ -1,0 +1,111 @@
+/* ============================================================
+   SGMS v2 — 체험(데모) 모드 바 · ?demo=1 에서만 body.demo-mode 가 붙는다
+   (js/demo.js 가 켜고 끈다. 실제 사용 화면에는 이 클래스가 없다)
+   ============================================================ */
+:root { --demo-h: 46px; }
+
+body.demo-mode { padding-top: var(--demo-h); }
+body.demo-mode .app-shell { min-height: calc(100vh - var(--demo-h)); }
+
+/* 머리끝 바(늘 떠 있는 고정 바) 아래로 기존 머리들을 내린다 */
+body.demo-mode .topbar,
+body.demo-mode .subbar { top: var(--demo-h); }
+body.demo-mode .sidebar { top: var(--demo-h); }
+
+/* 화면 전체를 덮는 인증 화면도 바 아래에서 시작 */
+body.demo-mode .auth-shell { padding-top: var(--demo-h); }
+
+.demo-bar {
+  position: fixed;
+  top: 0; left: 0; right: 0;
+  z-index: 110;
+  height: var(--demo-h);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px;
+  background: #1c2140;
+  color: #fff;
+  font-size: 12px;
+  line-height: 1;
+  letter-spacing: -0.01em;
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.06) inset;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.demo-bar .demo-tag {
+  flex: none;
+  padding: 3px 6px;
+  border-radius: 5px;
+  background: #8f9bd6;
+  color: #171b33;
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+}
+.demo-bar .demo-title {
+  flex: none;
+  font-weight: 700;
+  font-size: 11.5px;
+  color: #d8ddf2;
+}
+.demo-bar .demo-roles {
+  display: flex;
+  flex: none;
+  gap: 3px;
+  padding: 3px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.09);
+}
+.demo-bar .demo-role {
+  padding: 5px 10px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: #c6cbe4;
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background .14s, color .14s;
+  -webkit-tap-highlight-color: transparent;
+}
+.demo-bar .demo-role:hover { color: #fff; background: rgba(255, 255, 255, 0.1); }
+.demo-bar .demo-role.is-on {
+  background: #fff;
+  color: #1c2140;
+  font-weight: 700;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.18);
+}
+.demo-bar .demo-note {
+  margin-left: auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: rgba(255, 255, 255, 0.55);
+  font-size: 10.5px;
+}
+
+@media (max-width: 720px) {
+  :root { --demo-h: 50px; }
+  .demo-bar { gap: 6px; padding: 0 8px; }
+  .demo-bar .demo-title { display: none; }
+  .demo-bar .demo-note {
+    font-size: 9.5px;
+    max-width: 88px;
+    white-space: normal;
+    line-height: 1.25;
+    text-align: right;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+  }
+  .demo-bar .demo-role { padding: 6px 9px; font-size: 11px; }
+}
+
+@media (max-width: 380px) {
+  .demo-bar .demo-note { display: none; }
+}
+
+/* 다크 테마에서도 같은 톤(바는 늘 어둡다) */html[data-theme="dark"] .demo-bar { background: #12162c; }
