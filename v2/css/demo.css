@@ -2,17 +2,22 @@
    SGMS v2 — 체험(데모) 모드 바 · ?demo=1 에서만 body.demo-mode 가 붙는다
    (js/demo.js 가 켜고 끈다. 실제 사용 화면에는 이 클래스가 없다)
    ============================================================ */
-:root { --demo-h: 46px; }
+:root {
+  --demo-bar-h: 46px;
+  --demo-h: var(--demo-bar-h);
+}
+/* 아이폰 홈 화면(PWA)에서는 상태 표시줄 높이만큼 바를 아래로 내린다 */
+@supports (padding: env(safe-area-inset-top)) {
+  :root { --demo-h: calc(var(--demo-bar-h) + env(safe-area-inset-top, 0px)); }
+}
 
 body.demo-mode { padding-top: var(--demo-h); }
 body.demo-mode .app-shell { min-height: calc(100vh - var(--demo-h)); }
 
-/* 머리끝 바(늘 떠 있는 고정 바) 아래로 기존 머리들을 내린다 */
+/* 떠 있는 바 아래로 기존 머리들을 내린다 */
 body.demo-mode .topbar,
 body.demo-mode .subbar { top: var(--demo-h); }
 body.demo-mode .sidebar { top: var(--demo-h); }
-
-/* 화면 전체를 덮는 인증 화면도 바 아래에서 시작 */
 body.demo-mode .auth-shell { padding-top: var(--demo-h); }
 
 .demo-bar {
@@ -20,10 +25,11 @@ body.demo-mode .auth-shell { padding-top: var(--demo-h); }
   top: 0; left: 0; right: 0;
   z-index: 110;
   height: var(--demo-h);
+  padding: env(safe-area-inset-top, 0px) 12px 0;
+  box-sizing: border-box;
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 0 12px;
   background: #1c2140;
   color: #fff;
   font-size: 12px;
@@ -88,12 +94,12 @@ body.demo-mode .auth-shell { padding-top: var(--demo-h); }
 }
 
 @media (max-width: 720px) {
-  :root { --demo-h: 50px; }
-  .demo-bar { gap: 6px; padding: 0 8px; }
+  :root { --demo-bar-h: 50px; }
+  .demo-bar { gap: 6px; padding-left: 8px; padding-right: 8px; }
   .demo-bar .demo-title { display: none; }
   .demo-bar .demo-note {
     font-size: 9.5px;
-    max-width: 88px;
+    max-width: 74px;
     white-space: normal;
     line-height: 1.25;
     text-align: right;
@@ -108,4 +114,5 @@ body.demo-mode .auth-shell { padding-top: var(--demo-h); }
   .demo-bar .demo-note { display: none; }
 }
 
-/* 다크 테마에서도 같은 톤(바는 늘 어둡다) */html[data-theme="dark"] .demo-bar { background: #12162c; }
+/* 다크 테마에서도 바는 늘 같은 어두운 톤 */
+html[data-theme="dark"] .demo-bar { background: #12162c; }

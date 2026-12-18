@@ -855,7 +855,7 @@
       <span class="demo-roles">
         ${Object.keys(ROLE_LABEL).map((k) => `<button type="button" class="demo-role" data-demo-role="${k}">${ROLE_LABEL[k]}</button>`).join("")}
       </span>
-      <span class="demo-note">가상 자료 · 실제 학교 정보와 연결되지 않아요</span>`;
+      <span class="demo-note">가상 자료 · 실제 학교 정보와 무관</span>`;
   }
 
   function paintBar() {
