@@ -19,6 +19,8 @@
      물품 주문 보고서 — 학교 공식 엑셀(.xlsx) 서식 1:1 동일
      ============================================================ */
   const numText = (v) => Number(v || 0).toLocaleString("ko-KR");
+  /* 입력칸(수량·단가·배송비·합계금액)에는 쉼표 없는 숫자만 넣는다 — 천 단위 쉼표가 들어가면 inputmode="numeric" 칸에서 다시 읽을 때 숫자가 깨진다. */
+  const plainNum = (v) => String(Math.max(0, Math.round(Number(v) || 0)));
   const XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
   const xEsc = (v) => String(v == null ? "" : v)
     .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
